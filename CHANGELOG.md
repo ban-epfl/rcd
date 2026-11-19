@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.2.1.post1] - 2026-11-19
+- Docs link moved to https://sepehrelahi.com/rcd/ (no code changes from 0.2.1).
+
 ## [0.2.1] - 2025-01-08
 - Dependency updates.
 - Bug fixes.
