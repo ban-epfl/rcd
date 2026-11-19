@@ -25,7 +25,7 @@ BibTeX entry:
 The source code is available on [GitHub](https://github.com/ban-epfl/rcd).
 
 ## Website:
-Documentation are available on [RCD website](https://rcdpackage.com).
+Documentation are available on [RCD website](https://sepehrelahi.com/rcd/).
 
 ## Installation
 The package is available on PyPI and can be installed using pip:
