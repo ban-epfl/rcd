@@ -1,8 +1,6 @@
 # mkdocs.yml
 site_name: RCD
-
-extra_files:
-  - CNAME
+site_url: https://sepehrelahi.com/rcd/
 
 markdown_extensions:
   - pymdownx.highlight:

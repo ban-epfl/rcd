@@ -92,7 +92,7 @@ Because every test shares the same function signature you can mix and match with
 
 - **Run the demos** – `python examples/rsl/rsl_d_demo.py`, `python examples/l_marvel/l_marvel_demo.py`, etc. Each prints runtime plus precision/recall/F1, and the RSL-W demo even plots the learned skeleton.
 - **API reference** – See the module docstrings (`rcd/rsl/*.py`, `rcd/rol/rol_hc.py`, `rcd/l_marvel/l_marvel.py`) for NumPy-style documentation and theorem references tied to the JMLR paper.
-- **Website** – https://rcdpackage.com hosts rendered docs and tutorials.
+- **Website** – https://sepehrelahi.com/rcd/ hosts rendered docs and tutorials.
 - **GitHub** – https://github.com/ban-epfl/rcd houses the full source, issues, and release history.
 
 ## Roadmap & contributing

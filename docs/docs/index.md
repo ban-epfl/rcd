@@ -42,7 +42,7 @@ print(f1_score_edges(true, learned))
 
 - Browse the API docs for `rcd.rsl`, `rcd.marvel`, `rcd.l_marvel`, and `rcd.rol`.
 - Run `python examples/rsl/rsl_d_demo.py` (and friends) to see the algorithms in action.
-- Visit [rcdpackage.com](https://rcdpackage.com) for guides and tutorials, and star us on [GitHub](https://github.com/ban-epfl/rcd) to follow releases.
+- Visit [sepehrelahi.com/rcd](https://sepehrelahi.com/rcd/) for guides and tutorials, and star us on [GitHub](https://github.com/ban-epfl/rcd) to follow releases.
 
 ## Citation
 
