@@ -6,6 +6,7 @@
 //! there is no separating set below the node (see `gap`). Most nodes are discarded like this.
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use multiversion::multiversion;
@@ -109,8 +110,9 @@ fn swap_remove(values: &[f64], size: usize, k: usize, eliminate: bool, out: &mut
 
 #[derive(Clone)]
 struct Node {
-    num_chosen: usize,
-    /// Positions of the open candidates in the list of candidates, in the order of the rows of the matrices.
+    /// Positions of the chosen candidates in the list of candidates.
+    chosen: Vec<usize>,
+    /// Positions of the open candidates, in the order of the rows of the matrices.
     open: Vec<usize>,
     /// Covariance matrix given the chosen candidates.
     covariance: Matrix,
@@ -121,10 +123,13 @@ struct Node {
 impl Node {
     /// Decide about open candidate `i`. The last open candidate takes its place.
     fn decide(&self, i: usize, choose: bool) -> Node {
-        let mut open = self.open.clone();
-        open.swap_remove(i);
+        let (mut chosen, mut open) = (self.chosen.clone(), self.open.clone());
+        let candidate = open.swap_remove(i);
+        if choose {
+            chosen.push(candidate);
+        }
         Node {
-            num_chosen: self.num_chosen + choose as usize,
+            chosen,
             open,
             covariance: self.covariance.swap_remove(i + 2, choose),
             precision: self.precision.swap_remove(i + 2, !choose),
@@ -184,59 +189,66 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// Lower `best` to the size of the smallest separating set below the node, if that is smaller. Stop looking for
-    /// smaller sets once `best` is at most `good_enough`.
-    fn improve(&self, node: Node, best: &AtomicUsize, good_enough: usize) {
-        let mut open_nodes = VecDeque::from([node]);
-        let mut num_steps = 0;
-        while let Some(node) = open_nodes.pop_back() {
-            open_nodes.extend(self.branch(node, best, good_enough).into_iter().flatten());
-            num_steps += 1;
-            if num_steps == STEPS_BEFORE_THREADS {
-                return self.improve_with_threads(open_nodes, best, good_enough);
-            }
+    /// Search below the root for separating sets with less than `size_to_beat` candidates, and call `found` for them.
+    /// `size_to_beat` can get smaller during the search, to 0 to stop it. Threads work on different parts of a long
+    /// search, and both functions get the number of the part.
+    fn explore(
+        &self,
+        root: Node,
+        size_to_beat: impl Fn(usize) -> usize + Sync,
+        found: impl Fn(usize, Vec<usize>) + Sync,
+    ) {
+        let visit = |part: usize, node: Node| {
+            let nodes = self.branch(node, size_to_beat(part), |sep_set| found(part, sep_set));
+            nodes.into_iter().flatten()
+        };
+        let mut open_nodes = VecDeque::from([root]);
+        for _ in 0..STEPS_BEFORE_THREADS {
+            let Some(node) = open_nodes.pop_back() else { return };
+            open_nodes.extend(visit(0, node));
         }
-    }
-
-    /// The same for several nodes. They are first split into more nodes, so that all threads have enough to do.
-    fn improve_with_threads(&self, mut open_nodes: VecDeque<Node>, best: &AtomicUsize, good_enough: usize) {
+        // there is most to do below the first nodes, so split these
         while open_nodes.len() < NODES_FOR_THREADS {
             let Some(node) = open_nodes.pop_front() else { return };
-            open_nodes.extend(self.branch(node, best, good_enough).into_iter().flatten());
+            open_nodes.extend(visit(0, node));
         }
-        threads::for_each(open_nodes.into_iter(), |node| {
+        threads::for_each(open_nodes.into_iter().enumerate(), |(i, node)| {
             let mut open_nodes = vec![node];
             while let Some(node) = open_nodes.pop() {
-                open_nodes.extend(self.branch(node, best, good_enough).into_iter().flatten());
+                open_nodes.extend(visit(i + 1, node));
             }
         });
     }
 
-    /// Go down from a node as long as it is clear what to do with some candidate. If a separating set is found that is
-    /// smaller than `best`, lower `best`. Returns two nodes if a decision has to be tried both ways.
-    fn branch(&self, mut node: Node, best: &AtomicUsize, good_enough: usize) -> Option<[Node; 2]> {
+    /// Go down from a node as long as it is clear what to do with some candidate. Returns two nodes if a decision has
+    /// to be tried both ways.
+    fn branch(&self, mut node: Node, size_to_beat: usize, found: impl Fn(Vec<usize>)) -> Option<[Node; 2]> {
         loop {
-            let size_to_beat = best.load(Relaxed);
-            if size_to_beat <= good_enough || node.num_chosen >= size_to_beat {
+            let num_chosen = node.chosen.len();
+            if num_chosen >= size_to_beat {
                 return None;
             }
-            if node.covariance.pair().is_weak(self.critical[node.num_chosen]) {
-                best.fetch_min(node.num_chosen, Relaxed);
+            if node.covariance.pair().is_weak(self.critical[num_chosen]) {
+                found(node.chosen);
                 return None;
             }
-            let largest_size = (node.num_chosen + node.open.len()).min(size_to_beat - 1);
-            if node.num_chosen == largest_size {
+            let largest_size = (num_chosen + node.open.len()).min(size_to_beat - 1);
+            if num_chosen == largest_size {
                 return None;
             }
-            let children = look_ahead(&node, self.critical[node.num_chosen + 1], self.largest_critical[largest_size]);
+            let critical_next = self.critical[num_chosen + 1];
+            let children = look_ahead(&node, critical_next, self.largest_critical[largest_size]);
             if children.is_separated {
-                best.fetch_min(node.num_chosen + 1, Relaxed);
+                let pair = node.covariance.pair();
+                let i = node.covariance.candidates().position(|entries| pair.eliminate(entries).is_weak(critical_next));
+                node.chosen.push(node.open[i.expect("one of them separates x and y")]);
+                found(node.chosen);
                 return None;
             }
 
             let candidates = 0..node.open.len();
             let is_hopeless = candidates.clone().any(|i| children.with[i] > 0.0 && children.without[i] > 0.0);
-            if is_hopeless || node.num_chosen + 1 == largest_size {
+            if is_hopeless || num_chosen + 1 == largest_size {
                 return None;
             }
             let mut is_smaller = false;
@@ -259,7 +271,6 @@ impl Search<'_> {
 
     /// Add the candidate that lowers the correlation most, again and again, until the chosen ones separate x and y.
     fn find_greedily(&self, mut node: Node) -> Option<Vec<usize>> {
-        let mut chosen = Vec::new();
         while !node.open.is_empty() {
             let most = node.covariance.pair();
             let correlation = |entries: ((&f64, &f64), &f64)| {
@@ -268,48 +279,65 @@ impl Search<'_> {
             };
             let correlations: Vec<f64> = node.covariance.candidates().map(correlation).collect();
             let best = (0..correlations.len()).min_by(|&i, &j| correlations[i].total_cmp(&correlations[j])).unwrap();
-            chosen.push(node.open[best]);
             node = node.decide(best, true);
-            if node.covariance.pair().is_weak(self.critical[node.num_chosen]) {
-                return Some(chosen);
+            if node.covariance.pair().is_weak(self.critical[node.chosen.len()]) {
+                return Some(node.chosen);
             }
         }
         None
     }
 
-    /// Any separating set, or if `smallest` is true, the smallest one that comes first in the order of
-    /// `itertools.combinations`. The outer `None` means that rounding errors decide if a set separates x and y.
-    fn run(&self, root: Node, smallest: bool) -> Option<Option<Vec<usize>>> {
-        let num_candidates = root.open.len();
+    fn find_any(&self, root: Node) -> Option<Vec<usize>> {
         let greedy = self.find_greedily(root.clone());
-        if !smallest && greedy.is_some() {
-            return Some(greedy);
+        if greedy.is_some() {
+            return greedy;
         }
-        let size = AtomicUsize::new(greedy.map_or(num_candidates + 1, |chosen| chosen.len()));
-        self.improve(root.clone(), &size, 0);
-        let size = size.into_inner();
+        // return the set of the first part that has one, so that the answer does not depend on the timing of threads
+        let max_size = root.open.len();
+        let (first_part, first_set) = (AtomicUsize::new(usize::MAX), Mutex::new(None));
+        let size_to_beat = |part| if part < first_part.load(Relaxed) { max_size + 1 } else { 0 };
+        self.explore(root, size_to_beat, |part, sep_set| {
+            let mut first_set = first_set.lock().unwrap();
+            if part < first_part.load(Relaxed) {
+                first_part.store(part, Relaxed);
+                *first_set = Some(sep_set);
+            }
+        });
+        first_set.into_inner().unwrap()
+    }
+
+    /// The size of the smallest separating set below the root, or `size` if there is none that is smaller. Any set of
+    /// size `good_enough` or less ends the search.
+    fn smallest_size(&self, root: Node, size: usize, good_enough: usize) -> usize {
+        let best = AtomicUsize::new(size);
+        let size_to_beat = |_| Some(best.load(Relaxed)).filter(|&size| size > good_enough).unwrap_or(0);
+        self.explore(root, size_to_beat, |_, sep_set| {
+            best.fetch_min(sep_set.len(), Relaxed);
+        });
+        best.into_inner()
+    }
+
+    /// The smallest separating set that comes first in the order of `itertools.combinations`. The outer `None` means
+    /// that rounding errors decide if a set separates x and y.
+    fn find_smallest(&self, root: Node) -> Option<Option<Vec<usize>>> {
+        let num_candidates = root.open.len();
+        let greedy_size = self.find_greedily(root.clone()).map_or(num_candidates + 1, |sep_set| sep_set.len());
+        let size = self.smallest_size(root.clone(), greedy_size, 0);
         if size > num_candidates {
             return Some(None);
         }
 
         let mut node = root;
-        let mut chosen = Vec::new();
         for candidate in 0..num_candidates {
-            if chosen.len() == size {
+            if node.chosen.len() == size {
                 break;
             }
             let i = node.open.iter().position(|&c| c == candidate).expect("it is still open");
             let with_candidate = node.decide(i, true);
-            let best = AtomicUsize::new(size + 1);
-            self.improve(with_candidate.clone(), &best, size);
-            if best.into_inner() <= size {
-                node = with_candidate;
-                chosen.push(candidate);
-            } else {
-                node = node.decide(i, false);
-            }
+            let is_possible = self.smallest_size(with_candidate.clone(), size + 1, size) == size;
+            node = if is_possible { with_candidate } else { node.decide(i, false) };
         }
-        (chosen.len() == size).then_some(Some(chosen))
+        (node.chosen.len() == size).then_some(Some(node.chosen))
     }
 }
 
@@ -360,12 +388,13 @@ fn search(mut block: Block, critical: &[f64], num_candidates: usize, smallest: b
     (0..size).try_for_each(|k| block.sweep(k))?;
     block.is_accurate_inverse().then_some(())?;
     let precision = Matrix::from_block(&block, size, -1.0);
-    let root = Node { num_chosen: 0, open: (0..num_candidates).collect(), covariance, precision };
+    let root = Node { chosen: vec![], open: (0..num_candidates).collect(), covariance, precision };
 
     let mut largest = 0.0_f64;
     let largest_critical = critical[..=num_candidates].iter().map(|&c| {
         largest = largest.max(c);
         largest
     });
-    Search { critical, largest_critical: largest_critical.collect() }.run(root, smallest)
+    let search = Search { critical, largest_critical: largest_critical.collect() };
+    if smallest { search.find_smallest(root) } else { Some(search.find_any(root)) }
 }
