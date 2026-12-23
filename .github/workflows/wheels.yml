@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   wheel:
-    name: wheel ${{ matrix.target }}${{ matrix.manylinux == 'musllinux_1_2' && '-musl' || '' }}
+    name: wheel ${{ matrix.runner }} ${{ matrix.manylinux }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false

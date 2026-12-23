@@ -1,6 +1,7 @@
 """The fast versions of the CI tests must give the same answers as one ordinary test after another."""
 
 import multiprocessing
+import sys
 from _thread import interrupt_main
 from functools import partial
 from threading import Timer
@@ -184,7 +185,7 @@ def _boundaries(data):
     return prepare_ci_test(ci_tests.fisher_z, data).find_markov_boundaries(range(data.shape[1]))
 
 
-@pytest.mark.skipif("fork" not in multiprocessing.get_all_start_methods(), reason="needs a system that can fork")
+@pytest.mark.skipif(sys.platform != "linux", reason="a copy of a process with threads is only safe on Linux")
 def test_threads_after_fork():
     """The compiled code uses threads, which do not exist in a process that was copied from another one."""
 
