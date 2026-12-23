@@ -1,0 +1,84 @@
+"""Random causal graphs with perfect CI tests, and the correct answers to compare the algorithms with."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator
+from functools import cache
+from itertools import combinations
+
+import networkx as nx
+import numpy as np
+
+from rcd.utilities.ci_tests import get_perfect_ci_test
+from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat
+from rcd.utilities.utils import compute_mb
+
+
+class GroundTruth:
+    """A causal graph in which the first ``num_observed`` variables are observed and the others are latent."""
+
+    def __init__(self, adj_mat: np.ndarray, num_observed: int | None = None) -> None:
+        self.adj_mat = adj_mat
+        self.dag = nx.from_numpy_array(adj_mat, create_using=nx.DiGraph)
+        self.num_observed = num_observed or len(adj_mat)
+        self.is_independent = cache(get_perfect_ci_test(adj_mat))
+
+        # The perfect CI test does not look at the data. Our "data" is one row that contains the column indices, so
+        # that find_mb still knows the variables when it is called with only some of the columns.
+        self.data = np.arange(self.num_observed)[None, :]
+        self.skeleton = self.skeleton_over(range(self.num_observed))
+
+    def ci_test(self, x: int, y: int, cond_set: Iterable[int], data: np.ndarray | None = None) -> bool:
+        """Perfect CI test that remembers its answers, since the algorithms ask many questions more than once."""
+
+        return self.is_independent(min(x, y), max(x, y), frozenset(cond_set))
+
+    def find_mb(self, data: np.ndarray) -> np.ndarray:
+        """Compute the true Markov boundaries among the columns of ``data``."""
+
+        columns = data[0].tolist()
+        return compute_mb(data, lambda x, y, z, _: self.ci_test(columns[x], columns[y], [columns[v] for v in z]))
+
+    def skeleton_over(self, variables) -> nx.Graph:
+        """Return the skeleton of the MAG over ``variables``, in which all other variables are latent.
+
+        Two variables are neighbors if no set separates them. If there is such a set, then their ancestors among
+        ``variables`` are one too.
+        """
+
+        skeleton = nx.Graph()
+        skeleton.add_nodes_from(variables)
+        for x, y in combinations(variables, 2):
+            ancestors = (nx.ancestors(self.dag, x) | nx.ancestors(self.dag, y)) - {x, y}
+            if not self.ci_test(x, y, ancestors & set(variables)):
+                skeleton.add_edge(x, y)
+        return skeleton
+
+    def is_removal_order(self, order: list[int]) -> bool:
+        """Return whether every variable is removable when it is its turn.
+
+        A variable is removable if removing it does not create new edges between the others (Proposition 17).
+        """
+
+        return sorted(order) == list(range(self.num_observed)) and all(
+            nx.utils.graphs_equal(self.skeleton_over(sorted(order[t:])), self.skeleton.subgraph(order[t:]))
+            for t in range(len(order))
+        )
+
+    def has_diamond(self) -> bool:
+        """Return whether two non-adjacent parents of a variable have a third parent adjacent to both (Figure 5)."""
+
+        return any(
+            not self.skeleton.has_edge(b, c) and self.skeleton.has_edge(a, b) and self.skeleton.has_edge(a, c)
+            for d in self.dag
+            for a in self.dag.predecessors(d)
+            for b, c in combinations(self.dag.predecessors(d), 2)
+        )
+
+
+def random_graphs(num_graphs: int, num_vars: int, edge_prob: float, num_latent: int = 0) -> Iterator[GroundTruth]:
+    """Generate random causal graphs, always the same ones."""
+
+    np.random.seed(2308)
+    for _ in range(num_graphs):
+        yield GroundTruth(gen_er_dag_adj_mat(num_vars + num_latent, edge_prob), num_observed=num_vars)

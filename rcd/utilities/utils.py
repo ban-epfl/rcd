@@ -1,57 +1,40 @@
-"""Shared utility functions used across the Recursive Causal Discovery package."""
+"""Shared helpers: Markov boundaries, data conversion and evaluation of learned skeletons."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import combinations
 
 import networkx as nx
 import numpy as np
 import pandas as pd
-from scipy import stats
+from scipy.special import ndtri
 
 REMOVABLE_NOT_FOUND = -1
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
+"""``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
+
+MarkovBoundaryFinder = Callable[[np.ndarray], np.ndarray]
+"""Maps data to a symmetric boolean matrix, where entry ``(i, j)`` says if ``j`` is in the Markov boundary of ``i``."""
 
 
 def sanitize_data(data: pd.DataFrame | np.ndarray) -> np.ndarray:
-    """Convert ``data`` into a 2D NumPy array.
-
-    Parameters
-    ----------
-    data : pandas.DataFrame or np.ndarray
-        Input dataset with variables in columns.
-
-    Returns
-    -------
-    np.ndarray
-        Matrix representation of ``data``.
-
-    Raises
-    ------
-    TypeError
-        If ``data`` is neither a ``DataFrame`` nor ``np.ndarray``.
-    ValueError
-        If ``data`` is an ``np.ndarray`` but not two-dimensional.
-    """
+    """Return ``data`` as a two-dimensional NumPy array with one column per variable."""
 
     if isinstance(data, pd.DataFrame):
-        # Convert DataFrame to numpy matrix
-        return data.values
-    if isinstance(data, np.ndarray):
-        # Check if the numpy array is 2-dimensional (matrix)
-        if data.ndim == 2:
-            return data
+        return data.to_numpy()
+    if not isinstance(data, np.ndarray):
+        raise TypeError("Input must be a pandas DataFrame or a numpy array.")
+    if data.ndim != 2:
         raise ValueError("Input numpy array is not a matrix (2-dimensional).")
-    raise TypeError("Input must be a pandas DataFrame or a numpy array.")
+    return data
 
 
 def get_clique_number(graph: nx.Graph) -> int:
-    """Return the clique number of ``graph``."""
+    """Return the size of the largest clique of ``graph``."""
 
-    maximum_clique = max(nx.find_cliques(graph), key=len)
-    clique_number = len(maximum_clique)
-    return clique_number
+    return max(len(clique) for clique in nx.find_cliques(graph))
 
 
 def f1_score_edges(
@@ -59,15 +42,31 @@ def f1_score_edges(
     est_graph: nx.Graph,
     return_only_f1: bool = True,
 ) -> float | tuple[float, float, float]:
-    """Compute edge-level F1 score between ``true_graph`` and ``est_graph``."""
+    """Compare the edges of an estimated skeleton with the true one.
 
-    edges = set(true_graph.edges())
-    edges_est = set(est_graph.edges())
+    Parameters
+    ----------
+    true_graph : nx.Graph
+        The true skeleton.
+    est_graph : nx.Graph
+        The learned skeleton.
+    return_only_f1 : bool
+        If ``False``, return ``(precision, recall, f1_score)`` instead of only the F1 score.
 
-    # compute F1 score
-    precision = len(edges.intersection(edges_est)) / len(edges_est) if len(edges_est) > 0 else 0
-    recall = len(edges.intersection(edges_est)) / len(edges) if len(edges) > 0 else 0
-    f1_score = 2 * precision * recall / (precision + recall) if precision + recall > 0 else 0
+    Returns
+    -------
+    float or tuple[float, float, float]
+        The score(s). A score whose denominator is zero is reported as 0, so two empty graphs have an F1 score of 0.
+    """
+
+    # an undirected edge can be listed as (u, v) in one graph and as (v, u) in the other
+    true_edges = {frozenset(edge) for edge in true_graph.edges()}
+    est_edges = {frozenset(edge) for edge in est_graph.edges()}
+    num_correct = len(true_edges & est_edges)
+
+    precision = num_correct / len(est_edges) if est_edges else 0
+    recall = num_correct / len(true_edges) if true_edges else 0
+    f1_score = 2 * precision * recall / (precision + recall) if num_correct else 0
 
     if return_only_f1:
         return f1_score
@@ -85,42 +84,50 @@ def sort_vars_by_mkb_size(markov_boundary_matrix: np.ndarray, var_idx_arr: np.nd
 
 
 def compute_mb(data: np.ndarray, ci_test: CiTest) -> np.ndarray:
-    """Compute the symmetric Markov-boundary matrix via exhaustive CI tests."""
+    """Compute the Markov boundary matrix with any CI test, by total conditioning (Section 5.5 of the paper).
+
+    Two variables are in each other's Markov boundary if they are dependent given all other variables.
+    """
 
     num_vars = data.shape[1]
     markov_boundary_matrix = np.zeros((num_vars, num_vars), dtype=bool)
-
-    for i in range(num_vars - 1):  # -1 because no need to check last variable
-        for j in range(i + 1, num_vars):
-            # Check whether variable i and j are independent of each other given the rest of the variables
-            cond_set = list(set(range(num_vars)) - {i, j})
-            if not ci_test(i, j, cond_set, data):
-                markov_boundary_matrix[i, j] = True
-                markov_boundary_matrix[j, i] = True
-
+    for i, j in combinations(range(num_vars), 2):
+        others = [v for v in range(num_vars) if v not in (i, j)]
+        markov_boundary_matrix[i, j] = markov_boundary_matrix[j, i] = not ci_test(i, j, others, data)
     return markov_boundary_matrix
 
 
 def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.ndarray:
-    """Estimate Markov boundaries using Gaussian partial correlations."""
+    """Compute the Markov boundary matrix of Gaussian data, by total conditioning with Fisher's z-test.
 
-    num_samples, n = data.shape
-    crr = np.corrcoef(data, rowvar=False)
-    prec = np.linalg.pinv(crr)
+    Gives the same result as ``compute_mb`` with ``fisher_z``, but gets all partial correlations at once from the
+    inverse of the correlation matrix.
 
-    norm_vec = np.sqrt(np.diag(prec))
-    mb_mat = np.abs(prec / norm_vec[:, None] / norm_vec[None, :])
+    Parameters
+    ----------
+    data : np.ndarray
+        Data with one column per variable. Needs at least two more samples than variables.
+    sig_level : float, optional
+        Significance level of the tests. Defaults to ``1 / num_vars**2``.
+    """
 
-    sig_level = 1 / n**2 if sig_level is None else sig_level
+    num_samples, num_vars = data.shape
+    if num_samples <= num_vars + 1:
+        raise ValueError(
+            f"compute_mb_gaussian needs more than {num_vars + 1} samples for {num_vars} variables, got {num_samples}."
+        )
+    if sig_level is None:
+        sig_level = 1 / num_vars**2
 
-    thresh = np.tanh(stats.norm.ppf(1 - sig_level / 2) / np.sqrt(num_samples - n - 1))
+    precision = np.linalg.pinv(np.corrcoef(data, rowvar=False))
+    scale = np.sqrt(np.diag(precision))
+    partial_corr = np.abs(precision / np.outer(scale, scale))
 
-    mb_mat = mb_mat > thresh
-
-    # set diagonal to 0
-    np.fill_diagonal(mb_mat, 0)
-
-    return mb_mat
+    # each test conditions on num_vars - 2 variables, which leaves num_samples - (num_vars - 2) - 3 degrees of freedom
+    threshold = np.tanh(ndtri(1 - sig_level / 2) / np.sqrt(num_samples - num_vars - 1))
+    markov_boundary_matrix = partial_corr > threshold
+    np.fill_diagonal(markov_boundary_matrix, False)
+    return markov_boundary_matrix
 
 
 def update_markov_boundary_matrix(
