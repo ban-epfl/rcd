@@ -20,13 +20,13 @@ pub fn for_each<T>(items: impl ExactSizeIterator<Item = T> + Send, work: impl Fn
     }
     let items = Mutex::new(items);
     let next = || items.lock().unwrap().next();
-    thread::scope(|scope| {
-        for _ in 0..num_threads {
-            scope.spawn(|| {
-                while let Some(item) = next() {
-                    work(item)
-                }
-            });
+    let work_on_all = || {
+        while let Some(item) = next() {
+            work(item)
         }
+    };
+    thread::scope(|scope| {
+        (1..num_threads).for_each(|_| drop(scope.spawn(work_on_all)));
+        work_on_all();
     });
 }

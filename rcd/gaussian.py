@@ -11,7 +11,6 @@ from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
-from scipy.linalg import lapack
 
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
@@ -106,11 +105,6 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         if num_samples <= num_vars + 1:
             return None
         reverse = order[::-1]
-        factor, failed = lapack.dpotrf(self.corr[np.ix_(reverse, reverse)].T, lower=False, overwrite_a=True)
-        if not failed:
-            factor, failed = lapack.dtrtri(factor, lower=False, overwrite_c=True)
-        # The sum of squares is the diagonal of the inverse correlation matrix. The limit is lower than MAX_INFLATION,
-        # because ROL-HC updates the factor many times, and every update adds rounding errors.
-        if failed or not (factor**2).sum(axis=1).max() < 1e8:
-            return None
-        return factor.T
+        # The limit is lower than MAX_INFLATION, because ROL-HC updates the factor many times, and every update adds
+        # rounding errors.
+        return _core.inverse_cholesky_factor(self.corr[np.ix_(reverse, reverse)], 1e8)

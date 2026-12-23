@@ -1,12 +1,14 @@
 """The fast versions of the CI tests must give the same answers as one ordinary test after another."""
 
 import multiprocessing
+from _thread import interrupt_main
 from functools import partial
+from threading import Timer
 
 import numpy as np
 import pytest
 
-from rcd import linear_algebra
+from rcd import _core, linear_algebra
 from rcd.discrete import PreparedPowerDivergenceTest
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
@@ -106,6 +108,17 @@ def test_long_search_with_threads():
     assert prepared.find_sep_set(0, 21, list(range(1, 21)), smallest=True) == set(range(1, 7))
 
 
+def test_long_search_can_be_interrupted():
+    """There are 2^50 subsets of equally good candidates, so this would never end."""
+
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(100_000, 1)) + rng.normal(size=(100_000, 52))
+    prepared = PreparedPartialCorrelationTest(ci_tests.fisher_z, data, critical=np.full(52, 1 / 27))
+    Timer(0.5, interrupt_main).start()
+    with pytest.raises(KeyboardInterrupt):
+        prepared.find_sep_set(0, 51, list(range(1, 51)), smallest=True)
+
+
 def test_discrete_variable_with_many_values():
     """The fast version does not support them, so the algorithms use the ordinary test."""
 
@@ -138,6 +151,21 @@ def test_gpu_is_only_used_if_it_can_do_the_work(monkeypatch):
     monkeypatch.setattr(linear_algebra.gpu, "correlation_matrix", lambda data: np.eye(NUM_VARS))
     monkeypatch.setattr(linear_algebra.gpu, "strong_partial_correlations", lambda corr, *args: corr > 0)
     assert np.array_equal(compute_mb_gaussian(data), np.eye(NUM_VARS, dtype=bool))
+
+
+@pytest.mark.parametrize("num_vars", [1, 5, 64, 65, 700])
+def test_inverse_cholesky_factor(num_vars):
+    data = np.random.default_rng(0).normal(size=(3000, num_vars))
+    data[:, 1:] += 0.5 * data[:, :-1]
+    corr = np.corrcoef(data, rowvar=False).reshape(num_vars, num_vars)
+    factor = _core.inverse_cholesky_factor(corr, 1e10)
+    assert np.allclose(factor, np.linalg.inv(np.linalg.cholesky(corr)), rtol=0, atol=1e-13)
+    assert np.array_equal(factor, np.tril(factor))
+
+    corr[-1], corr[:, -1] = corr[0], corr[:, 0]  # the last variable is a copy of the first one
+    corr[-1, -1] = 1
+    assert num_vars == 1 or _core.inverse_cholesky_factor(corr, 1e10) is None
+    assert _core.inverse_cholesky_factor(np.eye(num_vars), 1) is None  # the limit itself is too much
 
 
 @pytest.mark.skipif(not linear_algebra.gpu._is_available(), reason="needs PyTorch and an NVIDIA GPU")

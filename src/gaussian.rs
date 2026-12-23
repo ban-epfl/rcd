@@ -8,15 +8,11 @@
 use std::collections::{HashMap, HashSet};
 
 use numpy::ndarray::ArrayView2;
-use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
-
-use crate::threads;
 
 /// Smallest part of a variable's variance that the other variables may leave unexplained.
 pub const MIN_VARIANCE: f64 = 1e-8;
-/// Enough rows of a large matrix to be worth starting a thread.
-const ROWS_PER_TASK: usize = 256;
 
 /// A symmetric matrix of partial covariances, stored as a full square.
 pub struct Block {
@@ -181,34 +177,4 @@ pub fn is_independent(
     let mut block = Block::new(corr.as_array(), &[&cond_set[..], &[x, y]].concat());
     block.invert()?;
     Some(block.is_weak(cond_set.len(), cond_set.len() + 1, critical))
-}
-
-/// Which pairs have a partial correlation above `critical`? Only the lower triangle of `precision`, an inverse
-/// covariance matrix, is used.
-#[pyfunction]
-pub fn strong_pairs<'py>(
-    py: Python<'py>,
-    precision: PyReadonlyArray2<f64>,
-    critical: f64,
-) -> PyResult<Bound<'py, PyArray2<bool>>> {
-    let size = precision.as_array().nrows();
-    let values = precision.as_slice()?;
-    let scale: Vec<f64> = (0..size).map(|i| values[i * size + i].sqrt()).collect();
-    let result = PyArray2::<bool>::zeros(py, [size, size], false);
-    // SAFETY: the array was just created, so nobody else has a reference to it
-    let out = unsafe { result.as_slice_mut()? };
-    let fill_row = |i: usize, out: &mut [bool]| {
-        for (j, out) in out.iter_mut().enumerate() {
-            let value = if j < i { values[i * size + j] } else { values[j * size + i] };
-            *out = i != j && value.abs() > critical * scale[i] * scale[j];
-        }
-    };
-    py.detach(|| {
-        threads::for_each(out.chunks_mut(ROWS_PER_TASK * size).enumerate(), |(task, out)| {
-            for (i, out) in out.chunks_mut(size).enumerate() {
-                fill_row(task * ROWS_PER_TASK + i, out);
-            }
-        })
-    });
-    Ok(result)
 }

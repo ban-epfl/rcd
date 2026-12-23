@@ -6,7 +6,6 @@ Large ones are computed on the GPU, if there is one that PyTorch can use.
 from __future__ import annotations
 
 import numpy as np
-from scipy.linalg import blas, lapack
 
 from rcd import _core, gpu
 
@@ -17,11 +16,7 @@ CHUNK_SIZE = 20_000_000
 
 
 def correlation_matrix(data: np.ndarray) -> np.ndarray:
-    """Return the same as ``np.corrcoef(data, rowvar=False)``, up to rounding errors.
-
-    This does not need a copy of all data. It is also faster on small data, because only the threads of SciPy are used.
-    NumPy starts its own, and the two groups of threads slow each other down.
-    """
+    """Return the same as ``np.corrcoef(data, rowvar=False)``, up to rounding errors, without a copy of all data."""
 
     num_samples, num_vars = data.shape
     if gpu.is_worth_it(num_samples * num_vars**2):
@@ -30,19 +25,13 @@ def correlation_matrix(data: np.ndarray) -> np.ndarray:
             return corr
 
     means = data.mean(axis=0, dtype=np.float64)
-    corr = np.zeros((num_vars, num_vars), order="F")
-    for rows in _slices(num_samples, CHUNK_SIZE // num_vars + 1):
-        centered = np.ascontiguousarray(data[rows] - means)
-        corr = blas.dsyrk(1, centered.T, beta=1, c=corr, overwrite_c=True)
-
-    # so far only the upper triangle is filled, and these are covariances times the number of samples
-    deviations = np.sqrt(np.diag(corr))
-    for columns in _slices(num_vars, 1000):
-        corr[: columns.stop, columns] /= deviations[: columns.stop, None] * deviations[columns]
-        corr[columns, : columns.start] = corr[: columns.start, columns].T
-        square = corr[columns, columns]
-        corr[columns, columns] = np.triu(square) + np.triu(square, 1).T
-    return corr.T  # equal, but row by row in memory
+    corr = np.zeros((num_vars, num_vars))
+    rows_per_chunk = CHUNK_SIZE // num_vars + 1
+    for start in range(0, num_samples, rows_per_chunk):
+        _core.add_products(corr, np.ascontiguousarray(data[start : start + rows_per_chunk] - means))
+    # so far these are covariances times the number of samples, and only in the upper triangle
+    _core.scale_to_correlations(corr)
+    return corr
 
 
 def strong_partial_correlations(corr: np.ndarray, critical: float) -> np.ndarray:
@@ -54,13 +43,10 @@ def strong_partial_correlations(corr: np.ndarray, critical: float) -> np.ndarray
             return strong
 
     # a Cholesky factorization is much faster than the pseudoinverse, but only works without linear dependencies
-    precision, failed = lapack.dpotrf(np.array(corr, order="F"), overwrite_a=True)
-    if not failed:
-        precision, failed = lapack.dpotri(precision, overwrite_c=True)
-    if failed or not np.diag(precision).max() < MAX_INFLATION:
-        precision = np.asfortranarray(np.linalg.pinv(corr))
-    return _core.strong_pairs(precision.T, critical)
-
-
-def _slices(end: int, length: int) -> list[slice]:
-    return [slice(start, min(start + length, end)) for start in range(0, end, length)]
+    factor = _core.inverse_cholesky_factor(corr, MAX_INFLATION)
+    if factor is not None:
+        return _core.strong_partial_correlations(factor, critical)
+    precision = np.linalg.pinv(corr)
+    scales = np.sqrt(np.diag(precision))
+    strong = np.tril(np.abs(precision) > critical * scales * scales[:, None], -1)
+    return strong | strong.T
