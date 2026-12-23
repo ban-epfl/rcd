@@ -17,8 +17,6 @@ from rcd.prepared_ci_test import prepare_ci_test
 from rcd.utilities.utils import (
     CiTest,
     MarkovBoundaryFinder,
-    compute_mb_gaussian,
-    sanitize_data,
     update_markov_boundary_matrix,
 )
 
@@ -42,14 +40,16 @@ class RecursiveLearner(ABC):
         data: np.ndarray | pd.DataFrame,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:
-        find_markov_boundary_matrix = find_markov_boundary_matrix_fun or compute_mb_gaussian
-
-        self.data = sanitize_data(data)
+        self.prepared_ci_test = prepare_ci_test(ci_test, data)
+        self.data = self.prepared_ci_test.data
         self.num_vars = self.data.shape[1]
-        self.prepared_ci_test = prepare_ci_test(ci_test, self.data)
 
         self.skeleton = nx.empty_graph(self.num_vars)
-        self.markov_boundary_matrix = np.array(find_markov_boundary_matrix(self.data), dtype=bool)
+        if find_markov_boundary_matrix_fun is None:
+            markov_boundary_matrix = self.prepared_ci_test.find_markov_boundaries(range(self.num_vars))
+        else:
+            markov_boundary_matrix = find_markov_boundary_matrix_fun(self.data)
+        self.markov_boundary_matrix = np.array(markov_boundary_matrix, dtype=bool)
         self.mb_sizes = self.markov_boundary_matrix.sum(axis=1)
         self.is_remaining = np.ones(self.num_vars, dtype=bool)
 

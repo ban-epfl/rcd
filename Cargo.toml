@@ -1,0 +1,18 @@
+[package]
+name = "rcd-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+numpy = "0.30"
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+rayon = "1.12"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

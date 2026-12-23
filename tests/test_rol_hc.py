@@ -4,6 +4,7 @@ import pytest
 
 from ground_truth import GroundTruth, random_graphs
 from rcd import rol_hc
+from rcd.prepared_ci_test import prepare_ci_test
 from rcd.rol.rol_hc import _ROLHillClimb, swap
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
@@ -31,7 +32,7 @@ def test_skeleton_depends_on_the_order():
     """Algorithm 3: removing the middle of a chain first connects its two ends."""
 
     truth = chain()
-    rol = _ROLHillClimb(truth.ci_test, truth.data, truth.find_mb)
+    rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
     assert nx.utils.graphs_equal(rol.learn_skeleton([0, 1, 2]), nx.path_graph(3))
     assert nx.utils.graphs_equal(rol.learn_skeleton([1, 0, 2]), nx.complete_graph(3))
     assert rol.compute_costs([0, 1, 2], 0, 2) == [1, 1, 0]
@@ -59,7 +60,7 @@ def test_swap_only_changes_the_costs_between_the_swapped_positions():
     """Algorithm 10 only compares the costs from position a to b, which must include b itself."""
 
     for truth in random_graphs(10, num_vars=6, edge_prob=0.4):
-        rol = _ROLHillClimb(truth.ci_test, truth.data, truth.find_mb)
+        rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
         order = np.random.permutation(6).tolist()
         costs = rol.compute_costs(order, 0, 5)
         assert sum(costs) == rol.learn_skeleton(order).number_of_edges()
@@ -72,7 +73,7 @@ def test_swap_only_changes_the_costs_between_the_swapped_positions():
 def test_never_increases_the_number_of_edges():
     num_improved = 0
     for truth in random_graphs(10, num_vars=7, edge_prob=0.4):
-        rol = _ROLHillClimb(truth.ci_test, truth.data, truth.find_mb)
+        rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
         order = np.random.permutation(7).tolist()
         before = rol.learn_skeleton(order)
         after = rol.learn_skeleton(rol.improve_order(order, max_iters=10, max_swaps=4))

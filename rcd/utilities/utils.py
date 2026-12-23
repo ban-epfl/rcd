@@ -8,7 +8,10 @@ from itertools import combinations
 import networkx as nx
 import numpy as np
 import pandas as pd
+from scipy.linalg import lapack
 from scipy.special import ndtri
+
+from rcd import _core
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
 """``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
@@ -100,22 +103,37 @@ def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.
     """
 
     num_samples, num_vars = data.shape
+    if sig_level is None:
+        sig_level = 1 / num_vars**2
+    return total_conditioning_gaussian(np.corrcoef(data, rowvar=False), num_samples, sig_level)
+
+
+def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: float) -> np.ndarray:
+    """Do the work of ``compute_mb_gaussian``, given the correlation matrix."""
+
+    num_vars = len(corr)
     if num_samples <= num_vars + 1:
         raise ValueError(
             f"compute_mb_gaussian needs more than {num_vars + 1} samples for {num_vars} variables, got {num_samples}."
         )
-    if sig_level is None:
-        sig_level = 1 / num_vars**2
 
-    precision = np.linalg.pinv(np.corrcoef(data, rowvar=False))
-    scale = np.sqrt(np.diag(precision))
-    partial_corr = np.abs(precision / np.outer(scale, scale))
+    # each test conditions on num_vars - 2 variables
+    critical = fisher_z_critical_value(num_samples, num_vars - 2, sig_level)
 
-    # each test conditions on num_vars - 2 variables, which leaves num_samples - (num_vars - 2) - 3 degrees of freedom
-    threshold = np.tanh(ndtri(1 - sig_level / 2) / np.sqrt(num_samples - num_vars - 1))
-    markov_boundary_matrix = partial_corr > threshold
-    np.fill_diagonal(markov_boundary_matrix, False)
-    return markov_boundary_matrix
+    # a Cholesky factorization is much faster than the pseudoinverse, but only works without linear dependencies
+    precision, failed = lapack.dpotrf(np.array(corr, order="F"), overwrite_a=True)
+    if not failed:
+        precision, failed = lapack.dpotri(precision, overwrite_c=True)
+    if failed or not np.diag(precision).max() < 1e8:
+        precision = np.asfortranarray(np.linalg.pinv(corr))
+    return _core.strong_pairs(precision.T, critical)
+
+
+def fisher_z_critical_value(num_samples: int, num_given: int | np.ndarray, sig_level: float) -> float | np.ndarray:
+    """Return the smallest absolute partial correlation given ``num_given`` variables that Fisher's z-test rejects."""
+
+    dof = np.maximum(num_samples - num_given - 3, 1)
+    return np.tanh(ndtri(1 - sig_level / 2) / np.sqrt(dof))
 
 
 def update_markov_boundary_matrix(

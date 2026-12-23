@@ -7,12 +7,14 @@ test after another. Subclasses give the same answers faster, because they know w
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import partial
 from itertools import combinations
 
 import numpy as np
+import pandas as pd
 
-from rcd.utilities.utils import CiTest
+from rcd.utilities.utils import CiTest, compute_mb_gaussian, sanitize_data
 
 
 class PreparedCiTest:
@@ -23,9 +25,9 @@ class PreparedCiTest:
     called with the data and with the keyword arguments that the user gave to ``functools.partial``.
     """
 
-    def __init__(self, ci_test: CiTest, data: np.ndarray) -> None:
+    def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame) -> None:
         self.ci_test = ci_test
-        self.data = data
+        self.data = sanitize_data(data)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         """Return whether ``x`` and ``y`` are independent given ``cond_set``."""
@@ -59,8 +61,23 @@ class PreparedCiTest:
         return None
 
 
-def prepare_ci_test(ci_test: CiTest, data: np.ndarray) -> PreparedCiTest:
+    def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
+        """Return the Markov boundary matrix of ``variables``, when no other variables exist.
+
+        This is used if the user does not pass a ``find_markov_boundary_matrix_fun``.
+        """
+
+        # compute_mb_gaussian would choose its significance level from the number of variables it is given, which would
+        # make it less and less strict for ROL-HC, which looks at fewer and fewer variables
+        num_vars = self.data.shape[1]
+        return compute_mb_gaussian(self.data[:, variables], sig_level=1 / num_vars**2)
+
+
+def prepare_ci_test(ci_test: CiTest | PreparedCiTest, data: np.ndarray | pd.DataFrame) -> PreparedCiTest:
     """Prepare a CI test for ``data``, with the fast version of the test if it has one."""
+
+    if isinstance(ci_test, PreparedCiTest):
+        return ci_test
 
     is_partial = isinstance(ci_test, partial) and not ci_test.args
     function, options = (ci_test.func, ci_test.keywords) if is_partial else (ci_test, {})

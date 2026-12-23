@@ -7,15 +7,14 @@ numbers refer to that paper.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from functools import partial
 
 import networkx as nx
 import numpy as np
 import pandas as pd
 
-from rcd.prepared_ci_test import prepare_ci_test
+from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.rsl.rsl_d import _RSLDiamondFree, find_neighbors_diamond_free
-from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, compute_mb_gaussian, sanitize_data
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
 def learn_and_get_skeleton(
@@ -59,14 +58,14 @@ def learn_and_get_skeleton(
         The learned skeleton. Node ``i`` is the variable in column ``i``.
     """
 
-    data = sanitize_data(data)
+    prepared_ci_test = prepare_ci_test(ci_test, data)
     if initial_r_order is None:
-        initial_r_order = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun).run()
+        initial_r_order = _RSLDiamondFree(prepared_ci_test, data, find_markov_boundary_matrix_fun).run()
     r_order = np.asarray(initial_r_order).tolist()
     if sorted(r_order) != list(range(data.shape[1])):
         raise ValueError("initial_r_order must contain every column index exactly once.")
 
-    rol_hc = _ROLHillClimb(ci_test, data, find_markov_boundary_matrix_fun)
+    rol_hc = _ROLHillClimb(prepared_ci_test, find_markov_boundary_matrix_fun)
     return rol_hc.learn_skeleton(rol_hc.improve_order(r_order, max_iters, max_swaps))
 
 
@@ -75,19 +74,15 @@ class _ROLHillClimb:
 
     def __init__(
         self,
-        ci_test: CiTest,
-        data: np.ndarray,
+        ci_test: PreparedCiTest,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:
-        self.data = data
-        self.ci_test = prepare_ci_test(ci_test, data)
-
-        # by default, compute_mb_gaussian chooses its significance level from the number of columns, which would make
-        # it less and less strict as variables are removed
-        sig_level = 1 / data.shape[1] ** 2
-        self.find_markov_boundary_matrix = find_markov_boundary_matrix_fun or partial(
-            compute_mb_gaussian, sig_level=sig_level
-        )
+        self.ci_test = ci_test
+        self.find_markov_boundary_matrix = ci_test.find_markov_boundaries
+        if find_markov_boundary_matrix_fun is not None:
+            self.find_markov_boundary_matrix = lambda variables: find_markov_boundary_matrix_fun(
+                ci_test.data[:, variables]
+            )
 
         # neighbors that were already computed, since the hill climbing looks at the same situations many times
         self.known_neighbors: dict[tuple[int, tuple[int, ...]], list[int]] = {}
@@ -144,7 +139,7 @@ class _ROLHillClimb:
         if len(remaining) == 1:
             return []
         if key not in self.known_neighbors:
-            markov_boundary_matrix = self.find_markov_boundary_matrix(self.data[:, remaining])
+            markov_boundary_matrix = self.find_markov_boundary_matrix(remaining)
             mb = [remaining[i] for i in np.flatnonzero(markov_boundary_matrix[remaining.index(var)])]
             self.known_neighbors[key] = find_neighbors_diamond_free(self.ci_test, var, mb)
         return self.known_neighbors[key]

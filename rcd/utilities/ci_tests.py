@@ -15,7 +15,8 @@ import pandas as pd
 from scipy import stats
 from scipy.special import ndtri
 
-from rcd.utilities.utils import CiTest, sanitize_data
+from rcd.gaussian import PreparedPartialCorrelationTest
+from rcd.utilities.utils import CiTest, fisher_z_critical_value, sanitize_data
 
 
 def is_d_separated(graph: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
@@ -55,6 +56,14 @@ def fisher_z(
 
     dof = max(len(data_mat) - len(cond_set) - 3, 1)
     return bool(abs(np.arctanh(partial_corr)) < ndtri(1 - significance_level / 2) / np.sqrt(dof))
+
+
+def _prepare_fisher_z(data: np.ndarray | pd.DataFrame, **options) -> PreparedPartialCorrelationTest:
+    critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), options.get("significance_level", 0.01))
+    return PreparedPartialCorrelationTest(partial(fisher_z, **options), data, critical)
+
+
+fisher_z.prepare = _prepare_fisher_z
 
 
 def pearsonr(
