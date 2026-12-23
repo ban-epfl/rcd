@@ -30,7 +30,8 @@
   given by their column index, not by their name. `return_statistic=True` replaces `boolean=False`.
 - `gen_er_dag_adj_mat` returns a different graph than before for a given seed.
 - RSL-D, RSL-W, MARVEL and L-MARVEL share the class `rcd.recursive_learner.RecursiveLearner`. It replaces `_RSLBase`.
-- `update_markov_boundary_matrix` takes the affected variables as an argument.
+- `update_markov_boundary_matrix` takes the affected variables instead of the neighbors and `is_diamond_free`, and
+  `skip_check` is required.
 - The README and the documentation were rewritten, and the tests now run all their code and all examples.
 
 ### Removed

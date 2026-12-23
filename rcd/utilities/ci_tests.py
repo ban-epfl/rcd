@@ -118,8 +118,9 @@ def power_divergence(
         statistic, p_value = 0.0, 1.0
     else:
         possible = expected > 0
-        # SciPy returns NaN for the Freeman-Tukey statistic if a cell is exactly 0
-        observed = np.maximum(observed, 1e-300)
+        if lambda_ == "freeman-tukey":
+            # SciPy returns NaN if a cell is exactly 0
+            observed = np.maximum(observed, 1e-300)
         statistic = stats.power_divergence(observed[possible], expected[possible], lambda_=lambda_).statistic
         p_value = stats.chi2.sf(statistic, dof)
 

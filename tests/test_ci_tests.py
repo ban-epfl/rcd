@@ -135,6 +135,13 @@ def test_freeman_tukey_with_an_empty_cell():
     assert statistic == pytest.approx(4 * ((np.sqrt(table) - np.sqrt(expected)) ** 2).sum())
 
 
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+@pytest.mark.parametrize("name", ["modified_log_likelihood", "neyman"])
+def test_statistics_that_are_infinite_with_an_empty_cell(name):
+    data = np.repeat([[0, 0], [1, 0], [1, 1]], [1, 9998, 1], axis=0)
+    assert not getattr(ci_tests, name)(0, 1, [], data)
+
+
 def test_chi_square_has_the_right_error_rate_and_finds_dependence():
     rng = np.random.default_rng(0)
     cond_set = [2, 3, 4]

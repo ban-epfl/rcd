@@ -58,7 +58,7 @@ def gen_gaussian_data(
     num_vars = dag_adj_mat.shape[0]
     noise = np.random.normal(size=(num_samples, num_vars)) * np.random.uniform(0.7, 1.2, size=num_vars)
     signs = np.random.choice([-1, 1], size=(num_vars, num_vars))
-    weights = dag_adj_mat * signs * np.random.uniform(1, 1.5, size=(num_vars, num_vars))
+    weights = (dag_adj_mat != 0) * signs * np.random.uniform(1, 1.5, size=(num_vars, num_vars))
 
     # the rows x of the data satisfy x = x @ weights + noise
     data = noise @ np.linalg.inv(np.eye(num_vars) - weights)
