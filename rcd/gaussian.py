@@ -15,8 +15,9 @@ from scipy.linalg import lapack
 
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
+from rcd.markov_boundaries import fisher_z_critical_value, markov_boundaries_gaussian
 from rcd.prepared_ci_test import PreparedCiTest
-from rcd.utilities.utils import CiTest, fisher_z_critical_value, markov_boundaries_gaussian
+from rcd.utilities.utils import CiTest
 
 # How many swaps of variables ROL-HC makes before the Cholesky factorization is computed again.
 SWAPS_PER_FACTORIZATION = 1000
@@ -36,6 +37,8 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         Entry ``k`` is the largest absolute partial correlation given ``k`` variables that counts as independent.
     """
 
+    always_finds_smallest = False
+
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, critical: np.ndarray) -> None:
         super().__init__(ci_test, data)
         self.critical = critical
@@ -53,9 +56,11 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         answer = _core.find_co_parents(self.corr, self.critical, x, mb, num_left_out)
         return super().find_co_parents(x, mb, num_left_out) if answer is None else answer
 
-    def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
-        is_reliable, sep_set = _core.find_sep_set(self.corr, self.critical, x, y, candidates, list(given))
-        return sep_set if is_reliable else super().find_sep_set(x, y, candidates, given)
+    def find_sep_set(
+        self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = (), smallest: bool = False
+    ) -> set[int] | None:
+        is_reliable, sep_set = _core.find_sep_set(self.corr, self.critical, x, y, candidates, list(given), smallest)
+        return sep_set if is_reliable else super().find_sep_set(x, y, candidates, given, smallest)
 
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
         num_samples, num_vars = self.data.shape
@@ -104,7 +109,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         factor, failed = lapack.dpotrf(self.corr[np.ix_(reverse, reverse)].T, lower=False, overwrite_a=True)
         if not failed:
             factor, failed = lapack.dtrtri(factor, lower=False, overwrite_c=True)
-        # The sum of squares is the diagonal of the inverse correlation matrix. The limit is stricter than MAX_INFLATION,
+        # The sum of squares is the diagonal of the inverse correlation matrix. The limit is lower than MAX_INFLATION,
         # because ROL-HC updates the factor many times, and every update adds rounding errors.
         if failed or not (factor**2).sum(axis=1).max() < 1e8:
             return None

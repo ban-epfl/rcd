@@ -8,10 +8,14 @@ from itertools import combinations
 import networkx as nx
 import numpy as np
 import pandas as pd
-from scipy.special import ndtri
 
-from rcd import _core
-from rcd.linear_algebra import correlation_matrix, strong_partial_correlations
+from rcd.linear_algebra import correlation_matrix
+from rcd.markov_boundaries import (
+    local_search_gaussian,
+    markov_boundaries_discrete,
+    number_values,
+    total_conditioning_gaussian,
+)
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
 """``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
@@ -74,7 +78,7 @@ def f1_score_edges(
     return precision, recall, f1_score
 
 
-def compute_mb(data: np.ndarray, ci_test: CiTest) -> np.ndarray:
+def compute_mb(data: np.ndarray | pd.DataFrame, ci_test: CiTest) -> np.ndarray:
     """Compute the Markov boundary matrix with any CI test, by total conditioning (Section 5.5 of the paper).
 
     Two variables are in each other's Markov boundary if they are dependent given all other variables.
@@ -91,7 +95,7 @@ def compute_mb(data: np.ndarray, ci_test: CiTest) -> np.ndarray:
     return markov_boundary_matrix
 
 
-def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.ndarray:
+def compute_mb_gaussian(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
     """Compute the Markov boundary matrix of Gaussian data, by total conditioning with Fisher's z-test.
 
     Gives the same result as ``compute_mb`` with ``fisher_z``, but gets all partial correlations at once from the
@@ -99,49 +103,21 @@ def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.
 
     Parameters
     ----------
-    data : np.ndarray
+    data : np.ndarray or pandas.DataFrame
         Data with one column per variable. Needs at least two more samples than variables.
     sig_level : float, optional
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
+    data = sanitize_data(data)
     num_samples, num_vars = data.shape
     if sig_level is None:
         sig_level = 1 / num_vars**2
     return total_conditioning_gaussian(correlation_matrix(data), num_samples, sig_level)
 
 
-def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int, num_all_vars: int) -> np.ndarray:
-    """Compute the Markov boundary matrix that the algorithms use by default, from the correlation matrix.
-
-    With enough samples, this is ``compute_mb_gaussian``, and otherwise ``compute_mb_gaussian_local``. The significance
-    levels depend on the number of all variables, also when ``corr`` has only some of them. Otherwise the tests would be
-    less and less strict for ROL-HC, which looks at fewer and fewer variables.
-    """
-
-    if num_samples > len(corr) + 1:
-        return total_conditioning_gaussian(corr, num_samples, sig_level=1 / num_all_vars**2)
-    return local_search_gaussian(corr, num_samples, add_level=0.5 / num_all_vars, keep_level=1 / num_all_vars**2)
-
-
-def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: float) -> np.ndarray:
-    """Do the work of ``compute_mb_gaussian``, given the correlation matrix."""
-
-    num_vars = len(corr)
-    if num_samples <= num_vars + 1:
-        raise ValueError(
-            f"compute_mb_gaussian needs more than {num_vars + 1} samples for {num_vars} variables, got {num_samples}. "
-            "Use compute_mb_gaussian_local instead."
-        )
-
-    # each test conditions on num_vars - 2 variables
-    critical = fisher_z_critical_value(num_samples, num_vars - 2, sig_level)
-
-    return strong_partial_correlations(corr, critical)
-
-
 def compute_mb_gaussian_local(
-    data: np.ndarray, add_level: float | None = None, keep_level: float | None = None
+    data: np.ndarray | pd.DataFrame, add_level: float | None = None, keep_level: float | None = None
 ) -> np.ndarray:
     """Compute the Markov boundary matrix of Gaussian data by a local search, also with fewer samples than variables.
 
@@ -151,7 +127,7 @@ def compute_mb_gaussian_local(
 
     Parameters
     ----------
-    data : np.ndarray
+    data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     add_level : float, optional
         Significance level to add a variable. Defaults to ``0.5 / num_vars``.
@@ -159,6 +135,7 @@ def compute_mb_gaussian_local(
         Significance level to keep a variable. Defaults to ``1 / num_vars**2``.
     """
 
+    data = sanitize_data(data)
     num_samples, num_vars = data.shape
     if add_level is None:
         add_level = 0.5 / num_vars
@@ -167,25 +144,7 @@ def compute_mb_gaussian_local(
     return local_search_gaussian(correlation_matrix(data), num_samples, add_level, keep_level)
 
 
-def local_search_gaussian(corr: np.ndarray, num_samples: int, add_level: float, keep_level: float) -> np.ndarray:
-    """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix."""
-
-    num_vars = len(corr)
-    if num_samples < 5:
-        raise ValueError(f"compute_mb_gaussian_local needs at least 5 samples, got {num_samples}.")
-    if not np.isfinite(corr).all():
-        raise ValueError("The data have missing values or a variable that is constant.")
-
-    num_given = np.arange(min(num_vars - 1, num_samples - 4))
-    searches = _core.local_markov_boundaries(
-        corr,
-        fisher_z_critical_value(num_samples, num_given, add_level),
-        fisher_z_critical_value(num_samples, num_given, keep_level),
-    )
-    return _symmetric_matrix(searches)
-
-
-def compute_mb_discrete(data: np.ndarray, sig_level: float | None = None) -> np.ndarray:
+def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
     """Compute the Markov boundary matrix of discrete data by a local search with the G-test.
 
     Works for many variables, because each test conditions on only a few of them. For each variable, adds the variable
@@ -196,52 +155,13 @@ def compute_mb_discrete(data: np.ndarray, sig_level: float | None = None) -> np.
 
     Parameters
     ----------
-    data : np.ndarray
+    data : np.ndarray or pandas.DataFrame
         Data with one column per variable, which has at most 256 different values.
     sig_level : float, optional
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
+    data = sanitize_data(data)
     if sig_level is None:
         sig_level = 1 / data.shape[1] ** 2
     return markov_boundaries_discrete(number_values(data), sig_level)
-
-
-def markov_boundaries_discrete(values: np.ndarray, sig_level: float) -> np.ndarray:
-    """Do the work of ``compute_mb_discrete``, given the result of ``number_values``."""
-
-    return _symmetric_matrix(_core.discrete_markov_boundaries(values, ndtri(1 - sig_level)))
-
-
-def _symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
-    """Return the matrix that is true for two variables if the search for one of them has found the other."""
-
-    matrix = np.zeros((len(searches), len(searches)), dtype=bool)
-    for var, found in enumerate(searches):
-        matrix[var, found] = matrix[found, var] = True
-    return matrix
-
-
-def number_values(data: np.ndarray) -> np.ndarray:
-    """Number the different values of each variable. Returns one ROW per variable, unlike ``data``."""
-
-    if data.dtype.kind in "iub":
-        # much faster than np.unique, and numbers that do not occur do no harm
-        numbers = data.astype(np.int64) - data.min(axis=0)
-        if numbers.max() < 256:
-            return np.ascontiguousarray(numbers.T.astype(np.uint8))
-
-    numbers = np.empty(data.shape[::-1], dtype=np.uint8)
-    for var, column in enumerate(data.T):
-        values, column_numbers = np.unique(column, return_inverse=True)
-        if len(values) > 256:
-            raise ValueError(f"Column {var} has {len(values)} different values. Discrete data can have at most 256.")
-        numbers[var] = column_numbers
-    return numbers
-
-
-def fisher_z_critical_value(num_samples: int, num_given: int | np.ndarray, sig_level: float) -> float | np.ndarray:
-    """Return the smallest absolute partial correlation given ``num_given`` variables that Fisher's z-test rejects."""
-
-    dof = np.maximum(num_samples - num_given - 3, 1)
-    return np.tanh(ndtri(1 - sig_level / 2) / np.sqrt(dof))

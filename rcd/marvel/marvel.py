@@ -59,6 +59,8 @@ class _Marvel(RecursiveLearner):
 
         # sep_sets[x][y] is a set that separates x from its co-parent y, known once the neighbors of x are learned
         self.sep_sets: dict[int, dict[int, set[int]]] = {}
+        # the Markov boundary that x had then
+        self.first_markov_boundaries: dict[int, list[int]] = {}
 
         # v_structures[x][y] is the set of all z with x -> z <- y
         self.v_structures: dict[int, dict[int, set[int]]] = {}
@@ -78,7 +80,7 @@ class _Marvel(RecursiveLearner):
 
         if var not in self.sep_sets:
             self.sep_sets[var] = {}
-            mb = self.get_markov_boundary(var)
+            mb = self.first_markov_boundaries[var] = self.get_markov_boundary(var)
             for y in mb:
                 if self.skeleton.has_edge(var, y):
                     continue
@@ -137,9 +139,11 @@ class _Marvel(RecursiveLearner):
             # Lemma 28 only holds for a separating set inside the Markov boundary. The known one is from when the
             # neighbors of var were learned, and some of its variables may have left the Markov boundary since.
             sep_set = self.sep_sets[var][y]
-            if not sep_set.issubset(mb):
-                new_sep_set = self.find_sep_set(var, y, [v for v in mb if v != y])
-                sep_set = sep_set if new_sep_set is None else new_sep_set
+            if not (sep_set.issubset(mb) and self.prepared_ci_test.always_finds_smallest):
+                sep_set = self.find_sep_set(var, y, [v for v in mb if v != y], smallest=True)
+            if sep_set is None:
+                first_mb = self.first_markov_boundaries[var]
+                sep_set = self.find_sep_set(var, y, [v for v in first_mb if v != y], smallest=True)
 
             v_structures[y] = {z for z in neighbors if z not in sep_set and are_neighbors(y, z)}
         return v_structures

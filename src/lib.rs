@@ -1,4 +1,4 @@
-//! The compiled part of rcd. It only does arithmetic: the algorithms themselves are in Python.
+//! The compiled part of rcd: the tests, and the searches that need very many of them. The recursion is in Python.
 
 use pyo3::prelude::*;
 

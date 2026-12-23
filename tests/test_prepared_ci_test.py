@@ -12,7 +12,7 @@ from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.utilities import ci_tests
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb_gaussian
+from rcd.utilities.utils import compute_mb_discrete, compute_mb_gaussian
 
 NUM_VARS = 6
 
@@ -41,6 +41,17 @@ def discrete_data(rng):
     return data * rng.choice([1, 0.5]) - 3
 
 
+def assert_same_sep_set(slow, fast, x, y, candidates, given=()):
+    """The smallest set has to be the same. Otherwise any set will do, if there is one."""
+
+    sep_set = slow.find_sep_set(x, y, candidates, given, smallest=True)
+    assert fast.find_sep_set(x, y, candidates, given, smallest=True) == sep_set
+    any_sep_set = fast.find_sep_set(x, y, candidates, given)
+    assert (any_sep_set is None) == (sep_set is None)
+    assert any_sep_set is None or fast.is_independent(x, y, [*any_sep_set, *given])
+    return sep_set
+
+
 POWER_DIVERGENCE_TESTS = ("chi_square", "g_sq", "freeman_tuckey", "modified_log_likelihood", "neyman", "cressie_read")
 
 
@@ -65,7 +76,7 @@ def test_same_answers(name, make_data, prepared_class):
         k = int(rng.integers(len(rest) + 1))
         assert slow.is_independent(x, y, rest[:k]) == fast.is_independent(x, y, rest[:k])
         assert slow.any_independent([x, y, *rest[:k]], rest[k:]) == fast.any_independent([x, y, *rest[:k]], rest[k:])
-        assert slow.find_sep_set(x, y, rest[:k], tuple(rest[k:])) == fast.find_sep_set(x, y, rest[:k], tuple(rest[k:]))
+        assert_same_sep_set(slow, fast, x, y, rest[:k], given=tuple(rest[k:]))
         for num_left_out in range(4):
             assert slow.find_co_parents(x, rest, num_left_out) == fast.find_co_parents(x, rest, num_left_out)
 
@@ -80,35 +91,42 @@ def test_find_sep_set_with_many_candidates():
         slow, fast = PreparedCiTest(ci_tests.fisher_z, data), prepare_ci_test(ci_tests.fisher_z, data)
         for x, y in ((0, 11), (3, 4), (10, 11)):
             candidates = [v for v in range(12) if v not in (x, y)][:8]
-            sep_set = slow.find_sep_set(x, y, candidates)
-            assert fast.find_sep_set(x, y, candidates) == sep_set
+            sep_set = assert_same_sep_set(slow, fast, x, y, candidates)
             sizes.add(None if sep_set is None else len(sep_set))
     assert len(sizes) > 4
 
 
-def test_discrete_test_that_is_not_prepared():
-    data = discrete_data(np.random.default_rng(0))
-    test = prepare_ci_test(partial(ci_tests.power_divergence, lambda_=0.3), data)
-    assert type(test) is PreparedCiTest
+def test_long_search_with_threads():
+    """All candidates are equally good copies of a common cause, so nearly all sets of five have to be tried."""
+
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(100_000, 1)) + rng.normal(size=(100_000, 22))
+    # the partial correlation given k candidates is about 1 / (k + 2)
+    prepared = PreparedPartialCorrelationTest(ci_tests.fisher_z, data, critical=np.full(22, 1 / 7.5))
+    assert prepared.find_sep_set(0, 21, list(range(1, 21)), smallest=True) == set(range(1, 7))
+
+
+def test_discrete_variable_with_many_values():
+    """The fast version does not support them, so the algorithms use the ordinary test."""
+
+    data = np.column_stack([np.zeros(300), np.arange(300) / 2])
+    assert type(prepare_ci_test(ci_tests.chi_square, data)) is PreparedCiTest
     with pytest.raises(ValueError, match="Column 1 has 300 different values"):
-        prepare_ci_test(ci_tests.chi_square, np.column_stack([np.zeros(300), np.arange(300) / 2]))
+        compute_mb_discrete(data)
 
 
-def test_correlation_matrix_of_large_data(monkeypatch):
-    """Large data are processed in chunks, and the matrix as well."""
-
+@pytest.mark.parametrize("chunk_size", [linear_algebra.CHUNK_SIZE, 100_000])
+def test_correlation_matrix(chunk_size, monkeypatch):
+    monkeypatch.setattr(linear_algebra, "CHUNK_SIZE", chunk_size)
     data = np.random.default_rng(0).normal(5, 2, (300, 2500)).astype(np.float32)
-    expected = linear_algebra.correlation_matrix(data)
-    monkeypatch.setattr(linear_algebra, "CHUNK_SIZE", 100_000)
     corr = linear_algebra.correlation_matrix(data)
-    assert np.allclose(corr, expected, rtol=0, atol=1e-13)
+    assert np.allclose(corr, np.corrcoef(data, rowvar=False, dtype=np.float64), rtol=0, atol=1e-13)
     assert np.array_equal(corr, corr.T) and corr.flags.c_contiguous
 
 
 def test_gpu_is_only_used_if_it_can_do_the_work(monkeypatch):
     data = gaussian_data(np.random.default_rng(0))
     expected = compute_mb_gaussian(data)
-    monkeypatch.setattr(linear_algebra, "CHUNK_SIZE", 0)
     monkeypatch.setattr(linear_algebra.gpu, "_MIN_MULTIPLICATIONS", 0)
     assert np.array_equal(compute_mb_gaussian(data), expected)
 
@@ -138,11 +156,11 @@ def _boundaries(data):
     return prepare_ci_test(ci_tests.fisher_z, data).find_markov_boundaries(range(data.shape[1]))
 
 
+@pytest.mark.skipif("fork" not in multiprocessing.get_all_start_methods(), reason="needs a system that can fork")
 def test_threads_after_fork():
     """The compiled code uses threads, which do not exist in a process that was copied from another one."""
 
     data = np.random.default_rng(0).normal(size=(20, 300))
     expected = _boundaries(data)
-    for method in multiprocessing.get_all_start_methods():
-        with multiprocessing.get_context(method).Pool(2) as pool:
-            assert np.array_equal(pool.map_async(_boundaries, [data] * 2).get(timeout=60), [expected] * 2)
+    with multiprocessing.get_context("fork").Pool(2) as pool:
+        assert np.array_equal(pool.map_async(_boundaries, [data] * 2).get(timeout=60), [expected] * 2)

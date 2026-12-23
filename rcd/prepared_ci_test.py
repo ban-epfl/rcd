@@ -1,8 +1,8 @@
 """CI tests that are prepared once for a data set, and then answer many questions about it quickly.
 
-The learning algorithms never call a CI test directly. They ask a ``PreparedCiTest``, which has a method for each kind of
-question that they have. ``PreparedCiTest`` itself works with any CI test and answers every question with one call of the
-test after another. Subclasses give the same answers faster, because they know what the test computes.
+The learning algorithms never call a CI test directly. They ask a ``PreparedCiTest``, which has a method for each kind
+of question that they have. ``PreparedCiTest`` itself works with any CI test and answers every question with one call of
+the test after another. Subclasses give the same answers faster, because they know what the test computes.
 """
 
 from __future__ import annotations
@@ -15,16 +15,21 @@ import numpy as np
 import pandas as pd
 
 from rcd.linear_algebra import correlation_matrix
-from rcd.utilities.utils import CiTest, markov_boundaries_gaussian, sanitize_data
+from rcd.markov_boundaries import markov_boundaries_gaussian
+from rcd.utilities.utils import CiTest, sanitize_data
 
 
 class PreparedCiTest:
     """Any CI test, together with the data that it is used on.
 
     To make a CI test faster, write a subclass that overrides ``is_independent``, and the other methods if they can be
-    answered faster than with one test after another. Then set it as the attribute ``prepare`` of the test function. It is
-    called with the data and with the keyword arguments that the user gave to ``functools.partial``.
+    answered faster than with one test after another. Then set the attribute ``prepare`` of the test to a function that
+    returns an object of this class. It is called with the data, and with the keyword arguments that the user gave to
+    ``functools.partial``.
     """
+
+    always_finds_smallest = True
+    """Whether ``find_sep_set`` returns the first of the smallest sets even if this is not asked for."""
 
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame) -> None:
         self.ci_test = ci_test
@@ -59,11 +64,14 @@ class PreparedCiTest:
                     sep_sets[y] = set(cond_set)
         return sep_sets
 
-    def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
-        """Search for a set that separates ``x`` and ``y``, trying small sets first.
+    def find_sep_set(
+        self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = (), smallest: bool = False
+    ) -> set[int] | None:
+        """Search for a set that separates ``x`` and ``y``.
 
-        Returns the first subset ``S`` of ``candidates`` such that ``x`` and ``y`` are independent given ``S`` and
-        ``given``, or ``None`` if there is no such subset.
+        Returns a subset ``S`` of ``candidates`` such that ``x`` and ``y`` are independent given ``S`` and ``given``, or
+        ``None`` if there is no such subset. If ``smallest`` is ``True``, it has to be the first of the smallest ones.
+        Otherwise a subclass can return any of them, which can be much faster to find.
         """
 
         for size in range(len(candidates) + 1):

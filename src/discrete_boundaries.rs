@@ -44,7 +44,8 @@ struct Search {
 /// Barndorff-Nielsen. For all p-values below 0.01, the relative error of the p-value is at most 16%.
 fn strength(score: Score) -> f64 {
     let (statistic, dof) = (score.statistic, score.dof as f64);
-    if statistic <= dof {
+    // close to the degrees of freedom the p-value is large, and the formula is inaccurate
+    if statistic <= 1.001 * dof {
         return 0.0;
     }
     let root = (statistic - dof - dof * (statistic / dof).ln()).sqrt();

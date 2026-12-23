@@ -114,6 +114,14 @@ def test_compute_mb_gaussian_local(num_samples):
         assert np.array_equal(compute_mb_gaussian_local(data, 0.2, 0.1), local_search_reference(data, 0.2, 0.1))
 
 
+def test_compute_mb_gaussian_local_with_linear_dependencies():
+    """Nothing is left to explain of the sum of two variables given both of them."""
+
+    data = np.random.default_rng(0).normal(size=(50, 100))
+    data[:, 2] = data[:, 0] + data[:, 1]
+    assert np.flatnonzero(compute_mb_gaussian_local(data)[2]).tolist() == [0, 1]
+
+
 def test_compute_mb_gaussian_local_rejects_unusable_data():
     data = np.random.default_rng(0).normal(size=(20, 3))
     with pytest.raises(ValueError, match="at least 5 samples"):
@@ -138,3 +146,7 @@ def test_compute_mb_discrete():
     assert np.array_equal(compute_mb_discrete(data), expected)
     assert np.array_equal(compute_mb_discrete(data.astype(str)), expected)
     assert np.array_equal(compute_mb_discrete(data, sig_level=1e-6), expected)
+
+    # the differences of these values are too large for an integer
+    large_data = (data[:, :4] - 3) * (np.iinfo(np.int64).max // 3)
+    assert np.array_equal(compute_mb_discrete(large_data.astype(np.int64)), expected[:4, :4])

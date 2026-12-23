@@ -5,13 +5,20 @@
 //! order of positive semidefinite matrices. If no matrix between these two has a correlation that is small enough,
 //! there is no separating set below the node (see `gap`). Most nodes are discarded like this.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use multiversion::multiversion;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 
 use crate::gaussian::{Block, MIN_VARIANCE};
+use crate::threads;
+
+/// A search that needs more steps than this takes tens of milliseconds, and is worth starting threads.
+const STEPS_BEFORE_THREADS: usize = 10_000;
+/// The work below two nodes can differ a lot, so there should be many more nodes than threads.
+const NODES_FOR_THREADS: usize = 1000;
 
 /// Covariance matrix of x and y.
 #[derive(Clone, Copy)]
@@ -179,26 +186,58 @@ struct Search<'a> {
 impl Search<'_> {
     /// Lower `best` to the size of the smallest separating set below the node, if that is smaller. Stop looking for
     /// smaller sets once `best` is at most `good_enough`.
-    fn improve(&self, mut node: Node, best: &mut usize, good_enough: usize) {
-        while *best > good_enough && node.num_chosen < *best {
-            if node.covariance.pair().is_weak(self.critical[node.num_chosen]) {
-                *best = node.num_chosen;
-                return;
+    fn improve(&self, node: Node, best: &AtomicUsize, good_enough: usize) {
+        let mut open_nodes = VecDeque::from([node]);
+        let mut num_steps = 0;
+        while let Some(node) = open_nodes.pop_back() {
+            open_nodes.extend(self.branch(node, best, good_enough).into_iter().flatten());
+            num_steps += 1;
+            if num_steps == STEPS_BEFORE_THREADS {
+                return self.improve_with_threads(open_nodes, best, good_enough);
             }
-            let largest_size = (node.num_chosen + node.open.len()).min(*best - 1);
+        }
+    }
+
+    /// The same for several nodes. They are first split into more nodes, so that all threads have enough to do.
+    fn improve_with_threads(&self, mut open_nodes: VecDeque<Node>, best: &AtomicUsize, good_enough: usize) {
+        while open_nodes.len() < NODES_FOR_THREADS {
+            let Some(node) = open_nodes.pop_front() else { return };
+            open_nodes.extend(self.branch(node, best, good_enough).into_iter().flatten());
+        }
+        threads::for_each(open_nodes.into_iter(), |node| {
+            let mut open_nodes = vec![node];
+            while let Some(node) = open_nodes.pop() {
+                open_nodes.extend(self.branch(node, best, good_enough).into_iter().flatten());
+            }
+        });
+    }
+
+    /// Go down from a node as long as it is clear what to do with some candidate. If a separating set is found that is
+    /// smaller than `best`, lower `best`. Returns two nodes if a decision has to be tried both ways.
+    fn branch(&self, mut node: Node, best: &AtomicUsize, good_enough: usize) -> Option<[Node; 2]> {
+        loop {
+            let size_to_beat = best.load(Relaxed);
+            if size_to_beat <= good_enough || node.num_chosen >= size_to_beat {
+                return None;
+            }
+            if node.covariance.pair().is_weak(self.critical[node.num_chosen]) {
+                best.fetch_min(node.num_chosen, Relaxed);
+                return None;
+            }
+            let largest_size = (node.num_chosen + node.open.len()).min(size_to_beat - 1);
             if node.num_chosen == largest_size {
-                return;
+                return None;
             }
             let children = look_ahead(&node, self.critical[node.num_chosen + 1], self.largest_critical[largest_size]);
             if children.is_separated {
-                *best = node.num_chosen + 1;
-                return;
+                best.fetch_min(node.num_chosen + 1, Relaxed);
+                return None;
             }
 
             let candidates = 0..node.open.len();
             let is_hopeless = candidates.clone().any(|i| children.with[i] > 0.0 && children.without[i] > 0.0);
             if is_hopeless || node.num_chosen + 1 == largest_size {
-                return;
+                return None;
             }
             let mut is_smaller = false;
             for i in candidates.clone().rev() {
@@ -213,18 +252,44 @@ impl Search<'_> {
             if !is_smaller {
                 let by_gap = |&i: &usize, &j: &usize| children.without[i].total_cmp(&children.without[j]);
                 let i = candidates.max_by(by_gap).expect("there is an open candidate");
-                self.improve(node.decide(i, false), best, good_enough);
-                node = node.decide(i, true);
+                return Some([node.decide(i, true), node.decide(i, false)]);
             }
         }
     }
 
-    /// The smallest separating set, and the first one of them in the order of `itertools.combinations`.
-    fn find(&self, root: Node, num_candidates: usize) -> Option<Vec<usize>> {
-        let mut size = num_candidates + 1;
-        self.improve(root.clone(), &mut size, 0);
+    /// Add the candidate that lowers the correlation most, again and again, until the chosen ones separate x and y.
+    fn find_greedily(&self, mut node: Node) -> Option<Vec<usize>> {
+        let mut chosen = Vec::new();
+        while !node.open.is_empty() {
+            let most = node.covariance.pair();
+            let correlation = |entries: ((&f64, &f64), &f64)| {
+                let pair = most.eliminate(entries);
+                pair.xy * pair.xy / (pair.xx * pair.yy)
+            };
+            let correlations: Vec<f64> = node.covariance.candidates().map(correlation).collect();
+            let best = (0..correlations.len()).min_by(|&i, &j| correlations[i].total_cmp(&correlations[j])).unwrap();
+            chosen.push(node.open[best]);
+            node = node.decide(best, true);
+            if node.covariance.pair().is_weak(self.critical[node.num_chosen]) {
+                return Some(chosen);
+            }
+        }
+        None
+    }
+
+    /// Any separating set, or if `smallest` is true, the smallest one that comes first in the order of
+    /// `itertools.combinations`. The outer `None` means that rounding errors decide if a set separates x and y.
+    fn run(&self, root: Node, smallest: bool) -> Option<Option<Vec<usize>>> {
+        let num_candidates = root.open.len();
+        let greedy = self.find_greedily(root.clone());
+        if !smallest && greedy.is_some() {
+            return Some(greedy);
+        }
+        let size = AtomicUsize::new(greedy.map_or(num_candidates + 1, |chosen| chosen.len()));
+        self.improve(root.clone(), &size, 0);
+        let size = size.into_inner();
         if size > num_candidates {
-            return None;
+            return Some(None);
         }
 
         let mut node = root;
@@ -235,21 +300,22 @@ impl Search<'_> {
             }
             let i = node.open.iter().position(|&c| c == candidate).expect("it is still open");
             let with_candidate = node.decide(i, true);
-            let mut best = size + 1;
-            self.improve(with_candidate.clone(), &mut best, size);
-            if best <= size {
+            let best = AtomicUsize::new(size + 1);
+            self.improve(with_candidate.clone(), &best, size);
+            if best.into_inner() <= size {
                 node = with_candidate;
                 chosen.push(candidate);
             } else {
                 node = node.decide(i, false);
             }
         }
-        Some(chosen)
+        (chosen.len() == size).then_some(Some(chosen))
     }
 }
 
-/// The first subset of `candidates`, smallest first, that separates `x` and `y` together with `given`, or `None`.
-/// Also returns whether this answer can be trusted, which is not so if the variables are almost linearly dependent.
+/// A subset of `candidates` that separates `x` and `y` together with `given`, or `None`. If `smallest` is true, it is the
+/// first one of the smallest, which takes longer to find. Also returns whether this answer can be trusted, which is not
+/// so if the variables are almost linearly dependent.
 #[pyfunction]
 pub fn find_sep_set(
     corr: PyReadonlyArray2<f64>,
@@ -258,19 +324,20 @@ pub fn find_sep_set(
     y: usize,
     candidates: Vec<usize>,
     given: Vec<usize>,
+    smallest: bool,
 ) -> PyResult<(bool, Option<HashSet<usize>>)> {
-    let mut block = Block::new(corr.as_array(), &[&[x, y], &candidates[..], &given[..]].concat());
-    let answer = search(&mut block, &critical.as_slice()?[given.len()..], candidates.len());
+    let block = Block::new(corr.as_array(), &[&[x, y], &candidates[..], &given[..]].concat());
+    let answer = search(block, &critical.as_slice()?[given.len()..], candidates.len(), smallest);
     let sep_set = answer.clone().flatten().map(|sep_set| sep_set.into_iter().map(|i| candidates[i]).collect());
     Ok((answer.is_some(), sep_set))
 }
 
-/// `block` is the covariance matrix of x, y, the candidates and the given variables. The outer `None` means that they
-/// are almost linearly dependent.
-fn search(block: &mut Block, critical: &[f64], num_candidates: usize) -> Option<Option<Vec<usize>>> {
+/// `find_sep_set`, with the positions of the candidates instead of their numbers. `block` is the covariance matrix of
+/// x, y, the candidates and the given variables, in this order.
+fn search(mut block: Block, critical: &[f64], num_candidates: usize, smallest: bool) -> Option<Option<Vec<usize>>> {
     let size = num_candidates + 2;
     (size..block.size()).try_for_each(|k| block.sweep(k))?;
-    let covariance = Matrix::from_block(block, size, 1.0);
+    let covariance = Matrix::from_block(&block, size, 1.0);
 
     // most searches end with no or one candidate, and do not need the inverse
     let pair = covariance.pair();
@@ -292,7 +359,7 @@ fn search(block: &mut Block, critical: &[f64], num_candidates: usize) -> Option<
 
     (0..size).try_for_each(|k| block.sweep(k))?;
     block.is_accurate_inverse().then_some(())?;
-    let precision = Matrix::from_block(block, size, -1.0);
+    let precision = Matrix::from_block(&block, size, -1.0);
     let root = Node { num_chosen: 0, open: (0..num_candidates).collect(), covariance, precision };
 
     let mut largest = 0.0_f64;
@@ -300,5 +367,5 @@ fn search(block: &mut Block, critical: &[f64], num_candidates: usize) -> Option<
         largest = largest.max(c);
         largest
     });
-    Some(Search { critical, largest_critical: largest_critical.collect() }.find(root, num_candidates))
+    Search { critical, largest_critical: largest_critical.collect() }.run(root, smallest)
 }

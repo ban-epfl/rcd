@@ -114,8 +114,8 @@ fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep
     }
     let mut members: Vec<usize> = (1..=chosen.len()).collect();
     let strength = |inverse: &Block, i: usize| inverse.get(0, i).powi(2) / (inverse.get(0, 0) * inverse.get(i, i));
-    while let Some(position) = (0..members.len())
-        .min_by(|&a, &b| strength(&inverse, members[a]).total_cmp(&strength(&inverse, members[b])))
+    while let Some(position) =
+        (0..members.len()).min_by(|&a, &b| strength(&inverse, members[a]).total_cmp(&strength(&inverse, members[b])))
     {
         if strength(&inverse, members[position]) > keep_critical[members.len() - 1].powi(2) {
             break;
@@ -135,6 +135,9 @@ fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_criti
         let num_before = chosen.len();
         while chosen.len() < add_critical.len() {
             let (variable, strength) = conditional.strongest;
+            if conditional.target_variance <= MIN_VARIANCE {
+                break; // only rounding errors are left of a target that depends linearly on the chosen variables
+            }
             if strength <= add_critical[chosen.len()].powi(2) * conditional.target_variance {
                 break;
             }

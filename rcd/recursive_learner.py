@@ -46,7 +46,8 @@ class RecursiveLearner(ABC):
             markov_boundary_matrix = self.prepared_ci_test.find_markov_boundaries(range(self.num_vars))
         else:
             markov_boundary_matrix = np.asarray(find_markov_boundary_matrix_fun(self.data))
-        self.markov_boundaries = [set(np.flatnonzero(row).tolist()) for row in markov_boundary_matrix]
+        boundaries = (set(np.flatnonzero(row).tolist()) for row in markov_boundary_matrix)
+        self.markov_boundaries = [mb - {var} for var, mb in enumerate(boundaries)]
         if any(x not in self.markov_boundaries[y] for x in range(self.num_vars) for y in self.markov_boundaries[x]):
             raise ValueError("The Markov boundary matrix must be symmetric.")
 
@@ -149,10 +150,12 @@ class RecursiveLearner(ABC):
 
         return sorted(self.markov_boundaries[var])
 
-    def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
-        """Return the smallest set of ``candidates`` that separates ``x`` and ``y`` together with ``given``.
+    def find_sep_set(
+        self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = (), smallest: bool = False
+    ) -> set[int] | None:
+        """Return a set of ``candidates`` that separates ``x`` and ``y`` together with ``given``.
 
         Returns ``None`` if there is no such set. See ``PreparedCiTest.find_sep_set``.
         """
 
-        return self.prepared_ci_test.find_sep_set(x, y, candidates, given)
+        return self.prepared_ci_test.find_sep_set(x, y, candidates, given, smallest)

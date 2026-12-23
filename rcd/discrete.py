@@ -14,8 +14,9 @@ import pandas as pd
 from scipy.special import chdtri
 
 from rcd import _core
+from rcd.markov_boundaries import markov_boundaries_discrete, number_values
 from rcd.prepared_ci_test import PreparedCiTest
-from rcd.utilities.utils import CiTest, markov_boundaries_discrete, number_values
+from rcd.utilities.utils import CiTest
 
 
 class PreparedPowerDivergenceTest(PreparedCiTest):
@@ -49,7 +50,9 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
     def find_co_parents(self, x: int, mb: list[int], num_left_out: int) -> dict[int, set[int]]:
         return self.test.find_co_parents(x, mb, num_left_out)
 
-    def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
+    def find_sep_set(
+        self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = (), smallest: bool = False
+    ) -> set[int] | None:
         return self.test.find_sep_set(x, y, candidates, list(given))
 
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:

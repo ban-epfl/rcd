@@ -12,21 +12,22 @@ from rcd import _core, gpu
 
 # Largest variance inflation factor for which Cholesky factorizations are accurate enough to decide the tests.
 MAX_INFLATION = 1e10
-# Number of values that are processed at a time if the data have more than this. They take 160 MB.
+# Number of values that are copied at a time. They take 160 MB.
 CHUNK_SIZE = 20_000_000
 
 
 def correlation_matrix(data: np.ndarray) -> np.ndarray:
-    """Return the same as ``np.corrcoef(data, rowvar=False)``, but without a copy of all data if they are large."""
+    """Return the same as ``np.corrcoef(data, rowvar=False)``, up to rounding errors.
+
+    This does not need a copy of all data. It is also faster on small data, because only the threads of SciPy are used.
+    NumPy starts its own, and the two groups of threads slow each other down.
+    """
 
     num_samples, num_vars = data.shape
     if gpu.is_worth_it(num_samples * num_vars**2):
         corr = gpu.correlation_matrix(data)
         if corr is not None:
             return corr
-
-    if data.size <= CHUNK_SIZE:
-        return np.corrcoef(data, rowvar=False)
 
     means = data.mean(axis=0, dtype=np.float64)
     corr = np.zeros((num_vars, num_vars), order="F")
