@@ -36,7 +36,7 @@ def learn_and_get_skeleton(
         Upper bound on the clique number of the true skeleton. If it is too small, the result can be wrong. If it
         is larger than needed, more CI tests are done.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
 
     Returns
     -------

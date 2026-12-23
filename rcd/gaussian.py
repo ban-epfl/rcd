@@ -59,7 +59,10 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
 
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
         num_samples, num_vars = self.data.shape
-        return markov_boundaries_gaussian(self.corr[np.ix_(variables, variables)], num_samples, num_vars)
+        corr = self.corr
+        if variables != range(num_vars):  # otherwise do not copy the matrix, because it can take many GB
+            corr = corr[np.ix_(variables, variables)]
+        return markov_boundaries_gaussian(corr, num_samples, num_vars)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         factor = self._inverse_factor(order)
@@ -101,7 +104,8 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         factor, failed = lapack.dpotrf(self.corr[np.ix_(reverse, reverse)].T, lower=False, overwrite_a=True)
         if not failed:
             factor, failed = lapack.dtrtri(factor, lower=False, overwrite_c=True)
-        # the sum of squares is the diagonal of the inverse correlation matrix
+        # The sum of squares is the diagonal of the inverse correlation matrix. The limit is stricter than MAX_INFLATION,
+        # because ROL-HC updates the factor many times, and every update adds rounding errors.
         if failed or not (factor**2).sum(axis=1).max() < 1e8:
             return None
         return factor.T

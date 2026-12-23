@@ -49,8 +49,8 @@ def learn_and_get_skeleton(
     initial_r_order : Sequence[int], optional
         Order to start from, as a permutation of the column indices. Defaults to the removal order of RSL-D.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``. ROL-HC also
-        calls it with only some of the columns, so it has to work from the data it is given.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+        ROL-HC also calls it with only some of the columns, so it has to work from the data it is given.
 
     Returns
     -------

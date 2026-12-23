@@ -1,5 +1,26 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- The time-critical parts are compiled now. They are written in Rust, and `pip install rcd` needs no compiler on Linux,
+  macOS and Windows. The skeletons are the same as before, except where a change below says otherwise, or when
+  variables are almost linearly dependent and rounding errors decide a test.
+- Large correlation matrices and their inverses are computed on an NVIDIA GPU, if there is one and PyTorch is installed.
+- All algorithms work with fewer samples than variables. They then find the Markov boundaries of Gaussian data with the
+  new function `compute_mb_gaussian_local`. Before, this raised a `ValueError`.
+- `compute_mb_discrete` finds the Markov boundaries of discrete data, also with many variables.
+- `rcd.prepared_ci_test.PreparedCiTest` answers the questions of the algorithms. Your own CI tests work as before. To
+  make one fast, write a subclass and set it as the attribute `prepare` of the test.
+
+### Changed
+- With the tests for discrete data, the algorithms use `compute_mb_discrete` by default instead of
+  `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results.
+- The algorithms raise a `ValueError` if the Markov boundary matrix is not symmetric.
+- The recursive learners keep the Markov boundaries as sets, in `markov_boundaries` instead of `markov_boundary_matrix`.
+
+### Removed
+- `update_markov_boundary_matrix` from `rcd.utilities.utils`.
+
 ## [0.3.0] - 2026-12-23
 ### Fixed
 - `rol_hc`: the learned skeleton did not depend on the removal order that the hill climbing had found, and the costs of

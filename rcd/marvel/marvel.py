@@ -33,7 +33,7 @@ def learn_and_get_skeleton(
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
 
     Returns
     -------

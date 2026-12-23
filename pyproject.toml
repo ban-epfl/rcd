@@ -5,7 +5,7 @@ description = "Recursive causal discovery framework"
 authors = [{ name = "sepehr78", email = "elahisepehr@gmail.com" }]
 readme = "README.md"
 license = "BSD-2-Clause"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
 requires-python = ">=3.11"
 dependencies = [
     "networkx>=3.4",
