@@ -147,6 +147,9 @@ def test_compute_mb_discrete():
     assert np.array_equal(compute_mb_discrete(data.astype(str)), expected)
     assert np.array_equal(compute_mb_discrete(data, sig_level=1e-6), expected)
 
+    # floats cannot tell these values apart
+    assert np.array_equal(compute_mb_discrete(data.astype(np.uint64) + 2**60), expected)
+
     # the differences of these values are too large for an integer
     large_data = (data[:, :4] - 3) * (np.iinfo(np.int64).max // 3)
     assert np.array_equal(compute_mb_discrete(large_data.astype(np.int64)), expected[:4, :4])

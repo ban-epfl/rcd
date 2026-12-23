@@ -71,7 +71,8 @@ class PreparedCiTest:
 
         Returns a subset ``S`` of ``candidates`` such that ``x`` and ``y`` are independent given ``S`` and ``given``, or
         ``None`` if there is no such subset. If ``smallest`` is ``True``, it has to be the first of the smallest ones.
-        Otherwise a subclass can return any of them, which can be much faster to find.
+        Otherwise a subclass can return any of them, which can be much faster to find. It then has to set
+        ``always_finds_smallest`` to ``False``.
         """
 
         for size in range(len(candidates) + 1):

@@ -70,7 +70,7 @@ class _RSLBoundedClique(RecursiveLearner):
             for s in combinations(mb, size):
                 # condition 1 is about pairs Y and Z, and condition 2 about ``var`` and Y. In both cases the two
                 # variables must be dependent given all others that are not in S.
-                if self.prepared_ci_test.any_independent([var] + [v for v in mb if v not in s], given=[]):
+                if self.prepared_ci_test.any_independent([v for v in mb if v not in s] + [var], given=[]):
                     return False
         return True
 

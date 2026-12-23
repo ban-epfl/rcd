@@ -139,11 +139,14 @@ class _Marvel(RecursiveLearner):
             # Lemma 28 only holds for a separating set inside the Markov boundary. The known one is from when the
             # neighbors of var were learned, and some of its variables may have left the Markov boundary since.
             sep_set = self.sep_sets[var][y]
-            if not (sep_set.issubset(mb) and self.prepared_ci_test.always_finds_smallest):
-                sep_set = self.find_sep_set(var, y, [v for v in mb if v != y], smallest=True)
-            if sep_set is None:
-                first_mb = self.first_markov_boundaries[var]
-                sep_set = self.find_sep_set(var, y, [v for v in first_mb if v != y], smallest=True)
+            is_smallest = self.prepared_ci_test.always_finds_smallest
+            if not (is_smallest and sep_set.issubset(mb)):
+                smallest = self.find_sep_set(var, y, [v for v in mb if v != y], smallest=True)
+                if smallest is None and not is_smallest:
+                    first_mb = self.first_markov_boundaries[var]
+                    smallest = self.find_sep_set(var, y, [v for v in first_mb if v != y], smallest=True)
+                if smallest is not None:
+                    sep_set = smallest
 
             v_structures[y] = {z for z in neighbors if z not in sep_set and are_neighbors(y, z)}
         return v_structures

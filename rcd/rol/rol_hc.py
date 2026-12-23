@@ -153,8 +153,8 @@ class _ROLHillClimb:
         if len(remaining) == 1:
             return []
         if key not in self.known_neighbors:
-            markov_boundary_matrix = self.find_markov_boundary_matrix(remaining)
-            mb = [remaining[i] for i in np.flatnonzero(markov_boundary_matrix[remaining.index(var)])]
+            is_in_boundary = self.find_markov_boundary_matrix(remaining)[remaining.index(var)]
+            mb = [remaining[i] for i in np.flatnonzero(is_in_boundary) if remaining[i] != var]
             self.known_neighbors[key] = find_neighbors_diamond_free(self.ci_test, var, mb)
         return self.known_neighbors[key]
 

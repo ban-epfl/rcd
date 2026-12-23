@@ -94,6 +94,14 @@ def test_with_gaussian_data():
     assert np.mean(f1_scores) > 0.95
 
 
+def test_diagonal_of_the_markov_boundary_matrix_is_ignored():
+    truth = chain()
+    rol = _ROLHillClimb(
+        prepare_ci_test(truth.ci_test, truth.data), lambda data: truth.find_mb(data) | np.eye(data.shape[1], dtype=bool)
+    )
+    assert nx.utils.graphs_equal(rol.learn_skeleton([0, 1, 2]), nx.path_graph(3))
+
+
 def test_rejects_an_order_that_is_not_a_permutation():
     truth = chain()
     with pytest.raises(ValueError, match="every column index exactly once"):

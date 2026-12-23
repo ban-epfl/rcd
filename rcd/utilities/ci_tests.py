@@ -99,7 +99,7 @@ def _prepare_pearsonr(data: np.ndarray | pd.DataFrame, **options) -> PreparedPar
     dof = len(data) - np.arange(data.shape[1]) - 2
     largest_t = stats.t.isf(options.get("significance_level", 0.05) / 2, np.maximum(dof, 1))
     # without degrees of freedom there is no p-value, and nothing counts as independent
-    critical = np.where(dof > 0, 1 / np.sqrt(1 + np.maximum(dof, 1) / largest_t**2), -1)
+    critical = np.where(dof > 0, largest_t / np.hypot(largest_t, np.sqrt(np.maximum(dof, 1))), -1)
     return PreparedPartialCorrelationTest(partial(pearsonr, **options), data, critical)
 
 
@@ -131,8 +131,10 @@ def power_divergence(
     statistics and the degrees of freedom of these tables are summed. If ``return_statistic`` is ``True``, returns
     ``(statistic, p-value, degrees of freedom)``.
 
-    The test needs enough samples per table. With many small tables it finds dependencies that do not exist. It is much
-    slower in the algorithms if a variable has more than 256 different values.
+    The test needs enough samples per table. With many small tables it finds dependencies that do not exist.
+
+    If a variable has more than 256 different values, the algorithms are much slower with this test, and by default they
+    find the Markov boundaries with ``compute_mb_gaussian`` instead of ``compute_mb_discrete``.
 
     ``lambda_`` selects the statistic, see ``scipy.stats.power_divergence``. The common choices are available as
     ``chi_square``, ``g_sq``, ``freeman_tuckey``, ``modified_log_likelihood``, ``neyman`` and ``cressie_read``.

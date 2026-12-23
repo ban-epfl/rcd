@@ -82,7 +82,7 @@ def number_values(data: np.ndarray) -> np.ndarray:
 
     if data.dtype.kind in "iub":
         # much faster than np.unique, and numbers that do not occur do no harm
-        numbers = data.astype(np.int64) - data.min(axis=0)
+        numbers = data.astype(np.int64) - data.min(axis=0).astype(np.int64)
         if numbers.min() >= 0 and numbers.max() < 256:  # negative numbers come from an overflow
             return np.ascontiguousarray(numbers.T.astype(np.uint8))
 

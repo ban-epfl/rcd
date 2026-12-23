@@ -105,7 +105,8 @@ All algorithms start from the Markov boundary of every variable. How these are f
   others.
 - For Gaussian data with fewer samples, `compute_mb_gaussian_local` searches for the variables that matter, one after
   the other.
-- For discrete data, `compute_mb_discrete` does a similar search.
+- For discrete data, `compute_mb_discrete` does a similar search. If a variable has more than 256 different values, the
+  Gaussian functions are used.
 - For your own CI tests, the Gaussian functions are used as well. If your data are not Gaussian, pass your own function
   as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test, but it conditions on all other
   variables at once, which only works for a small number of variables.

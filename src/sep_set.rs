@@ -5,9 +5,10 @@
 //! order of positive semidefinite matrices. If no matrix between these two has a correlation that is small enough,
 //! there is no separating set below the node (see `gap`). Most nodes are discarded like this.
 
+use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Mutex, OnceLock};
 
 use multiversion::multiversion;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
@@ -20,6 +21,12 @@ use crate::threads;
 const STEPS_BEFORE_THREADS: usize = 10_000;
 /// The work below two nodes can differ a lot, so there should be many more nodes than threads.
 const NODES_FOR_THREADS: usize = 1000;
+/// Number of steps between two checks for Ctrl-C. They take some tens of milliseconds.
+const STEPS_PER_CHECK: usize = 4096;
+
+thread_local! {
+    static NUM_STEPS: Cell<usize> = const { Cell::new(0) };
+}
 
 /// Covariance matrix of x and y.
 #[derive(Clone, Copy)]
@@ -186,9 +193,22 @@ struct Search<'a> {
     critical: &'a [f64],
     /// Largest critical value given at most k candidates.
     largest_critical: Vec<f64>,
+    /// The exception that ends the search if the user presses Ctrl-C.
+    interrupt: &'a OnceLock<PyErr>,
 }
 
 impl Search<'_> {
+    fn is_interrupted(&self) -> bool {
+        let num_steps = NUM_STEPS.get() + 1;
+        NUM_STEPS.set(num_steps);
+        if num_steps.is_multiple_of(STEPS_PER_CHECK)
+            && let Err(error) = Python::attach(|py| py.check_signals())
+        {
+            let _ = self.interrupt.set(error); // fails if another thread was first
+        }
+        self.interrupt.get().is_some()
+    }
+
     /// Search below the root for separating sets with less than `size_to_beat` candidates, and call `found` for them.
     /// `size_to_beat` can get smaller during the search, to 0 to stop it. Threads work on different parts of a long
     /// search, and both functions get the number of the part.
@@ -199,7 +219,8 @@ impl Search<'_> {
         found: impl Fn(usize, Vec<usize>) + Sync,
     ) {
         let visit = |part: usize, node: Node| {
-            let nodes = self.branch(node, size_to_beat(part), |sep_set| found(part, sep_set));
+            let size_to_beat = if self.is_interrupted() { 0 } else { size_to_beat(part) };
+            let nodes = self.branch(node, size_to_beat, |sep_set| found(part, sep_set));
             nodes.into_iter().flatten()
         };
         let mut open_nodes = VecDeque::from([root]);
@@ -346,6 +367,7 @@ impl Search<'_> {
 /// so if the variables are almost linearly dependent.
 #[pyfunction]
 pub fn find_sep_set(
+    py: Python,
     corr: PyReadonlyArray2<f64>,
     critical: PyReadonlyArray1<f64>,
     x: usize,
@@ -355,14 +377,25 @@ pub fn find_sep_set(
     smallest: bool,
 ) -> PyResult<(bool, Option<HashSet<usize>>)> {
     let block = Block::new(corr.as_array(), &[&[x, y], &candidates[..], &given[..]].concat());
-    let answer = search(block, &critical.as_slice()?[given.len()..], candidates.len(), smallest);
+    let interrupt = OnceLock::new();
+    let answer = search(py, block, &critical.as_slice()?[given.len()..], candidates.len(), smallest, &interrupt);
+    if let Some(error) = interrupt.into_inner() {
+        return Err(error);
+    }
     let sep_set = answer.clone().flatten().map(|sep_set| sep_set.into_iter().map(|i| candidates[i]).collect());
     Ok((answer.is_some(), sep_set))
 }
 
 /// `find_sep_set`, with the positions of the candidates instead of their numbers. `block` is the covariance matrix of
 /// x, y, the candidates and the given variables, in this order.
-fn search(mut block: Block, critical: &[f64], num_candidates: usize, smallest: bool) -> Option<Option<Vec<usize>>> {
+fn search(
+    py: Python,
+    mut block: Block,
+    critical: &[f64],
+    num_candidates: usize,
+    smallest: bool,
+    interrupt: &OnceLock<PyErr>,
+) -> Option<Option<Vec<usize>>> {
     let size = num_candidates + 2;
     (size..block.size()).try_for_each(|k| block.sweep(k))?;
     let covariance = Matrix::from_block(&block, size, 1.0);
@@ -395,6 +428,6 @@ fn search(mut block: Block, critical: &[f64], num_candidates: usize, smallest: b
         largest = largest.max(c);
         largest
     });
-    let search = Search { critical, largest_critical: largest_critical.collect() };
-    if smallest { search.find_smallest(root) } else { Some(search.find_any(root)) }
+    let search = Search { critical, largest_critical: largest_critical.collect(), interrupt };
+    py.detach(|| if smallest { search.find_smallest(root) } else { Some(search.find_any(root)) })
 }
