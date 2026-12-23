@@ -15,7 +15,7 @@ from scipy.linalg import lapack
 
 from rcd import _core
 from rcd.prepared_ci_test import PreparedCiTest
-from rcd.utilities.utils import CiTest, fisher_z_critical_value, total_conditioning_gaussian
+from rcd.utilities.utils import CiTest, fisher_z_critical_value, markov_boundaries_gaussian
 
 
 class PreparedPartialCorrelationTest(PreparedCiTest):
@@ -57,7 +57,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
 
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
         num_samples, num_vars = self.data.shape
-        return total_conditioning_gaussian(self.corr[np.ix_(variables, variables)], num_samples, 1 / num_vars**2)
+        return markov_boundaries_gaussian(self.corr[np.ix_(variables, variables)], num_samples, num_vars)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         factor = self._inverse_factor(order)

@@ -2,11 +2,19 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import ndtri
 
 from ground_truth import random_graphs
-from rcd.utilities.ci_tests import fisher_z
+from rcd.utilities.ci_tests import fisher_z, pearsonr
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb, compute_mb_gaussian, f1_score_edges, get_clique_number, sanitize_data
+from rcd.utilities.utils import (
+    compute_mb,
+    compute_mb_gaussian,
+    compute_mb_gaussian_local,
+    f1_score_edges,
+    get_clique_number,
+    sanitize_data,
+)
 
 
 def test_sanitize_data():
@@ -61,3 +69,49 @@ def test_compute_mb_gaussian_needs_enough_samples():
     data = np.random.default_rng(0).normal(size=(11, 10))
     with pytest.raises(ValueError, match="needs more than 11 samples"):
         compute_mb_gaussian(data)
+
+
+def local_search_reference(data, add_level, keep_level):
+    """The search of ``compute_mb_gaussian_local``, one partial correlation at a time."""
+
+    num_samples, num_vars = data.shape
+
+    def statistic(x, y, cond_set):
+        partial_corr = pearsonr(x, y, cond_set, data, return_statistic=True)[0]
+        return np.sqrt(num_samples - len(cond_set) - 3) * abs(np.arctanh(partial_corr))
+
+    markov_boundaries = np.zeros((num_vars, num_vars), dtype=bool)
+    for x in range(num_vars):
+        mb, previous = [], None
+        while mb != previous:
+            previous = list(mb)
+            while len(mb) < min(num_vars - 1, num_samples - 4):
+                strongest = max((y for y in range(num_vars) if y not in (x, *mb)), key=lambda y: statistic(x, y, mb))
+                if statistic(x, strongest, mb) <= ndtri(1 - add_level / 2):
+                    break
+                mb.append(strongest)
+            while mb:
+                weakest = min(mb, key=lambda y: statistic(x, y, [v for v in mb if v != y]))
+                if statistic(x, weakest, [v for v in mb if v != weakest]) > ndtri(1 - keep_level / 2):
+                    break
+                mb.remove(weakest)
+        markov_boundaries[x, mb] = markov_boundaries[mb, x] = True
+    return markov_boundaries
+
+
+@pytest.mark.parametrize("num_samples", [10, 200])
+def test_compute_mb_gaussian_local(num_samples):
+    np.random.seed(2308)
+    for _ in range(5):
+        data = gen_gaussian_data(gen_er_dag_adj_mat(12, 0.2), num_samples, return_numpy=True)
+        assert np.array_equal(compute_mb_gaussian_local(data), local_search_reference(data, 0.5 / 12, 1 / 12**2))
+        assert np.array_equal(compute_mb_gaussian_local(data, 0.2, 0.1), local_search_reference(data, 0.2, 0.1))
+
+
+def test_compute_mb_gaussian_local_rejects_unusable_data():
+    data = np.random.default_rng(0).normal(size=(20, 3))
+    with pytest.raises(ValueError, match="at least 5 samples"):
+        compute_mb_gaussian_local(data[:4])
+    data[3, 1] = np.nan
+    with pytest.raises(ValueError, match="missing values"):
+        compute_mb_gaussian_local(data)

@@ -77,7 +77,7 @@ impl HillClimb<'_> {
 
     /// Number of neighbors of the first variable. The others are its Markov boundary (Proposition 40).
     fn count_neighbors(&self, variables: &[usize]) -> usize {
-        let mut inverse = Block::new(&self.corr, variables);
+        let mut inverse = Block::new(self.corr.as_array(), variables);
         inverse.invert().expect("the whole correlation matrix is well-conditioned");
         let mut left_out = vec![None; variables.len()];
         inverse.co_parents(self.test_critical[variables.len() - 3], 1, &mut Vec::new(), &mut left_out);

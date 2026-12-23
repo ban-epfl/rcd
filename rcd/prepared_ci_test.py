@@ -14,7 +14,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from rcd.utilities.utils import CiTest, compute_mb_gaussian, sanitize_data
+from rcd.utilities.utils import CiTest, markov_boundaries_gaussian, sanitize_data
 
 
 class PreparedCiTest:
@@ -78,11 +78,9 @@ class PreparedCiTest:
         This is used if the user does not pass a ``find_markov_boundary_matrix_fun``.
         """
 
-        # compute_mb_gaussian would choose its significance level from the number of variables it is given, which would
-        # make it less and less strict for ROL-HC, which looks at fewer and fewer variables
-        num_vars = self.data.shape[1]
-        return compute_mb_gaussian(self.data[:, variables], sig_level=1 / num_vars**2)
-
+        num_samples, num_vars = self.data.shape
+        corr = np.corrcoef(self.data[:, variables], rowvar=False)
+        return markov_boundaries_gaussian(corr, num_samples, num_vars)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         """Return the Markov boundary of each variable in ``order`` among itself and the variables after it."""

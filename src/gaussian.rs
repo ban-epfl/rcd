@@ -7,12 +7,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use numpy::ndarray::ArrayView2;
 use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
 /// Smallest part of a variable's variance that the other variables may leave unexplained.
-const MIN_VARIANCE: f64 = 1e-8;
+pub const MIN_VARIANCE: f64 = 1e-8;
 
 /// A symmetric matrix of partial covariances, stored as a full square.
 pub struct Block {
@@ -21,8 +22,7 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn new(corr: &PyReadonlyArray2<f64>, variables: &[usize]) -> Self {
-        let corr = corr.as_array();
+    pub fn new(corr: ArrayView2<f64>, variables: &[usize]) -> Self {
         let values = variables.iter().flat_map(|&i| variables.iter().map(move |&j| (i, j)));
         Block { size: variables.len(), values: values.map(|index| corr[index]).collect() }
     }
@@ -99,7 +99,7 @@ impl Block {
     }
 
     /// The inverse when variable `z` does not exist. Its own row and column become zero.
-    fn without(&self, z: usize) -> Block {
+    pub fn without(&self, z: usize) -> Block {
         let row = &self.values[z * self.size..(z + 1) * self.size];
         let entry = |i: usize, j: usize| self.get(i, j) - row[i] * row[j] / row[z];
         let values = (0..self.size).flat_map(|i| (0..self.size).map(move |j| entry(i, j))).collect();
@@ -126,7 +126,7 @@ pub fn any_independent(
     }
     let all = [variables, given].concat();
     let critical = critical.as_array()[all.len() - 2];
-    let mut block = Block::new(&corr, &all);
+    let mut block = Block::new(corr.as_array(), &all);
     block.invert()?;
     Some((0..num_variables).any(|i| (0..i).any(|j| block.is_weak(i, j, critical))))
 }
@@ -144,7 +144,7 @@ pub fn find_co_parents(
     if num_left_out >= mb.len() {
         return Some(HashMap::new());
     }
-    let mut inverse = Block::new(&corr, &[&[x], &mb[..]].concat());
+    let mut inverse = Block::new(corr.as_array(), &[&[x], &mb[..]].concat());
     inverse.invert()?;
     let mut left_out = vec![None; mb.len() + 1];
     inverse.co_parents(critical.as_array()[mb.len() - 1 - num_left_out], num_left_out, &mut Vec::new(), &mut left_out);
@@ -166,7 +166,7 @@ pub fn is_independent(
     cond_set: Vec<usize>,
 ) -> Option<bool> {
     let critical = critical.as_array()[cond_set.len()];
-    let mut block = Block::new(&corr, &[&cond_set[..], &[x, y]].concat());
+    let mut block = Block::new(corr.as_array(), &[&cond_set[..], &[x, y]].concat());
     block.invert()?;
     Some(block.is_weak(cond_set.len(), cond_set.len() + 1, critical))
 }
@@ -259,7 +259,7 @@ pub fn find_sep_set(
 
     let variables = [&[x, y], &candidates[..], &given[..]].concat();
     let size = candidates.len() + 2;
-    let mut block = Block::new(&corr, &variables);
+    let mut block = Block::new(corr.as_array(), &variables);
     let ill = (size..variables.len()).any(|k| block.sweep(k).is_none());
     let start = Reduced {
         size,

@@ -15,7 +15,7 @@ from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.rsl.rsl_w import _RSLBoundedClique
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb_gaussian
+from rcd.utilities.utils import compute_mb_gaussian, f1_score_edges
 
 LEARNERS = {
     "rsl_d": _RSLDiamondFree,
@@ -171,3 +171,11 @@ def test_independent_variables_give_an_empty_graph(name):
     learned = ALGORITHMS[name](lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=1e-6), data)
     assert set(learned.nodes) == set(range(6))
     assert learned.number_of_edges() == 0
+
+
+@pytest.mark.parametrize("ci_test", [fisher_z, lambda x, y, z, data: fisher_z(x, y, z, data)])
+def test_fewer_samples_than_variables(ci_test):
+    np.random.seed(2308)
+    adj_mat = gen_er_dag_adj_mat(60, 1 / 60)
+    learned = rsl_d.learn_and_get_skeleton(ci_test, gen_gaussian_data(adj_mat, 50))
+    assert f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned) > 0.8

@@ -9,6 +9,7 @@ name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
+multiversion = "0.9"
 numpy = "0.30"
 pyo3 = { version = "0.30", features = ["abi3-py311"] }
 rayon = "1.12"
