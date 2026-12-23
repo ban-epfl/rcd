@@ -1,16 +1,17 @@
 name: Publish docs to sepehrelahi.com/rcd
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Configure Git
         run: |
           git config user.name github-actions[bot]
@@ -24,21 +25,10 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts
           git remote add docs git@github.com:sepehr78/rcd.git
-      - uses: actions/setup-python@v5
+      - run: pipx install poetry
+      - uses: actions/setup-python@v7
         with:
-          python-version: 3.12
-      - run: echo "cache_id=$(date --utc '+%V')" >> $GITHUB_ENV
-      - uses: actions/cache@v4
-        with:
-          key: mkdocs-material-${{ env.cache_id }}
-          path: .cache
-          restore-keys: |
-            mkdocs-material-
-      - name: Install Poetry
-        run: pip install poetry
-      - name: Configure Poetry
-        run: poetry config virtualenvs.create false
-      - name: Install dependencies and project using Poetry
-        run: poetry install
-      - name: Build and deploy documentation
-        run: poetry run mkdocs gh-deploy --config-file docs/mkdocs.yml --force --remote-name docs
+          python-version: "3.14"
+          cache: poetry
+      - run: poetry install
+      - run: poetry run mkdocs gh-deploy --config-file docs/mkdocs.yml --force --remote-name docs
