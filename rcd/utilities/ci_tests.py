@@ -15,7 +15,9 @@ import pandas as pd
 from scipy import stats
 from scipy.special import ndtri
 
+from rcd.discrete import PreparedPowerDivergenceTest
 from rcd.gaussian import PreparedPartialCorrelationTest
+from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest, fisher_z_critical_value, sanitize_data
 
 
@@ -148,6 +150,26 @@ def power_divergence(
         return statistic, p_value, dof
     return bool(p_value >= significance_level)
 
+
+_LAMBDAS = {
+    "pearson": 1.0,
+    "log-likelihood": 0.0,
+    "freeman-tukey": -0.5,
+    "mod-log-likelihood": -1.0,
+    "neyman": -2.0,
+    "cressie-read": 2 / 3,
+}
+
+
+def _prepare_power_divergence(data: np.ndarray | pd.DataFrame, **options) -> PreparedCiTest:
+    test = partial(power_divergence, **options)
+    lambda_ = options.get("lambda_", "cressie-read")
+    if lambda_ not in _LAMBDAS:
+        return PreparedCiTest(test, data)
+    return PreparedPowerDivergenceTest(test, data, _LAMBDAS[lambda_], options.get("significance_level", 0.05))
+
+
+power_divergence.prepare = _prepare_power_divergence
 
 chi_square = partial(power_divergence, lambda_="pearson")
 """Pearson's chi-squared test, for discrete data. See ``power_divergence``."""

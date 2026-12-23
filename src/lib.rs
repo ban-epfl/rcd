@@ -2,6 +2,8 @@
 
 use pyo3::prelude::*;
 
+mod discrete;
+mod discrete_boundaries;
 mod gaussian;
 mod local_search;
 mod removal_order;
@@ -10,6 +12,10 @@ mod threads;
 
 #[pymodule]
 mod _core {
+    #[pymodule_export]
+    use crate::discrete::PowerDivergenceTest;
+    #[pymodule_export]
+    use crate::discrete_boundaries::discrete_markov_boundaries;
     #[pymodule_export]
     use crate::gaussian::{any_independent, find_co_parents, is_independent, strong_pairs};
     #[pymodule_export]

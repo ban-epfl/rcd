@@ -185,10 +185,62 @@ def local_search_gaussian(corr: np.ndarray, num_samples: int, add_level: float, 
         fisher_z_critical_value(num_samples, num_given, add_level),
         fisher_z_critical_value(num_samples, num_given, keep_level),
     )
-    markov_boundary_matrix = np.zeros((num_vars, num_vars), dtype=bool)
-    for var, mb in enumerate(searches):
-        markov_boundary_matrix[var, mb] = markov_boundary_matrix[mb, var] = True
-    return markov_boundary_matrix
+    return _symmetric_matrix(searches)
+
+
+def compute_mb_discrete(data: np.ndarray, sig_level: float | None = None) -> np.ndarray:
+    """Compute the Markov boundary matrix of discrete data by a local search with the G-test.
+
+    Works for many variables, because each test conditions on only a few of them. For each variable, adds the variable
+    with the strongest dependence given those already chosen, and drops those that are independent. A second run among
+    the neighbors of neighbors finds the co-parents. After each run, removes the chosen variables that are independent
+    given the others. Two variables are in each other's Markov boundary if at least one of the two searches finds the
+    other.
+
+    Parameters
+    ----------
+    data : np.ndarray
+        Data with one column per variable, which has at most 256 different values.
+    sig_level : float, optional
+        Significance level of the tests. Defaults to ``1 / num_vars**2``.
+    """
+
+    if sig_level is None:
+        sig_level = 1 / data.shape[1] ** 2
+    return markov_boundaries_discrete(number_values(data), sig_level)
+
+
+def markov_boundaries_discrete(values: np.ndarray, sig_level: float) -> np.ndarray:
+    """Do the work of ``compute_mb_discrete``, given the result of ``number_values``."""
+
+    return _symmetric_matrix(_core.discrete_markov_boundaries(values, ndtri(1 - sig_level)))
+
+
+def _symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
+    """Return the matrix that is true for two variables if the search for one of them has found the other."""
+
+    matrix = np.zeros((len(searches), len(searches)), dtype=bool)
+    for var, found in enumerate(searches):
+        matrix[var, found] = matrix[found, var] = True
+    return matrix
+
+
+def number_values(data: np.ndarray) -> np.ndarray:
+    """Number the different values of each variable. Returns one ROW per variable, unlike ``data``."""
+
+    if data.dtype.kind in "iub":
+        # much faster than np.unique, and numbers that do not occur do no harm
+        numbers = data.astype(np.int64) - data.min(axis=0)
+        if numbers.max() < 256:
+            return np.ascontiguousarray(numbers.T.astype(np.uint8))
+
+    numbers = np.empty(data.shape[::-1], dtype=np.uint8)
+    for var, column in enumerate(data.T):
+        values, column_numbers = np.unique(column, return_inverse=True)
+        if len(values) > 256:
+            raise ValueError(f"Column {var} has {len(values)} different values. Discrete data can have at most 256.")
+        numbers[var] = column_numbers
+    return numbers
 
 
 def fisher_z_critical_value(num_samples: int, num_given: int | np.ndarray, sig_level: float) -> float | np.ndarray:
