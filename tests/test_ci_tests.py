@@ -76,6 +76,19 @@ def test_pearsonr_statistic():
     assert pearsonr(0, 1, [2], data, return_statistic=True)[0] == pytest.approx(partial_corr)
 
 
+@pytest.mark.parametrize("ci_test", [fisher_z, pearsonr])
+def test_gaussian_tests_do_not_depend_on_units(ci_test):
+    """With a large and a small conditioning variable, the small one was ignored."""
+
+    rng = np.random.default_rng(0)
+    large, small = rng.normal(2e12, 1e12, 500), rng.normal(0.05, 0.01, 500)
+    noise = rng.normal(size=(2, 500))
+    x, y = large / 1e12 + small * 100 + noise
+    data = np.column_stack([x, y, large, small])
+    assert ci_test(0, 1, [2, 3], data)
+    assert not ci_test(0, 1, [2], data)
+
+
 def discrete_data(rng, num_samples=500, effect=0.0):
     """Two binary variables that depend on the parity of three others, and on each other if ``effect`` is not 0."""
 
@@ -103,6 +116,23 @@ def test_power_divergence_matches_scipy(name):
     assert statistic == pytest.approx(sum(table.statistic for table in tables))
     assert dof == sum(table.dof for table in tables)
     assert p_value == pytest.approx(stats.chi2.sf(statistic, dof))
+
+
+@pytest.mark.parametrize("name", ["chi_square", "g_sq", "cressie_read"])
+def test_tables_with_an_empty_cell_match_scipy(name):
+    table = np.array([[6, 0], [82, 12]])
+    data = np.repeat([[0, 0], [0, 1], [1, 0], [1, 1]], table.ravel(), axis=0)
+    expected = stats.chi2_contingency(table, correction=False, lambda_=POWER_DIVERGENCE_TESTS[name])
+    result = getattr(ci_tests, name)(0, 1, [], data, return_statistic=True)
+    assert result == pytest.approx((expected.statistic, expected.pvalue, expected.dof))
+
+
+def test_freeman_tukey_with_an_empty_cell():
+    table = np.array([[6, 0], [82, 12]])
+    data = np.repeat([[0, 0], [0, 1], [1, 0], [1, 1]], table.ravel(), axis=0)
+    expected = table.sum(axis=1, keepdims=True) * table.sum(axis=0) / table.sum()
+    statistic, _, _ = ci_tests.freeman_tuckey(0, 1, [], data, return_statistic=True)
+    assert statistic == pytest.approx(4 * ((np.sqrt(table) - np.sqrt(expected)) ** 2).sum())
 
 
 def test_chi_square_has_the_right_error_rate_and_finds_dependence():

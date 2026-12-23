@@ -51,9 +51,7 @@ def fisher_z(
     """Fisher's z-test of zero partial correlation, for data with a joint Gaussian distribution."""
 
     data_mat = sanitize_data(data)
-    corr = np.corrcoef(data_mat[:, [x_idx, y_idx, *cond_set]], rowvar=False)
-    precision = np.linalg.pinv(corr)
-    partial_corr = -precision[0, 1] / np.sqrt(precision[0, 0] * precision[1, 1])
+    partial_corr = _partial_correlation(x_idx, y_idx, cond_set, data_mat)
 
     dof = max(len(data_mat) - len(cond_set) - 3, 1)
     return bool(abs(np.arctanh(partial_corr)) < ndtri(1 - significance_level / 2) / np.sqrt(dof))
@@ -69,21 +67,17 @@ def pearsonr(
 ) -> bool | tuple[float, float]:
     """Student's t-test of zero partial correlation, for data with a joint Gaussian distribution.
 
-    The partial correlation is the correlation between the residuals of two linear regressions, of ``x_idx`` and
-    ``y_idx`` on ``cond_set``. If ``return_statistic`` is ``True``, returns ``(partial correlation, p-value)``.
+    If ``return_statistic`` is ``True``, returns ``(partial correlation, p-value)``.
     """
 
     data_mat = sanitize_data(data)
-    regressors = np.column_stack([np.ones(len(data_mat)), data_mat[:, list(cond_set)]])
-    targets = data_mat[:, [x_idx, y_idx]]
-    residuals = targets - regressors @ np.linalg.lstsq(regressors, targets, rcond=None)[0]
-    coef = np.corrcoef(residuals, rowvar=False)[0, 1]
+    partial_corr = _partial_correlation(x_idx, y_idx, cond_set, data_mat)
 
     dof = len(data_mat) - len(cond_set) - 2
-    p_value = 2 * stats.t.sf(abs(coef) * np.sqrt(dof / (1 - coef**2)), dof)
+    p_value = 2 * stats.t.sf(abs(partial_corr) * np.sqrt(dof / (1 - partial_corr**2)), dof)
 
     if return_statistic:
-        return coef, p_value
+        return partial_corr, p_value
     return bool(p_value >= significance_level)
 
 
@@ -102,6 +96,8 @@ def power_divergence(
     The data are split into one contingency table for each observed combination of values of ``cond_set``. The
     statistics and the degrees of freedom of these tables are summed. If ``return_statistic`` is ``True``, returns
     ``(statistic, p-value, degrees of freedom)``.
+
+    The test needs enough samples per table. With many small tables it finds dependencies that do not exist.
 
     ``lambda_`` selects the statistic, see ``scipy.stats.power_divergence``. The common choices are available as
     ``chi_square``, ``g_sq``, ``freeman_tuckey``, ``modified_log_likelihood``, ``neyman`` and ``cressie_read``.
@@ -122,6 +118,8 @@ def power_divergence(
         statistic, p_value = 0.0, 1.0
     else:
         possible = expected > 0
+        # SciPy returns NaN for the Freeman-Tukey statistic if a cell is exactly 0
+        observed = np.maximum(observed, 1e-300)
         statistic = stats.power_divergence(observed[possible], expected[possible], lambda_=lambda_).statistic
         p_value = stats.chi2.sf(statistic, dof)
 
@@ -143,13 +141,21 @@ freeman_tuckey = partial(power_divergence, lambda_="freeman-tukey")
 """Freeman-Tukey test, for discrete data. See ``power_divergence``."""
 
 modified_log_likelihood = partial(power_divergence, lambda_="mod-log-likelihood")
-"""Modified log-likelihood ratio test, for discrete data. See ``power_divergence``."""
+"""Modified log-likelihood ratio test, for discrete data. It always finds a dependence if a cell of a table is empty."""
 
 neyman = partial(power_divergence, lambda_="neyman")
-"""Neyman's test, for discrete data. See ``power_divergence``."""
+"""Neyman's test, for discrete data. It always finds a dependence if a cell of a table is empty."""
 
 cressie_read = partial(power_divergence, lambda_="cressie-read")
 """Cressie-Read test, for discrete data. See ``power_divergence``."""
+
+
+def _partial_correlation(x_idx: int, y_idx: int, cond_set: list[int], data_mat: np.ndarray) -> float:
+    """Return the partial correlation of two columns given the columns in ``cond_set``."""
+
+    corr = np.corrcoef(data_mat[:, [x_idx, y_idx, *cond_set]], rowvar=False)
+    precision = np.linalg.pinv(corr)
+    return -precision[0, 1] / np.sqrt(precision[0, 0] * precision[1, 1])
 
 
 def _number_rows(columns: np.ndarray) -> np.ndarray:
