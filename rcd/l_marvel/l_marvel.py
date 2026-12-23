@@ -56,27 +56,8 @@ class _LMarvel(RecursiveLearner):
     ) -> None:
         super().__init__(ci_test, data, find_markov_boundary_matrix_fun)
 
-        # variables whose neighbors are known, so that they can be read from the skeleton
-        self.neighbors_learned: set[int] = set()
-
         # (x, {y, z}) that passed Theorem 32 once and never need to be tested again (SkipCheck_mat in the paper)
         self.passed_check: set[tuple[int, frozenset[int]]] = set()
-
-    def find_neighbors(self, var: int) -> list[int]:
-        """Return the remaining neighbors of ``var``, which are learned with Lemma 27 the first time.
-
-        Y is a neighbor if no subset of the rest of the Markov boundary separates it from ``var``. Like in MARVEL,
-        we also test the full set, which the lemma leaves out.
-        """
-
-        if var not in self.neighbors_learned:
-            self.neighbors_learned.add(var)
-            mb = self.get_markov_boundary(var)
-            for y in mb:
-                if not self.skeleton.has_edge(var, y) and self.find_sep_set(var, y, [v for v in mb if v != y]) is None:
-                    self.skeleton.add_edge(var, y)
-
-        return sorted(v for v in self.skeleton.neighbors(var) if self.is_remaining[v])
 
     def is_removable(self, var: int) -> bool:
         """Check Theorem 32 for every Y in the Markov boundary and every neighbor Z of ``var``.

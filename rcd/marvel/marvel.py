@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from rcd.recursive_learner import RecursiveLearner
+from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
@@ -46,6 +47,27 @@ def learn_and_get_skeleton(
     return marvel.skeleton
 
 
+def learn_and_get_cpdag(
+    ci_test: CiTest,
+    data: np.ndarray | pd.DataFrame,
+    find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+) -> nx.DiGraph:
+    """Learn the CPDAG of a causal graph with MARVEL, which is the skeleton with edge directions where possible.
+
+    Takes the same arguments, makes the same assumptions and does the same CI tests as ``learn_and_get_skeleton``.
+
+    Returns
+    -------
+    nx.DiGraph
+        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
+        in each direction. See ``rcd.utilities.orientation``.
+    """
+
+    marvel = _Marvel(ci_test, data, find_markov_boundary_matrix_fun)
+    marvel.run()
+    return orient_skeleton(marvel.skeleton, marvel.get_sep_set)
+
+
 class _Marvel(RecursiveLearner):
     """MARVEL. The recursion itself is in ``RecursiveLearner``."""
 
@@ -57,9 +79,6 @@ class _Marvel(RecursiveLearner):
     ) -> None:
         super().__init__(ci_test, data, find_markov_boundary_matrix_fun)
 
-        # sep_sets[x][y] is a set that separates x from its co-parent y, known once the neighbors of x are learned
-        self.sep_sets: dict[int, dict[int, set[int]]] = {}
-
         # v_structures[x][y] is the set of all z with x -> z <- y
         self.v_structures: dict[int, dict[int, set[int]]] = {}
 
@@ -67,28 +86,6 @@ class _Marvel(RecursiveLearner):
         # (SkipCheck_cond1 and SkipCheck_cond2 in the paper)
         self.passed_condition_1: set[tuple[int, int, int]] = set()
         self.passed_condition_2: set[tuple[int, int, int]] = set()
-
-    def find_neighbors(self, var: int) -> list[int]:
-        """Return the remaining neighbors of ``var``, which are learned with Lemma 27 the first time.
-
-        Y is a neighbor if no subset of the rest of the Markov boundary separates it from ``var``. The lemma leaves
-        out the full set, because Y would otherwise not be in the Markov boundary. We test it as well: with perfect
-        CI tests that changes nothing, and on real data it removes some false edges.
-        """
-
-        if var not in self.sep_sets:
-            self.sep_sets[var] = {}
-            mb = self.get_markov_boundary(var)
-            for y in mb:
-                if self.skeleton.has_edge(var, y):
-                    continue
-                sep_set = self.find_sep_set(var, y, [v for v in mb if v != y])
-                if sep_set is None:
-                    self.skeleton.add_edge(var, y)
-                else:
-                    self.sep_sets[var][y] = sep_set
-
-        return sorted(v for v in self.skeleton.neighbors(var) if self.is_remaining[v])
 
     def is_removable(self, var: int) -> bool:
         """Check the two conditions of Theorem 18."""

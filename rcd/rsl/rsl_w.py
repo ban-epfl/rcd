@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from rcd.recursive_learner import RecursiveLearner
+from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
@@ -47,6 +48,28 @@ def learn_and_get_skeleton(
     rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
     rsl_w.run()
     return rsl_w.skeleton
+
+
+def learn_and_get_cpdag(
+    ci_test: CiTest,
+    data: np.ndarray | pd.DataFrame,
+    clique_num: int,
+    find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+) -> nx.DiGraph:
+    """Learn the CPDAG of a causal graph with RSL-W, which is the skeleton with edge directions where possible.
+
+    Takes the same arguments, makes the same assumptions and does the same CI tests as ``learn_and_get_skeleton``.
+
+    Returns
+    -------
+    nx.DiGraph
+        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
+        in each direction. See ``rcd.utilities.orientation``.
+    """
+
+    rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
+    rsl_w.run()
+    return orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set)
 
 
 class _RSLBoundedClique(RecursiveLearner):
@@ -89,12 +112,12 @@ class _RSLBoundedClique(RecursiveLearner):
         """
 
         mb = self.get_markov_boundary(var)
-
-        def is_co_parent(y: int) -> bool:
+        self.sep_sets[var] = {}
+        for y in mb:
             others = [v for v in mb if v != y]
-            return any(
-                self.ci_test(var, y, [v for v in others if v not in s])
-                for s in combinations(others, self.clique_num - 1)
-            )
-
-        return [y for y in mb if not is_co_parent(y)]
+            for s in combinations(others, self.clique_num - 1):
+                others_without_s = [v for v in others if v not in s]
+                if self.ci_test(var, y, others_without_s):
+                    self.sep_sets[var][y] = set(others_without_s)
+                    break
+        return [y for y in mb if y not in self.sep_sets[var]]

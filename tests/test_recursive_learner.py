@@ -54,6 +54,18 @@ def test_markov_boundaries_stay_correct(name):
         assert_markov_boundaries_stay_correct(LEARNERS[name](truth.ci_test, truth.data, truth.find_mb), truth)
 
 
+@pytest.mark.parametrize("name", LEARNERS)
+def test_separating_sets(name):
+    """After the run there is a valid separating set for all variables that are not neighbors."""
+
+    for truth in random_graphs(30, num_vars=7, edge_prob=0.25, num_latent=2 if name == "l_marvel" else 0):
+        if truth.has_diamond() or max(map(len, nx.find_cliques(truth.skeleton))) > 3:
+            continue
+        learner = LEARNERS[name](truth.ci_test, truth.data, truth.find_mb)
+        learner.run()
+        assert all(truth.ci_test(x, y, learner.get_sep_set(x, y)) for x, y in nx.non_edges(learner.skeleton))
+
+
 def test_l_marvel_updates_markov_boundaries_along_longer_collider_paths():
     """In Y -> V <-> X <- Z, removing X takes Y and Z out of each other's Markov boundary.
 
