@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-23
 ### Fixed
 - `rol_hc`: the learned skeleton did not depend on the removal order that the hill climbing had found, and the costs of
   the orders were computed incorrectly. ROL-HC now follows Algorithms 3 and 10 of the paper. This changes its results.
