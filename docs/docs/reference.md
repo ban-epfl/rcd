@@ -10,7 +10,7 @@ Every algorithm is a module with one public function, `learn_and_get_skeleton`:
 
 The functions they work with:
 
-- [CI tests](code-reference/ci-tests.md), for Gaussian and discrete data
+- [CI tests](code-reference/ci-tests.md), for numeric and categorical data, and the automatic choice between them
 - [Prepared CI tests](code-reference/prepared-ci-tests.md), which make the algorithms fast, and can do that for your own tests
 - [Data generation](code-reference/data-generation.md), random graphs and synthetic data
 - [Utilities](code-reference/utilities.md), Markov boundaries and evaluation

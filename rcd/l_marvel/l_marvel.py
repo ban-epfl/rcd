@@ -15,7 +15,7 @@ from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
 def learn_and_get_skeleton(
-    ci_test: CiTest,
+    ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
 ) -> nx.Graph:
@@ -27,8 +27,9 @@ def learn_and_get_skeleton(
 
     Parameters
     ----------
-    ci_test : CiTest
-        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``.
+    ci_test : CiTest or "auto"
+        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``. With ``"auto"``,
+        ``rcd.utilities.ci_tests.choose_ci_test`` chooses one that suits the data.
     data : np.ndarray or pandas.DataFrame
         Data with one column per observed variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
@@ -50,7 +51,7 @@ class _LMarvel(RecursiveLearner):
 
     def __init__(
         self,
-        ci_test: CiTest,
+        ci_test: CiTest | str,
         data: np.ndarray | pd.DataFrame,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:

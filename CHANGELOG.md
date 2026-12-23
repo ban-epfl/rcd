@@ -11,6 +11,10 @@
 - `compute_mb_discrete` finds the Markov boundaries of discrete data, also with many variables.
 - `rcd.prepared_ci_test.PreparedCiTest` answers the questions of the algorithms. Your own CI tests work as before. The
   documentation explains how to make them fast, too.
+- `additive_regression`, a CI test for numbers with any distribution, categories, and any mix of them. It can follow
+  curves, and it finds Markov boundaries itself.
+- All algorithms accept `"auto"` as `ci_test`. It chooses between `fisher_z`, `chi_square` and `additive_regression` and
+  prints the choice and the reason. `choose_ci_test` makes the same choice without learning a graph.
 
 ### Changed
 - With the tests for discrete data, the algorithms use `compute_mb_discrete` by default instead of

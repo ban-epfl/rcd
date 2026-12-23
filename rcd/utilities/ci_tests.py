@@ -7,6 +7,7 @@ return ``True`` if the columns ``x_idx`` and ``y_idx`` of the data are independe
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from functools import partial
 
 import networkx as nx
@@ -15,11 +16,16 @@ import pandas as pd
 from scipy import stats
 from scipy.special import ndtri
 
+from rcd.additive_regression import MAX_CATEGORIES, PreparedAdditiveRegression, find_curve, is_number, read_columns
 from rcd.discrete import PreparedPowerDivergenceTest
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.markov_boundaries import fisher_z_critical_value
-from rcd.prepared_ci_test import PreparedCiTest
+from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.utilities.utils import CiTest, sanitize_data
+
+
+MAX_CHI_SQUARE_CATEGORIES = 12
+"""``choose_ci_test`` does not choose ``chi_square`` if a variable has more categories than this."""
 
 
 def is_d_separated(graph: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
@@ -61,10 +67,12 @@ def fisher_z(
     return bool(abs(np.arctanh(partial_corr)) < ndtri(1 - significance_level / 2) / np.sqrt(dof))
 
 
-def _prepare_fisher_z(data: np.ndarray | pd.DataFrame, **options) -> PreparedPartialCorrelationTest:
+def _prepare_fisher_z(
+    data: np.ndarray | pd.DataFrame, local_search: bool = False, **options
+) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
     critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), options.get("significance_level", 0.01))
-    return PreparedPartialCorrelationTest(partial(fisher_z, **options), data, critical)
+    return PreparedPartialCorrelationTest(partial(fisher_z, **options), data, critical, local_search)
 
 
 fisher_z.prepare = _prepare_fisher_z
@@ -199,6 +207,128 @@ neyman = partial(power_divergence, lambda_="neyman")
 
 cressie_read = partial(power_divergence, lambda_="cressie-read")
 """Cressie-Read test, for discrete data. See ``power_divergence``."""
+
+
+def additive_regression(
+    x_idx: int,
+    y_idx: int,
+    cond_set: list[int],
+    data: np.ndarray | pd.DataFrame,
+    significance_level: float = 0.01,
+    return_p_value: bool = False,
+) -> bool | float:
+    """Test based on additive regression, for numbers, categories and any mix of them.
+
+    It checks if X helps to predict Y, or Y helps to predict X, in a regression that also contains the variables in
+    ``cond_set``. Numbers may have any distribution, and their effects can be curves. A variable counts as categorical if
+    it does not consist of numbers, or if it has only two values. Categories in few samples are merged in X and Y.
+
+    The test assumes that the effects of the variables add up, and it looks for changes of the average. It can miss
+    variables that only have an effect in combination with others, or that only change the spread. Two or more variables
+    in ``cond_set`` may interact in any way if they are categorical or have at most 6 different values, and if there are
+    enough samples of their combinations.
+
+    If ``return_p_value`` is ``True``, returns the p-value.
+    """
+
+    columns = [x_idx, y_idx, *cond_set]
+    table = data.iloc[:, columns] if isinstance(data, pd.DataFrame) else sanitize_data(data)[:, columns]
+    prepared = PreparedAdditiveRegression(additive_regression, table, significance_level)
+    x, y, *z = range(len(columns))
+    if return_p_value:
+        return float(np.exp(prepared.log_p_values(x, [y], z)[0]))
+    return prepared.is_independent(x, y, z)
+
+
+def _prepare_additive_regression(data: np.ndarray | pd.DataFrame, **options) -> PreparedAdditiveRegression:
+    level = options.get("significance_level", 0.01)
+    return PreparedAdditiveRegression(partial(additive_regression, **options), data, level)
+
+
+additive_regression.prepare = _prepare_additive_regression
+
+
+@dataclass(frozen=True)
+class ChosenCiTest:
+    """The CI test that ``choose_ci_test`` chose. It works like any other CI test, and printing it says why."""
+
+    name: str
+    function: CiTest
+    significance_level: float
+    reason: str
+
+    def __call__(self, x_idx: int, y_idx: int, cond_set: list[int], data: np.ndarray | pd.DataFrame) -> bool:
+        columns = [x_idx, y_idx, *cond_set]
+        data = self._convert(pd.DataFrame(data).iloc[:, columns])
+        return self.function(0, 1, list(range(2, len(columns))), data, significance_level=self.significance_level)
+
+    def __str__(self) -> str:
+        return f"{self.name} with significance level {self.significance_level:.2g}, because {self.reason}."
+
+    def prepare(self, data: np.ndarray | pd.DataFrame) -> PreparedCiTest:
+        """Return the fast version of the test for ``data``."""
+
+        data = self._convert(data)
+        if self.function is fisher_z:
+            # with more samples than this, total conditioning is slightly more accurate
+            local_search = len(data) < 20 * data.shape[1]
+            return fisher_z.prepare(data, local_search=local_search, significance_level=self.significance_level)
+        return prepare_ci_test(partial(self.function, significance_level=self.significance_level), data)
+
+    def _convert(self, data: np.ndarray | pd.DataFrame) -> np.ndarray | pd.DataFrame:
+        # only additive_regression accepts columns of any type
+        return data if self.function is additive_regression else np.column_stack(read_columns(data))
+
+
+def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | None = None) -> ChosenCiTest:
+    """Choose a CI test that suits the data. The learning algorithms do this if their ``ci_test`` is ``"auto"``.
+
+    The choice only depends on the variables and on how pairs of them are related. A variable counts as categorical if
+    it does not consist of numbers, or if it has only two values.
+
+    1. ``chi_square`` if all variables have few different values: at most 12 if they are categorical, at most 6 otherwise.
+    2. ``additive_regression`` if some variables are categorical, or if a straight line does not describe the relation
+       between two variables.
+    3. ``fisher_z`` otherwise.
+
+    Parameters
+    ----------
+    data : np.ndarray or pandas.DataFrame
+        Data with one column per variable.
+    significance_level : float, optional
+        Significance level of the chosen test. Defaults to ``2 / num_vars**2``, but at most 0.05. It is lower for more
+        variables, because learning a larger graph takes more tests. The search for Markov boundaries has its own level.
+    """
+
+    columns, names = read_columns(data), list(pd.DataFrame(data).columns)
+    num_vars = len(columns)
+    if significance_level is None:
+        significance_level = min(0.05, 2 / num_vars**2)
+
+    are_numbers = np.array([is_number(column) for column in columns])
+    num_values = np.array([len(np.unique(column)) for column in columns])
+    have_few_values = num_values <= np.where(are_numbers, MAX_CATEGORIES, MAX_CHI_SQUARE_CATEGORIES)
+    categorical, maybe_codes = np.flatnonzero(~are_numbers), np.flatnonzero(are_numbers & have_few_values)
+
+    if have_few_values.all():
+        name, function = "chi_square", chi_square
+        reason = "all variables have few different values"
+    elif len(categorical) == num_vars:
+        name, function = "additive_regression", additive_regression
+        reason = f"all variables are categorical, and {names[np.argmax(num_values)]!r} has {max(num_values)} categories"
+    elif len(categorical) > 0:
+        name, function = "additive_regression", additive_regression
+        reason = f"{len(categorical)} of {num_vars} variables are categorical, such as {names[categorical[0]]!r}"
+    elif curve := find_curve(columns):
+        name, function = "additive_regression", additive_regression
+        reason = f"a straight line does not describe the relation between {names[curve[0]]!r} and {names[curve[1]]!r}"
+    else:
+        name, function = "fisher_z", fisher_z
+        reason = "all variables are numbers, and straight lines describe their relations"
+    if len(maybe_codes) > 0 and function is not chi_square:
+        example = names[maybe_codes[0]]
+        reason += f". {example!r} counts as an amount. If its numbers are codes for categories, store them as text"
+    return ChosenCiTest(name, function, significance_level, reason)
 
 
 def _partial_correlation(x_idx: int, y_idx: int, cond_set: list[int], data_mat: np.ndarray) -> float:

@@ -179,3 +179,21 @@ def test_fewer_samples_than_variables(ci_test):
     adj_mat = gen_er_dag_adj_mat(60, 1 / 60)
     learned = rsl_d.learn_and_get_skeleton(ci_test, gen_gaussian_data(adj_mat, 50))
     assert f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned) > 0.8
+
+
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_automatic_ci_test(name, capsys):
+    """Learn 0 -> 2 <- 1 and 2 -> 3 from numbers and text."""
+
+    rng = np.random.default_rng(0)
+    x, y, noise, other_noise = rng.normal(size=(4, 1000))
+    z = np.where(x**2 + y + 0.5 * noise > 1, "yes", "no")
+    data = pd.DataFrame({"x": x, "y": y, "z": z, "w": (z == "yes") + 0.5 * other_noise})
+    learned = ALGORITHMS[name]("auto", data)
+    assert {frozenset(edge) for edge in learned.edges} == {frozenset(edge) for edge in [(0, 2), (1, 2), (2, 3)]}
+    assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.05")
+
+
+def test_unknown_ci_test():
+    with pytest.raises(ValueError, match='must be a function or "auto"'):
+        rsl_d.learn_and_get_skeleton("fisher", np.zeros((10, 2)))
