@@ -6,6 +6,10 @@
   edge directions that CI tests can determine. Compared with `learn_and_get_skeleton`, it needs some additional CI
   tests, all given at most one variable.
 - `rcd.utilities.orientation`, with `dag_to_cpdag` to get the true CPDAG of a known causal graph.
+- `l_marvel.learn_and_get_pag`: returns the PAG, that is, the skeleton with all arrowheads and tails that CI
+  tests can determine when there may be latent variables. It does the same CI tests as `learn_and_get_skeleton`.
+- `rcd.utilities.pag`, with `dag_to_mag` and `mag_to_pag` to get the true PAG of a known causal graph.
+- `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
 
 ### Changed
 - `RecursiveLearner.find_neighbors` now contains the neighbor search that MARVEL and L-MARVEL had in common.
