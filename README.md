@@ -68,7 +68,7 @@ Every algorithm is a module with one function, `learn_and_get_skeleton(ci_test, 
 | `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
 | `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
 | `l_marvel` | latent variables are allowed | Learns the skeleton of the maximal ancestral graph (MAG) over the observed variables. Needs even more CI tests than `marvel`. |
-| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations it was slightly more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with fewer than 10. It is slower, and very slow with fewer samples than variables. |
+| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations with sparse graphs, it was slightly more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with fewer than 10. In denser graphs it can be much less accurate. It is slower, and very slow with fewer samples than variables. |
 
 All algorithms also assume that the causal graph has no cycles, that there is no selection bias, and that the data are
 faithful to the graph (every independence in the data follows from the graph). A diamond consists of two non-adjacent
@@ -128,12 +128,13 @@ print(skeleton.edges)  # [(0, 2), (1, 2)]
 
 - **Cores.** RCD uses all cores. To use fewer, set the environment variable `OMP_NUM_THREADS`.
 - **GPU.** With more samples than variables, most of the time goes into the correlation matrix and its inverse. RCD
-  computes large ones on an NVIDIA GPU, if you have one and [PyTorch](https://pytorch.org) is installed. This helps from
-  about 7,000 variables on. The calculations are in double precision, in which consumer GPUs are much slower than data
-  center GPUs.
-- **Memory.** The correlation matrix of 20,000 variables takes 3.2 GB, and RCD needs about three times as much in total.
+  computes large ones on an NVIDIA GPU, if you have one and [PyTorch](https://pytorch.org) is installed. It uses double
+  precision, in which consumer GPUs are much slower than data center GPUs.
+- **Memory.** The correlation matrix of 20,000 variables takes 3.2 GB. Besides the data, RCD needs about twice as much
+  in total, and `rol_hc` four times as much.
 - **Few samples.** RCD also works with fewer samples than variables. In our simulations that went well for sparse graphs,
-  but in denser graphs it missed many edges.
+  but in denser graphs it missed many edges. With only a few more samples than variables, `compute_mb_gaussian` misses
+  nearly all dependencies. Pass `compute_mb_gaussian_local` as `find_markov_boundary_matrix_fun` then.
 - **Your own CI tests.** They are called once for every question, which can take most of the time. To make a test faster,
   see [`PreparedCiTest`](https://sepehrelahi.com/rcd/code-reference/prepared-ci-tests/).
 

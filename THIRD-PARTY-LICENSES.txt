@@ -192,8 +192,10 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 MIT License
 - libc
+- the Rust standard library
 
 Copyright (c) The Rust Project Developers
+Copyright (c) The Rust Project Contributors
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -262,8 +264,6 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 MIT License
 - once_cell
-- portable-atomic
-- portable-atomic-util
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

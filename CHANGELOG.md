@@ -9,12 +9,14 @@
 - All algorithms work with fewer samples than variables. They then find the Markov boundaries of Gaussian data with the
   new function `compute_mb_gaussian_local`. Before, this raised a `ValueError`.
 - `compute_mb_discrete` finds the Markov boundaries of discrete data, also with many variables.
-- `rcd.prepared_ci_test.PreparedCiTest` answers the questions of the algorithms. Your own CI tests work as before. To
-  make one fast, write a subclass and set it as the attribute `prepare` of the test.
+- `rcd.prepared_ci_test.PreparedCiTest` answers the questions of the algorithms. Your own CI tests work as before. The
+  documentation explains how to make them fast, too.
 
 ### Changed
 - With the tests for discrete data, the algorithms use `compute_mb_discrete` by default instead of
-  `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results.
+  `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results. They can be less accurate if the
+  data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.
+- `power_divergence` can also be used with a `lambda_` between -1 and 0 when a table has an empty cell.
 - The algorithms raise a `ValueError` if the Markov boundary matrix is not symmetric.
 - The recursive learners keep the Markov boundaries as sets, in `markov_boundaries` instead of `markov_boundary_matrix`.
 
