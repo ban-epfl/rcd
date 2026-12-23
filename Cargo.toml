@@ -1,8 +1,10 @@
 [package]
 name = "rcd-core"
-version = "0.0.0"
+version = "0.0.0" # not used: the version of the Python package is in pyproject.toml
 edition = "2024"
+license = "BSD-2-Clause"
 publish = false
+include = ["/src", "/tests", "/CHANGELOG.md"] # what the source distribution has besides the Python package
 
 [lib]
 name = "_core"
@@ -12,8 +14,8 @@ crate-type = ["cdylib"]
 multiversion = "0.9"
 numpy = "0.30"
 pyo3 = { version = "0.30", features = ["abi3-py311"] }
-rayon = "1.12"
 
 [profile.release]
-lto = "fat"
 codegen-units = 1
+lto = "fat"
+strip = true
