@@ -22,11 +22,13 @@ def test_gen_gaussian_data_follows_the_model_of_the_paper():
     data = gen_gaussian_data(adj_mat, 200_000, return_numpy=True)
 
     weights = np.zeros((8, 8))
+    noise_levels = []
     for var in range(8):
         parents = np.flatnonzero(adj_mat[:, var])
         weights[parents, var] = np.linalg.lstsq(data[:, parents], data[:, var], rcond=None)[0]
         noise = data[:, var] - data[:, parents] @ weights[parents, var]
-        assert 0.69 < noise.std() < 1.21
+        noise_levels.append(noise.std())
+    assert 0.69 < min(noise_levels) < max(noise_levels) - 0.1 < 1.11
 
     edge_weights = np.abs(weights[adj_mat])
     assert np.all((edge_weights > 0.98) & (edge_weights < 1.52))

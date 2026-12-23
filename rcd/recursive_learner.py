@@ -1,7 +1,7 @@
 """The recursion shared by RSL-D, RSL-W, MARVEL and L-MARVEL.
 
 All four algorithms follow Algorithm 1 of the paper "Recursive Causal Discovery" (JMLR 2025): find a
-removable variable, learn its neighbors, remove it, and repeat on the remaining variables. They only differ in
+removable variable, learn its neighbors, remove it, and repeat on the remaining variables. They mainly differ in
 how they test removability and how they find neighbors, which is what the subclasses implement.
 """
 
@@ -49,7 +49,7 @@ class RecursiveLearner(ABC):
         self._ci_test = ci_test
 
         self.skeleton = nx.empty_graph(self.num_vars)
-        self.markov_boundary_matrix = find_markov_boundary_matrix(self.data)
+        self.markov_boundary_matrix = np.array(find_markov_boundary_matrix(self.data), dtype=bool)
         self.is_remaining = np.ones(self.num_vars, dtype=bool)
 
         # SkipCheck_vec in the paper: True for variables that were found not to be removable and whose Markov
@@ -81,8 +81,8 @@ class RecursiveLearner(ABC):
         """Return the first removable variable, trying small Markov boundaries first (Algorithm 2).
 
         With a perfect CI test, and a graph that satisfies the assumptions of the algorithm, there is always a
-        removable variable. On real data the tests make mistakes and sometimes no variable passes. The paper does
-        not cover that case. We then remove the variable with the smallest Markov boundary and carry on.
+        removable variable. On real data the tests make mistakes and sometimes no variable passes. We then remove the
+        variable with the smallest Markov boundary and carry on, while RSL-W in the paper stops (Section 5.3.1).
         """
 
         mb_sizes = self.markov_boundary_matrix.sum(axis=1)
@@ -93,7 +93,6 @@ class RecursiveLearner(ABC):
                 return var
             self.skip_check[var] = True
 
-        self.skip_check[:] = False
         remaining = np.flatnonzero(self.is_remaining)
         return int(remaining[np.argmin(mb_sizes[remaining])])
 
