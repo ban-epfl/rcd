@@ -1,5 +1,7 @@
 """Tests of the recursion that RSL-D, RSL-W, MARVEL and L-MARVEL share."""
 
+from functools import partial
+
 import networkx as nx
 import numpy as np
 import pandas as pd
@@ -38,8 +40,8 @@ def assert_markov_boundaries_stay_correct(learner, truth):
 
     def checked_find_removable():
         remaining = np.flatnonzero(learner.is_remaining)
-        tracked = learner.markov_boundary_matrix[np.ix_(remaining, remaining)]
-        assert np.array_equal(tracked, truth.find_mb(truth.data[:, remaining]))
+        for var, mb in zip(remaining, truth.find_mb(truth.data[:, remaining]), strict=True):
+            assert learner.get_markov_boundary(var) == remaining[mb].tolist()
         return find_removable()
 
     learner.find_removable = checked_find_removable
@@ -85,6 +87,23 @@ def test_removability_is_only_checked_again_when_the_markov_boundary_changes():
     assert len(checks) == len(set(checks))
 
 
+def test_queues_contain_every_variable_whose_markov_boundary_changed():
+    """On real data, a neighbor of the removed variable may no longer be in its Markov boundary."""
+
+    np.random.seed(2308)
+    for _ in range(30):
+        learner = _Marvel(partial(fisher_z, significance_level=0.05), gen_gaussian_data(gen_er_dag_adj_mat(10, 0.4), 100))
+        find_removable = learner.find_removable
+
+        def checked_find_removable(learner=learner, find_removable=find_removable):
+            for var in np.flatnonzero(learner.is_remaining).tolist():
+                assert (len(learner.get_markov_boundary(var)), var) in learner.by_size
+            return find_removable()
+
+        learner.find_removable = checked_find_removable
+        learner.run()
+
+
 def test_removability_is_checked_again_when_a_variable_leaves_the_markov_boundary():
     edges = [(0, 8), (1, 8), (2, 1), (2, 4), (2, 6), (2, 7), (2, 8), (3, 4), (3, 6), (3, 7), (5, 4), (7, 1)]
     truth = GroundTruth(nx.to_numpy_array(nx.DiGraph(edges), nodelist=range(9)))
@@ -106,6 +125,11 @@ def test_markov_boundary_matrix_can_have_any_type_and_is_not_modified(name):
         learner.run()
         assert nx.utils.graphs_equal(learner.skeleton, expected.skeleton)
         assert np.array_equal(given, markov_boundaries)
+
+
+def test_markov_boundary_matrix_must_be_symmetric():
+    with pytest.raises(ValueError, match="symmetric"):
+        _Marvel(fisher_z, np.zeros((5, 3)), lambda _: np.triu(np.ones((3, 3)), k=1))
 
 
 @pytest.mark.parametrize("name", LEARNERS)

@@ -8,17 +8,15 @@ how they test removability and how they find neighbors, which is what the subcla
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from heapq import heapify, heappop, heappush
+from itertools import combinations
 
 import networkx as nx
 import numpy as np
 import pandas as pd
 
 from rcd.prepared_ci_test import prepare_ci_test
-from rcd.utilities.utils import (
-    CiTest,
-    MarkovBoundaryFinder,
-    update_markov_boundary_matrix,
-)
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
 class RecursiveLearner(ABC):
@@ -44,18 +42,24 @@ class RecursiveLearner(ABC):
         self.data = self.prepared_ci_test.data
         self.num_vars = self.data.shape[1]
 
-        self.skeleton = nx.empty_graph(self.num_vars)
         if find_markov_boundary_matrix_fun is None:
             markov_boundary_matrix = self.prepared_ci_test.find_markov_boundaries(range(self.num_vars))
         else:
-            markov_boundary_matrix = find_markov_boundary_matrix_fun(self.data)
-        self.markov_boundary_matrix = np.array(markov_boundary_matrix, dtype=bool)
-        self.mb_sizes = self.markov_boundary_matrix.sum(axis=1)
+            markov_boundary_matrix = np.asarray(find_markov_boundary_matrix_fun(self.data))
+        self.markov_boundaries = [set(np.flatnonzero(row).tolist()) for row in markov_boundary_matrix]
+        if any(x not in self.markov_boundaries[y] for x in range(self.num_vars) for y in self.markov_boundaries[x]):
+            raise ValueError("The Markov boundary matrix must be symmetric.")
+
+        self.skeleton = nx.empty_graph(self.num_vars)
         self.is_remaining = np.ones(self.num_vars, dtype=bool)
 
-        # SkipCheck_vec in the paper: True for variables that were found not to be removable and whose Markov
-        # boundary has not changed since, so there is no need to test them again
-        self.skip_check = np.zeros(self.num_vars, dtype=bool)
+        # Priority queues of (size of the Markov boundary, variable). A variable is added again when its Markov boundary
+        # gets smaller, which makes its older entries invalid. ``to_check`` has the variables whose removability is not
+        # known. Once a variable was found not to be removable, it only comes back when its Markov boundary changes
+        # (SkipCheck_vec in the paper).
+        self.by_size = [(len(mb), var) for var, mb in enumerate(self.markov_boundaries)]
+        heapify(self.by_size)
+        self.to_check = self.by_size.copy()
 
     def run(self) -> list[int]:
         """Remove all variables one by one, fill in ``self.skeleton``, and return the removal order."""
@@ -65,16 +69,7 @@ class RecursiveLearner(ABC):
             var = self.find_removable()
             neighbors = self.find_neighbors(var)
             self.skeleton.add_edges_from((var, neighbor) for neighbor in neighbors)
-
-            update_markov_boundary_matrix(
-                self.markov_boundary_matrix,
-                self.mb_sizes,
-                self.ci_test,
-                var,
-                self.find_affected_vars(var, neighbors),
-                self.skip_check,
-            )
-            self.is_remaining[var] = False
+            self.remove(var, self.find_affected_vars(var, neighbors))
             removal_order.append(var)
 
         return removal_order + np.flatnonzero(self.is_remaining).tolist()
@@ -87,19 +82,46 @@ class RecursiveLearner(ABC):
         variable with the smallest Markov boundary and carry on, while RSL-W in the paper stops (Section 5.3.1).
         """
 
-        while (var := self._smallest_markov_boundary(self.is_remaining & ~self.skip_check)) is not None:
+        while (var := self._pop_smallest(self.to_check)) is not None:
             if self.is_removable(var):
                 return var
-            self.skip_check[var] = True
-        return self._smallest_markov_boundary(self.is_remaining)
+        return self._pop_smallest(self.by_size)
 
-    def _smallest_markov_boundary(self, is_candidate: np.ndarray) -> int | None:
-        """Return the first candidate with the smallest Markov boundary, or ``None`` if there are no candidates."""
+    def _pop_smallest(self, queue: list[tuple[int, int]]) -> int | None:
+        """Take the variable with the smallest Markov boundary from ``queue``. Returns ``None`` if it is empty."""
 
-        too_large = self.num_vars
-        sizes = np.where(is_candidate, self.mb_sizes, too_large)
-        var = int(sizes.argmin())
-        return var if sizes[var] < too_large else None
+        while queue:
+            size, var = heappop(queue)
+            if self.is_remaining[var] and size == len(self.markov_boundaries[var]):
+                return var
+        return None
+
+    def remove(self, var: int, affected_vars: list[int]) -> None:
+        """Remove ``var`` and update the Markov boundaries (Algorithm 11).
+
+        ``affected_vars`` are the variables that might leave each other's Markov boundary.
+        """
+
+        self.is_remaining[var] = False
+        changed = self.markov_boundaries[var]
+        self.markov_boundaries[var] = set()
+        for v in changed:
+            self.markov_boundaries[v].remove(var)
+
+        for y, z in combinations(affected_vars, 2):
+            if z not in self.markov_boundaries[y]:
+                continue
+
+            # given its Markov boundary, a variable is independent of all others, so test with the smaller boundary
+            smaller = min(z, y, key=lambda v: len(self.markov_boundaries[v]))
+            if self.ci_test(y, z, [v for v in self.get_markov_boundary(smaller) if v not in (y, z)]):
+                self.markov_boundaries[y].remove(z)
+                self.markov_boundaries[z].remove(y)
+                changed |= {y, z}
+
+        for v in changed:
+            for queue in (self.by_size, self.to_check):
+                heappush(queue, (len(self.markov_boundaries[v]), v))
 
     @abstractmethod
     def is_removable(self, var: int) -> bool:
@@ -125,7 +147,7 @@ class RecursiveLearner(ABC):
     def get_markov_boundary(self, var: int) -> list[int]:
         """Return the Markov boundary of ``var`` among the remaining variables."""
 
-        return np.flatnonzero(self.markov_boundary_matrix[var]).tolist()
+        return sorted(self.markov_boundaries[var])
 
     def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
         """Return the smallest set of ``candidates`` that separates ``x`` and ``y`` together with ``given``.

@@ -90,6 +90,17 @@ def pearsonr(
     return bool(p_value >= significance_level)
 
 
+def _prepare_pearsonr(data: np.ndarray | pd.DataFrame, **options) -> PreparedPartialCorrelationTest:
+    dof = len(data) - np.arange(data.shape[1]) - 2
+    largest_t = stats.t.isf(options.get("significance_level", 0.05) / 2, np.maximum(dof, 1))
+    # without degrees of freedom there is no p-value, and nothing counts as independent
+    critical = np.where(dof > 0, largest_t / np.sqrt(dof + largest_t**2), -1)
+    return PreparedPartialCorrelationTest(partial(pearsonr, **options), data, critical)
+
+
+pearsonr.prepare = _prepare_pearsonr
+
+
 def power_divergence(
     x_idx: int,
     y_idx: int,
