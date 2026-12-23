@@ -71,7 +71,9 @@ class _Marvel(RecursiveLearner):
     def find_neighbors(self, var: int) -> list[int]:
         """Return the remaining neighbors of ``var``, which are learned with Lemma 27 the first time.
 
-        Y is a neighbor if no subset of the rest of the Markov boundary separates it from ``var``.
+        Y is a neighbor if no subset of the rest of the Markov boundary separates it from ``var``. The lemma leaves
+        out the full set, because Y would otherwise not be in the Markov boundary. We test it as well: with perfect
+        CI tests that changes nothing, and on real data it removes some false edges.
         """
 
         if var not in self.sep_sets:
@@ -130,9 +132,17 @@ class _Marvel(RecursiveLearner):
                 self.skeleton.add_edge(y, z)
             return True
 
-        return {
-            y: {z for z in neighbors if z not in self.sep_sets[var][y] and are_neighbors(y, z)} for y in co_parents
-        }
+        v_structures = {}
+        for y in co_parents:
+            # Lemma 28 only holds for a separating set inside the Markov boundary. The known one is from when the
+            # neighbors of var were learned, and some of its variables may have left the Markov boundary since.
+            sep_set = self.sep_sets[var][y]
+            if not sep_set.issubset(mb):
+                new_sep_set = self.find_sep_set(var, y, [v for v in mb if v != y])
+                sep_set = sep_set if new_sep_set is None else new_sep_set
+
+            v_structures[y] = {z for z in neighbors if z not in sep_set and are_neighbors(y, z)}
+        return v_structures
 
     def check_condition_2(self, var: int, neighbors: list[int], co_parents: list[int], mb: list[int]) -> bool:
         """Lemma 30: no co-parent Y and neighbor Z can be separated by a set with ``var`` and a common child of Y."""

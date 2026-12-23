@@ -65,7 +65,8 @@ class _LMarvel(RecursiveLearner):
     def find_neighbors(self, var: int) -> list[int]:
         """Return the remaining neighbors of ``var``, which are learned with Lemma 27 the first time.
 
-        Y is a neighbor if no subset of the rest of the Markov boundary separates it from ``var``.
+        Y is a neighbor if no subset of the rest of the Markov boundary separates it from ``var``. Like in MARVEL,
+        we also test the full set, which the lemma leaves out.
         """
 
         if var not in self.neighbors_learned:

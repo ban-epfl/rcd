@@ -51,3 +51,15 @@ def test_v_structures_are_kept_while_their_variables_remain():
     learner.check_condition_2 = checked_check_condition_2
     learner.run()
     assert nx.utils.graphs_equal(learner.skeleton, truth.skeleton)
+
+
+def test_separating_sets_from_earlier_iterations():
+    """A separating set can contain variables that have left the Markov boundary by the time it is used.
+
+    In this graph, that led to a v-structure that does not exist, and to a false edge between 5 and 6.
+    """
+
+    edges = [(0, 1), (0, 2), (1, 4), (2, 4), (3, 1), (3, 4), (3, 5), (3, 6), (5, 0), (5, 2), (5, 4), (6, 2), (6, 4)]
+    truth = GroundTruth(nx.to_numpy_array(nx.DiGraph(edges), nodelist=range(7)))
+    learned = marvel.learn_and_get_skeleton(truth.ci_test, truth.data, truth.find_mb)
+    assert nx.utils.graphs_equal(learned, truth.skeleton)
