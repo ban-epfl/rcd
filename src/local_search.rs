@@ -8,13 +8,15 @@ use multiversion::multiversion;
 use numpy::ndarray::ArrayView2;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
-use rayon::prelude::*;
 
 use crate::gaussian::{Block, MIN_VARIANCE};
+use crate::threads;
 
 const MAX_ROUNDS: usize = 5;
 /// Work is done in pieces of this many variables, which fit in the fastest cache.
 const CHUNK: usize = 1024;
+/// Enough searches to be worth starting a thread.
+const TARGETS_PER_TASK: usize = 64;
 
 /// Covariances and variances of all variables given those that were chosen so far.
 struct Conditional {
@@ -165,5 +167,13 @@ pub fn local_markov_boundaries(
     corr.as_slice()?;
     let (add_critical, keep_critical) = (add_critical.as_slice()?, keep_critical.as_slice()?);
     let corr = corr.as_array();
-    Ok(py.detach(|| (0..n).into_par_iter().map(|v| search(corr, v, add_critical, keep_critical)).collect()))
+    let mut boundaries = vec![Vec::new(); n];
+    py.detach(|| {
+        threads::for_each(boundaries.chunks_mut(TARGETS_PER_TASK).enumerate(), |(task, boundaries)| {
+            for (i, boundary) in boundaries.iter_mut().enumerate() {
+                *boundary = search(corr, task * TARGETS_PER_TASK + i, add_critical, keep_critical);
+            }
+        })
+    });
+    Ok(boundaries)
 }

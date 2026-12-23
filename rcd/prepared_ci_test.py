@@ -71,7 +71,6 @@ class PreparedCiTest:
                     return set(subset)
         return None
 
-
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
         """Return the Markov boundary matrix of ``variables``, when no other variables exist.
 

@@ -1,0 +1,32 @@
+//! Splits work over threads that only live as long as the work.
+//!
+//! A thread pool that stays would be a little faster, but its threads do not exist in a forked process
+//! (`multiprocessing` on Linux), which would then wait for them forever.
+
+use std::sync::Mutex;
+use std::{env, thread};
+
+/// The environment variable `OMP_NUM_THREADS`, which also limits NumPy, or all cores that this process may use.
+fn num_threads() -> usize {
+    let limit = env::var("OMP_NUM_THREADS").ok().and_then(|value| value.parse().ok());
+    limit.unwrap_or_else(|| thread::available_parallelism().map_or(1, |cores| cores.get()))
+}
+
+/// Calls `work` once for each item. Threads take the next item as soon as they are done with one.
+pub fn for_each<T>(items: impl ExactSizeIterator<Item = T> + Send, work: impl Fn(T) + Sync) {
+    let num_threads = num_threads().min(items.len());
+    if num_threads <= 1 {
+        return items.for_each(work);
+    }
+    let items = Mutex::new(items);
+    let next = || items.lock().unwrap().next();
+    thread::scope(|scope| {
+        for _ in 0..num_threads {
+            scope.spawn(|| {
+                while let Some(item) = next() {
+                    work(item)
+                }
+            });
+        }
+    });
+}

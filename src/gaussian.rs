@@ -10,10 +10,13 @@ use std::collections::{HashMap, HashSet};
 use numpy::ndarray::ArrayView2;
 use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
-use rayon::prelude::*;
+
+use crate::threads;
 
 /// Smallest part of a variable's variance that the other variables may leave unexplained.
 pub const MIN_VARIANCE: f64 = 1e-8;
+/// Enough rows of a large matrix to be worth starting a thread.
+const ROWS_PER_TASK: usize = 256;
 
 /// A symmetric matrix of partial covariances, stored as a full square.
 pub struct Block {
@@ -27,13 +30,17 @@ impl Block {
         Block { size: variables.len(), values: values.map(|index| corr[index]).collect() }
     }
 
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
     pub fn get(&self, i: usize, j: usize) -> f64 {
         self.values[i * self.size + j]
     }
 
     /// Sweep operator. Sweeping all variables turns a covariance matrix into minus its inverse.
     /// Returns `None` if the variables that were swept before explain almost all variance of variable `k`.
-    fn sweep(&mut self, k: usize) -> Option<()> {
+    pub fn sweep(&mut self, k: usize) -> Option<()> {
         let size = self.size;
         let pivot_row: Vec<f64> = self.values[k * size..(k + 1) * size].to_vec();
         let pivot = pivot_row[k];
@@ -57,7 +64,12 @@ impl Block {
     /// The same for all variables. Afterwards, entry (i, j) belongs to the partial correlation given all others.
     pub fn invert(&mut self) -> Option<()> {
         (0..self.size).try_for_each(|k| self.sweep(k))?;
-        (0..self.size).all(|k| -self.get(k, k) < 1.0 / MIN_VARIANCE).then_some(())
+        self.is_accurate_inverse().then_some(())
+    }
+
+    /// Whether every variable has enough variance that the others do not explain, after all were swept.
+    pub fn is_accurate_inverse(&self) -> bool {
+        (0..self.size).all(|k| -self.get(k, k) < 1.0 / MIN_VARIANCE)
     }
 
     /// Finds the co-parents of variable 0 among the others, where `self` is an inverse without the variables in
@@ -171,111 +183,6 @@ pub fn is_independent(
     Some(block.is_weak(cond_set.len(), cond_set.len() + 1, critical))
 }
 
-/// Partial covariances given the variables chosen so far. The first two rows belong to x and y.
-#[derive(Clone)]
-struct Reduced {
-    size: usize,
-    values: Vec<f64>,
-}
-
-impl Reduced {
-    fn row(&self, i: usize) -> &[f64] {
-        &self.values[i * self.size..(i + 1) * self.size]
-    }
-
-    /// Condition on variable `s` as well, for x, y and the variables after `s`.
-    fn condition_on(&self, s: usize, out: &mut Reduced) {
-        let pivot_row = self.row(s);
-        let inverse = 1.0 / pivot_row[s];
-        for i in [0, 1].into_iter().chain(s + 1..self.size) {
-            let factor = pivot_row[i] * inverse;
-            let from = &self.values[i * self.size..(i + 1) * self.size];
-            let to = &mut out.values[i * self.size..(i + 1) * self.size];
-            for ((to, from), p) in to.iter_mut().zip(from).zip(pivot_row) {
-                *to = from - factor * p;
-            }
-        }
-    }
-}
-
-struct Search<'a> {
-    levels: Vec<Reduced>,
-    chosen: Vec<usize>,
-    /// Decides the subsets that are too close to linearly dependent.
-    fallback: &'a mut dyn FnMut(&[usize]) -> PyResult<bool>,
-}
-
-impl Search<'_> {
-    /// Go through all subsets with `left` more variables, which come after the last chosen one.
-    fn search(&mut self, depth: usize, first: usize, left: usize, critical: f64, ill: bool) -> PyResult<bool> {
-        let size = self.levels[0].size;
-        if ill {
-            // some chosen variable is almost a combination of the others
-            if left == 0 {
-                return (self.fallback)(&self.chosen);
-            }
-        } else if left == 0 {
-            let (x, y) = (self.levels[depth].row(0), self.levels[depth].row(1));
-            if !(x[0] > MIN_VARIANCE && y[1] > MIN_VARIANCE) {
-                return (self.fallback)(&self.chosen);
-            }
-            return Ok(x[1] * x[1] < critical * critical.abs() * x[0] * y[1]);
-        }
-        for s in first..=size - left {
-            self.chosen.push(s);
-            let mut ill = ill;
-            if !ill {
-                let (before, after) = self.levels.split_at_mut(depth + 1);
-                ill = !(before[depth].row(s)[s] > MIN_VARIANCE);
-                if !ill {
-                    before[depth].condition_on(s, &mut after[0]);
-                }
-            }
-            if self.search(depth + 1, s + 1, left - 1, critical, ill)? {
-                return Ok(true);
-            }
-            self.chosen.pop();
-        }
-        Ok(false)
-    }
-}
-
-/// The first subset of `candidates`, smallest first, that separates `x` and `y` together with `given`.
-#[pyfunction]
-pub fn find_sep_set(
-    corr: PyReadonlyArray2<f64>,
-    critical: PyReadonlyArray1<f64>,
-    x: usize,
-    y: usize,
-    candidates: Vec<usize>,
-    given: Vec<usize>,
-    fallback: Bound<'_, PyAny>,
-) -> PyResult<Option<Vec<usize>>> {
-    let mut fallback = |chosen: &[usize]| -> PyResult<bool> {
-        let mut cond_set: Vec<usize> = chosen.iter().map(|&s| candidates[s - 2]).collect();
-        cond_set.extend(&given);
-        fallback.call1((x, y, cond_set))?.extract()
-    };
-
-    let variables = [&[x, y], &candidates[..], &given[..]].concat();
-    let size = candidates.len() + 2;
-    let mut block = Block::new(corr.as_array(), &variables);
-    let ill = (size..variables.len()).any(|k| block.sweep(k).is_none());
-    let start = Reduced {
-        size,
-        values: (0..size).flat_map(|i| (0..size).map(move |j| (i, j))).map(|(i, j)| block.get(i, j)).collect(),
-    };
-
-    let mut search = Search { levels: vec![start; size - 1], chosen: Vec::new(), fallback: &mut fallback };
-    for num_chosen in 0..=candidates.len() {
-        let critical = critical.as_array()[num_chosen + given.len()];
-        if search.search(0, 2, num_chosen, critical, ill)? {
-            return Ok(Some(search.chosen.iter().map(|&s| candidates[s - 2]).collect()));
-        }
-    }
-    Ok(None)
-}
-
 /// Which pairs have a partial correlation above `critical`? Only the lower triangle of `precision`, an inverse
 /// covariance matrix, is used.
 #[pyfunction]
@@ -290,11 +197,16 @@ pub fn strong_pairs<'py>(
     let result = PyArray2::<bool>::zeros(py, [size, size], false);
     // SAFETY: the array was just created, so nobody else has a reference to it
     let out = unsafe { result.as_slice_mut()? };
+    let fill_row = |i: usize, out: &mut [bool]| {
+        for (j, out) in out.iter_mut().enumerate() {
+            let value = if j < i { values[i * size + j] } else { values[j * size + i] };
+            *out = i != j && value.abs() > critical * scale[i] * scale[j];
+        }
+    };
     py.detach(|| {
-        out.par_chunks_mut(size).enumerate().for_each(|(i, out)| {
-            for (j, out) in out.iter_mut().enumerate() {
-                let value = if j < i { values[i * size + j] } else { values[j * size + i] };
-                *out = i != j && value.abs() > critical * scale[i] * scale[j];
+        threads::for_each(out.chunks_mut(ROWS_PER_TASK * size).enumerate(), |(task, out)| {
+            for (i, out) in out.chunks_mut(size).enumerate() {
+                fill_row(task * ROWS_PER_TASK + i, out);
             }
         })
     });

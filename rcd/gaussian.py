@@ -50,10 +50,8 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         return super().find_co_parents(x, mb, num_left_out) if answer is None else answer
 
     def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
-        sep_set = _core.find_sep_set(
-            self.corr, self.critical, x, y, candidates, list(given), super().is_independent
-        )
-        return None if sep_set is None else set(sep_set)
+        is_reliable, sep_set = _core.find_sep_set(self.corr, self.critical, x, y, candidates, list(given))
+        return sep_set if is_reliable else super().find_sep_set(x, y, candidates, given)
 
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
         num_samples, num_vars = self.data.shape
