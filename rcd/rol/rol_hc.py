@@ -13,6 +13,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.prepared_ci_test import prepare_ci_test
 from rcd.rsl.rsl_d import _RSLDiamondFree, find_neighbors_diamond_free
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, compute_mb_gaussian, sanitize_data
 
@@ -79,7 +80,7 @@ class _ROLHillClimb:
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:
         self.data = data
-        self.ci_test = lambda x, y, cond_set: ci_test(x, y, cond_set, data)
+        self.ci_test = prepare_ci_test(ci_test, data)
 
         # by default, compute_mb_gaussian chooses its significance level from the number of columns, which would make
         # it less and less strict as variables are removed

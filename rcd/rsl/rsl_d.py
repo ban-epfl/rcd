@@ -6,13 +6,11 @@ refer to that paper.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from itertools import combinations
-
 import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.prepared_ci_test import PreparedCiTest
 from rcd.recursive_learner import RecursiveLearner
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
@@ -54,13 +52,12 @@ class _RSLDiamondFree(RecursiveLearner):
     def is_removable(self, var: int) -> bool:
         """Check Theorem 39: every Y and Z are dependent given ``var`` and the rest of its Markov boundary."""
 
-        mb = self.get_markov_boundary(var)
-        return not any(self.ci_test(y, z, [v for v in mb if v not in (y, z)] + [var]) for y, z in combinations(mb, 2))
+        return not self.prepared_ci_test.any_independent(self.get_markov_boundary(var), given=[var])
 
     def find_neighbors(self, var: int) -> list[int]:
         """Return the neighbors of a removable variable."""
 
-        return find_neighbors_diamond_free(self.ci_test, var, self.get_markov_boundary(var))
+        return find_neighbors_diamond_free(self.prepared_ci_test, var, self.get_markov_boundary(var))
 
     def find_affected_vars(self, var: int, neighbors: list[int]) -> list[int]:
         """Return the variables that might leave each other's Markov boundary once ``var`` is removed.
@@ -73,14 +70,15 @@ class _RSLDiamondFree(RecursiveLearner):
         return [] if has_co_parents else neighbors
 
 
-def find_neighbors_diamond_free(ci_test: Callable[[int, int, list[int]], bool], var: int, mb: list[int]) -> list[int]:
+def find_neighbors_diamond_free(ci_test: PreparedCiTest, var: int, mb: list[int]) -> list[int]:
     """Split the Markov boundary ``mb`` of ``var`` into neighbors and co-parents (Proposition 40).
 
     Y is a co-parent if removing some Z from the conditioning set makes it independent of ``var``. Z is then their
     only common child.
     """
 
-    def is_co_parent(y: int) -> bool:
-        return any(ci_test(var, y, [v for v in mb if v not in (y, z)]) for z in mb if z != y)
-
-    return [y for y in mb if not is_co_parent(y)]
+    neighbors = mb
+    for z in mb:
+        co_parents = ci_test.independent_of(var, [y for y in neighbors if y != z], [v for v in mb if v != z])
+        neighbors = [y for y in neighbors if y not in co_parents]
+    return neighbors

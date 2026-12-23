@@ -120,6 +120,7 @@ def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.
 
 def update_markov_boundary_matrix(
     markov_boundary_matrix: np.ndarray,
+    mb_sizes: np.ndarray,
     ci_test: Callable[[int, int, list[int]], bool],
     var: int,
     affected_vars: list[int],
@@ -131,6 +132,8 @@ def update_markov_boundary_matrix(
     ----------
     markov_boundary_matrix : np.ndarray
         Symmetric boolean Markov boundary matrix.
+    mb_sizes : np.ndarray
+        Number of variables in each Markov boundary, also updated in place.
     ci_test : Callable[[int, int, list[int]], bool]
         Conditional independence test, called as ``ci_test(x, y, cond_set)``.
     var : int
@@ -141,17 +144,20 @@ def update_markov_boundary_matrix(
         Boolean array that is set to ``False`` for each variable whose Markov boundary changes.
     """
 
-    skip_check[markov_boundary_matrix[var]] = False
-    markov_boundary_matrix[var, :] = False
-    markov_boundary_matrix[:, var] = False
+    mb = np.flatnonzero(markov_boundary_matrix[var])
+    skip_check[mb] = False
+    markov_boundary_matrix[var, mb] = markov_boundary_matrix[mb, var] = False
+    mb_sizes[mb] -= 1
+    mb_sizes[var] = 0
 
     for y, z in combinations(affected_vars, 2):
         if not markov_boundary_matrix[y, z]:
             continue
 
         # given its Markov boundary, a variable is independent of all others, so test with the smaller boundary
-        smaller = min(z, y, key=lambda v: markov_boundary_matrix[v].sum())
+        smaller = min(z, y, key=mb_sizes.__getitem__)
         cond_set = [v for v in np.flatnonzero(markov_boundary_matrix[smaller]).tolist() if v not in (y, z)]
         if ci_test(y, z, cond_set):
             markov_boundary_matrix[y, z] = markov_boundary_matrix[z, y] = False
+            mb_sizes[[y, z]] -= 1
             skip_check[[y, z]] = False

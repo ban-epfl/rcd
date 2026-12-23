@@ -8,12 +8,12 @@ how they test removability and how they find neighbors, which is what the subcla
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from itertools import combinations
 
 import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.prepared_ci_test import prepare_ci_test
 from rcd.utilities.utils import (
     CiTest,
     MarkovBoundaryFinder,
@@ -46,10 +46,11 @@ class RecursiveLearner(ABC):
 
         self.data = sanitize_data(data)
         self.num_vars = self.data.shape[1]
-        self._ci_test = ci_test
+        self.prepared_ci_test = prepare_ci_test(ci_test, self.data)
 
         self.skeleton = nx.empty_graph(self.num_vars)
         self.markov_boundary_matrix = np.array(find_markov_boundary_matrix(self.data), dtype=bool)
+        self.mb_sizes = self.markov_boundary_matrix.sum(axis=1)
         self.is_remaining = np.ones(self.num_vars, dtype=bool)
 
         # SkipCheck_vec in the paper: True for variables that were found not to be removable and whose Markov
@@ -67,6 +68,7 @@ class RecursiveLearner(ABC):
 
             update_markov_boundary_matrix(
                 self.markov_boundary_matrix,
+                self.mb_sizes,
                 self.ci_test,
                 var,
                 self.find_affected_vars(var, neighbors),
@@ -85,16 +87,19 @@ class RecursiveLearner(ABC):
         variable with the smallest Markov boundary and carry on, while RSL-W in the paper stops (Section 5.3.1).
         """
 
-        mb_sizes = self.markov_boundary_matrix.sum(axis=1)
-
-        candidates = np.flatnonzero(self.is_remaining & ~self.skip_check)
-        for var in candidates[np.argsort(mb_sizes[candidates], kind="stable")].tolist():
+        while (var := self._smallest_markov_boundary(self.is_remaining & ~self.skip_check)) is not None:
             if self.is_removable(var):
                 return var
             self.skip_check[var] = True
+        return self._smallest_markov_boundary(self.is_remaining)
 
-        remaining = np.flatnonzero(self.is_remaining)
-        return int(remaining[np.argmin(mb_sizes[remaining])])
+    def _smallest_markov_boundary(self, is_candidate: np.ndarray) -> int | None:
+        """Return the first candidate with the smallest Markov boundary, or ``None`` if there are no candidates."""
+
+        too_large = self.num_vars
+        sizes = np.where(is_candidate, self.mb_sizes, too_large)
+        var = int(sizes.argmin())
+        return var if sizes[var] < too_large else None
 
     @abstractmethod
     def is_removable(self, var: int) -> bool:
@@ -115,7 +120,7 @@ class RecursiveLearner(ABC):
     def ci_test(self, x: int, y: int, cond_set: list[int]) -> bool:
         """Return whether ``x`` and ``y`` are independent given ``cond_set``."""
 
-        return self._ci_test(x, y, cond_set, self.data)
+        return self.prepared_ci_test.is_independent(x, y, cond_set)
 
     def get_markov_boundary(self, var: int) -> list[int]:
         """Return the Markov boundary of ``var`` among the remaining variables."""
@@ -123,14 +128,9 @@ class RecursiveLearner(ABC):
         return np.flatnonzero(self.markov_boundary_matrix[var]).tolist()
 
     def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
-        """Search for a set that separates ``x`` and ``y``, trying small sets first.
+        """Return the smallest set of ``candidates`` that separates ``x`` and ``y`` together with ``given``.
 
-        Returns the first subset ``S`` of ``candidates`` such that ``x`` and ``y`` are independent given ``S`` and
-        ``given``, or ``None`` if there is no such subset.
+        Returns ``None`` if there is no such set. See ``PreparedCiTest.find_sep_set``.
         """
 
-        for size in range(len(candidates) + 1):
-            for subset in combinations(candidates, size):
-                if self.ci_test(x, y, [*subset, *given]):
-                    return set(subset)
-        return None
+        return self.prepared_ci_test.find_sep_set(x, y, candidates, given)

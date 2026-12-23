@@ -68,17 +68,10 @@ class _RSLBoundedClique(RecursiveLearner):
         mb = self.get_markov_boundary(var)
         for size in range(max(self.clique_num - 1, 1)):
             for s in combinations(mb, size):
-                mb_without_s = [v for v in mb if v not in s]
-
-                for i, y in enumerate(mb_without_s):
-                    # condition 2: var and Y are dependent given the rest of the Markov boundary
-                    if self.ci_test(var, y, [v for v in mb_without_s if v != y]):
-                        return False
-
-                    # condition 1: Y and Z are dependent given var and the rest of the Markov boundary
-                    for z in mb_without_s[i + 1 :]:
-                        if self.ci_test(y, z, [v for v in mb_without_s if v not in (y, z)] + [var]):
-                            return False
+                # condition 1 is about pairs Y and Z, and condition 2 about ``var`` and Y. In both cases the two
+                # variables must be dependent given all others that are not in S.
+                if self.prepared_ci_test.any_independent([var] + [v for v in mb if v not in s], given=[]):
+                    return False
         return True
 
     def find_neighbors(self, var: int) -> list[int]:
@@ -88,13 +81,10 @@ class _RSLBoundedClique(RecursiveLearner):
         independent of ``var``. S is then the set of their common children.
         """
 
-        mb = self.get_markov_boundary(var)
-
-        def is_co_parent(y: int) -> bool:
-            others = [v for v in mb if v != y]
-            return any(
-                self.ci_test(var, y, [v for v in others if v not in s])
-                for s in combinations(others, self.clique_num - 1)
-            )
-
-        return [y for y in mb if not is_co_parent(y)]
+        mb = neighbors = self.get_markov_boundary(var)
+        for s in combinations(mb, self.clique_num - 1):
+            mb_without_s = [v for v in mb if v not in s]
+            to_test = [y for y in neighbors if y not in s]
+            co_parents = self.prepared_ci_test.independent_of(var, to_test, mb_without_s)
+            neighbors = [y for y in neighbors if y not in co_parents]
+        return neighbors
