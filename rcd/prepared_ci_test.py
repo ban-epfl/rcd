@@ -14,6 +14,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
+from rcd.linear_algebra import correlation_matrix
 from rcd.utilities.utils import CiTest, markov_boundaries_gaussian, sanitize_data
 
 
@@ -78,7 +79,7 @@ class PreparedCiTest:
         """
 
         num_samples, num_vars = self.data.shape
-        corr = np.corrcoef(self.data[:, variables], rowvar=False)
+        corr = correlation_matrix(self.data[:, variables])
         return markov_boundaries_gaussian(corr, num_samples, num_vars)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:

@@ -9,6 +9,7 @@ from rcd.utilities.ci_tests import fisher_z, pearsonr
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.utils import (
     compute_mb,
+    compute_mb_discrete,
     compute_mb_gaussian,
     compute_mb_gaussian_local,
     f1_score_edges,
@@ -64,6 +65,11 @@ def test_compute_mb_gaussian_is_compute_mb_with_fisher_z():
         assert np.array_equal(compute_mb_gaussian(data, sig_level=0.05), expected)
         assert np.array_equal(compute_mb_gaussian(data), compute_mb_gaussian(data, sig_level=1 / 12**2))
 
+        # the pseudoinverse is only needed for variables that are linearly dependent
+        data[:, 1] = data[:, 0]
+        expected = compute_mb(data, lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=0.05))
+        assert np.array_equal(compute_mb_gaussian(data, sig_level=0.05), expected)
+
 
 def test_compute_mb_gaussian_needs_enough_samples():
     data = np.random.default_rng(0).normal(size=(11, 10))
@@ -115,3 +121,20 @@ def test_compute_mb_gaussian_local_rejects_unusable_data():
     data[3, 1] = np.nan
     with pytest.raises(ValueError, match="missing values"):
         compute_mb_gaussian_local(data)
+
+
+def test_compute_mb_discrete():
+    """0 -> 2 <- 1 and 2 -> 3, where 2 is a noisy sum of 0 and 1, and 4 is a noisy copy of 5."""
+
+    rng = np.random.default_rng(0)
+    x, y, u = rng.integers(0, [[3], [4], [40]], (3, 20_000))
+    noise = rng.integers(0, 2, (3, 20_000))
+    z = x + y + noise[0]
+    data = np.column_stack([x, y, z, z // 2 + noise[1], np.minimum(u + 3 * noise[2], 39), u, np.zeros_like(x)])
+    expected = np.zeros((7, 7), dtype=bool)
+    for i, j in ((0, 2), (1, 2), (0, 1), (2, 3), (4, 5)):
+        expected[i, j] = expected[j, i] = True
+
+    assert np.array_equal(compute_mb_discrete(data), expected)
+    assert np.array_equal(compute_mb_discrete(data.astype(str)), expected)
+    assert np.array_equal(compute_mb_discrete(data, sig_level=1e-6), expected)

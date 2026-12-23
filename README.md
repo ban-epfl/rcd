@@ -98,28 +98,30 @@ the NumPy array `data` are independent given the columns in the list `cond_set`.
 
 ## Markov boundaries
 
-All algorithms start from the Markov boundary of every variable. By default these are computed with
-`compute_mb_gaussian`, which assumes Gaussian data and needs more samples than variables. For other data, pass your own
-function as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test. For binary data, for example:
+All algorithms start from the Markov boundary of every variable. How these are found depends on the CI test:
+
+- For Gaussian data with more samples than variables, `compute_mb_gaussian` tests every pair of variables given all the
+  others.
+- For Gaussian data with fewer samples, `compute_mb_gaussian_local` searches for the variables that matter, one after
+  the other.
+- For discrete data, `compute_mb_discrete` does a similar search.
+- For your own CI tests, the Gaussian functions are used as well. If your data are not Gaussian, pass your own function
+  as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test, but it conditions on all other
+  variables at once, which only works for a small number of variables.
+
+For example, with binary data:
 
 ```python
 from rcd.utilities.ci_tests import chi_square
-from rcd.utilities.utils import compute_mb
 
 # X -> Z <- Y, where Z is X or Y, but flipped in 10% of the samples
 x, y = np.random.random((2, 5000)) < 0.5
 z = (x | y) ^ (np.random.random(5000) < 0.1)
 binary_data = np.column_stack([x, y, z])
 
-skeleton = rsl_d.learn_and_get_skeleton(
-    chi_square, binary_data, find_markov_boundary_matrix_fun=lambda data: compute_mb(data, chi_square)
-)
+skeleton = rsl_d.learn_and_get_skeleton(chi_square, binary_data)
 print(skeleton.edges)  # [(0, 2), (1, 2)]
 ```
-
-`compute_mb` tests every pair of variables given all the others. With discrete data that only works for a small number
-of variables, because each combination of values has to occur often enough. Otherwise the tests find dependencies that do
-not exist.
 
 ## Examples
 

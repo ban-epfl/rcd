@@ -14,8 +14,12 @@ import pandas as pd
 from scipy.linalg import lapack
 
 from rcd import _core
+from rcd.linear_algebra import correlation_matrix
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest, fisher_z_critical_value, markov_boundaries_gaussian
+
+# How many swaps of variables ROL-HC makes before the Cholesky factorization is computed again.
+SWAPS_PER_FACTORIZATION = 1000
 
 
 class PreparedPartialCorrelationTest(PreparedCiTest):
@@ -35,7 +39,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, critical: np.ndarray) -> None:
         super().__init__(ci_test, data)
         self.critical = critical
-        self.corr = np.corrcoef(self.data, rowvar=False)
+        self.corr = correlation_matrix(self.data)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         answer = _core.is_independent(self.corr, self.critical, x, y, cond_set)
@@ -64,13 +68,12 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         return _core.markov_boundaries_along(factor, self._boundary_critical(), order)
 
     def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:
-        num_vars = len(order)
         while max_iters > 0:
             factor = self._inverse_factor(order)
             if factor is None:
                 return None
             # start again from an exact factorization now and then, so that rounding errors cannot add up
-            num_iters = min(max_iters, num_vars)
+            num_iters = min(max_iters, SWAPS_PER_FACTORIZATION)
             order, num_swaps = _core.improve_removal_order(
                 self.corr, self._boundary_critical(), self.critical, factor, order, num_iters, max_swaps
             )

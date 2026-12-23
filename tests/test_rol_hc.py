@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 
 from ground_truth import GroundTruth, random_graphs
-from rcd import rol_hc
-from rcd.prepared_ci_test import prepare_ci_test
+from rcd import gaussian, rol_hc
+from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.rol.rol_hc import _ROLHillClimb, swap
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
@@ -98,3 +98,35 @@ def test_rejects_an_order_that_is_not_a_permutation():
     truth = chain()
     with pytest.raises(ValueError, match="every column index exactly once"):
         rol_hc.learn_and_get_skeleton(truth.ci_test, truth.data, 5, 3, [0, 1], truth.find_mb)
+
+
+@pytest.mark.parametrize("swaps_per_factorization", [1, 1000])
+def test_compiled_hill_climbing_finds_the_same_order(swaps_per_factorization, monkeypatch):
+    monkeypatch.setattr(gaussian, "SWAPS_PER_FACTORIZATION", swaps_per_factorization)
+    np.random.seed(0)
+    num_swapped = 0
+    for num_samples in (30, 100, 1000):
+        data = gen_gaussian_data(gen_er_dag_adj_mat(12, 0.3), num_samples, return_numpy=True)
+        fast, slow = prepare_ci_test(fisher_z, data), PreparedCiTest(fisher_z, data)
+        order = np.random.permutation(12).tolist()
+        assert fast.find_markov_boundaries_along(order) == slow.find_markov_boundaries_along(order)
+
+        better_order = fast.improve_removal_order(order, max_iters=40, max_swaps=4)
+        assert better_order == _ROLHillClimb(slow).improve_order(order, max_iters=40, max_swaps=4)
+        num_swapped += better_order != order
+    assert num_swapped == 3
+
+
+@pytest.mark.parametrize("num_samples", [8, 100])
+def test_without_compiled_hill_climbing(num_samples):
+    """It does not support fewer samples than variables, or variables that are linearly dependent."""
+
+    np.random.seed(0)
+    data = gen_gaussian_data(gen_er_dag_adj_mat(8, 0.3), num_samples, return_numpy=True)
+    data[:, 1] = data[:, 0]
+    fast, slow = prepare_ci_test(fisher_z, data), PreparedCiTest(fisher_z, data)
+    order = np.random.permutation(8).tolist()
+    assert fast.improve_removal_order(order, max_iters=5, max_swaps=3) is None
+    assert slow.improve_removal_order(order, max_iters=5, max_swaps=3) is None
+    assert fast.find_markov_boundaries_along(order) == slow.find_markov_boundaries_along(order)
+    assert rol_hc.learn_and_get_skeleton(fisher_z, data, max_iters=5, max_swaps=3).number_of_edges() > 0

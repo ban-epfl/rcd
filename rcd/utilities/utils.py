@@ -8,10 +8,10 @@ from itertools import combinations
 import networkx as nx
 import numpy as np
 import pandas as pd
-from scipy.linalg import lapack
 from scipy.special import ndtri
 
 from rcd import _core
+from rcd.linear_algebra import correlation_matrix, strong_partial_correlations
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
 """``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
@@ -80,11 +80,14 @@ def compute_mb(data: np.ndarray, ci_test: CiTest) -> np.ndarray:
     Two variables are in each other's Markov boundary if they are dependent given all other variables.
     """
 
+    from rcd.prepared_ci_test import prepare_ci_test  # it needs this module
+
+    ci_test = prepare_ci_test(ci_test, data)
     num_vars = data.shape[1]
     markov_boundary_matrix = np.zeros((num_vars, num_vars), dtype=bool)
     for i, j in combinations(range(num_vars), 2):
         others = [v for v in range(num_vars) if v not in (i, j)]
-        markov_boundary_matrix[i, j] = markov_boundary_matrix[j, i] = not ci_test(i, j, others, data)
+        markov_boundary_matrix[i, j] = markov_boundary_matrix[j, i] = not ci_test.is_independent(i, j, others)
     return markov_boundary_matrix
 
 
@@ -105,7 +108,7 @@ def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.
     num_samples, num_vars = data.shape
     if sig_level is None:
         sig_level = 1 / num_vars**2
-    return total_conditioning_gaussian(np.corrcoef(data, rowvar=False), num_samples, sig_level)
+    return total_conditioning_gaussian(correlation_matrix(data), num_samples, sig_level)
 
 
 def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int, num_all_vars: int) -> np.ndarray:
@@ -134,13 +137,7 @@ def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: f
     # each test conditions on num_vars - 2 variables
     critical = fisher_z_critical_value(num_samples, num_vars - 2, sig_level)
 
-    # a Cholesky factorization is much faster than the pseudoinverse, but only works without linear dependencies
-    precision, failed = lapack.dpotrf(np.array(corr, order="F"), overwrite_a=True)
-    if not failed:
-        precision, failed = lapack.dpotri(precision, overwrite_c=True)
-    if failed or not np.diag(precision).max() < 1e8:
-        precision = np.asfortranarray(np.linalg.pinv(corr))
-    return _core.strong_pairs(precision.T, critical)
+    return strong_partial_correlations(corr, critical)
 
 
 def compute_mb_gaussian_local(
@@ -167,7 +164,7 @@ def compute_mb_gaussian_local(
         add_level = 0.5 / num_vars
     if keep_level is None:
         keep_level = 1 / num_vars**2
-    return local_search_gaussian(np.corrcoef(data, rowvar=False), num_samples, add_level, keep_level)
+    return local_search_gaussian(correlation_matrix(data), num_samples, add_level, keep_level)
 
 
 def local_search_gaussian(corr: np.ndarray, num_samples: int, add_level: float, keep_level: float) -> np.ndarray:
