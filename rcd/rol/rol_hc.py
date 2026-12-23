@@ -114,8 +114,7 @@ class _ROLHillClimb:
 
         if initial_r_order is None:
             # Set r-order by running RSL-D
-            rol_init = _RSLDiamondFree(self.ci_test, self.find_markov_boundary_matrix)
-            initial_r_order = rol_init.compute_removal_order(self.data)
+            initial_r_order = _RSLDiamondFree(self.ci_test, self.data, self.find_markov_boundary_matrix).run()
         else:
             initial_r_order = np.asarray(initial_r_order, dtype=int)
             if initial_r_order.shape != (self.num_vars,):
@@ -209,6 +208,7 @@ class _ROLHillClimb:
                 data_included_ci_test,
                 removable_var,
                 neighbors,
+                np.zeros(self.num_vars, dtype=bool),
             )
         return cost_vec
 

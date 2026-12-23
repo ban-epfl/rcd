@@ -1,5 +1,8 @@
-from .rsl import rsl_d as rsl_d
-from .rsl import rsl_w as rsl_w
-from .l_marvel import l_marvel as l_marvel
-from .marvel import marvel as marvel
-from .rol import rol_hc as rol_hc
+"""Recursive causal discovery: learn the skeleton of a causal graph from observational data."""
+
+from rcd.l_marvel import l_marvel
+from rcd.marvel import marvel
+from rcd.rol import rol_hc
+from rcd.rsl import rsl_d, rsl_w
+
+__all__ = ["l_marvel", "marvel", "rol_hc", "rsl_d", "rsl_w"]

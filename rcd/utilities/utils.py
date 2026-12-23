@@ -10,8 +10,6 @@ import numpy as np
 import pandas as pd
 from scipy.special import ndtri
 
-REMOVABLE_NOT_FOUND = -1
-
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
 """``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
 
@@ -73,16 +71,6 @@ def f1_score_edges(
     return precision, recall, f1_score
 
 
-def sort_vars_by_mkb_size(markov_boundary_matrix: np.ndarray, var_idx_arr: np.ndarray) -> np.ndarray:
-    """Return ``var_idx_arr`` sorted by ascending Markov-boundary size."""
-
-    # sort variables by the size of their Markov boundary
-    mb_size = np.sum(markov_boundary_matrix, axis=1)
-    sort_indices = np.argsort(mb_size)
-    sorted_var_idx = np.asarray(var_idx_arr, dtype=int)[sort_indices]
-    return sorted_var_idx
-
-
 def compute_mb(data: np.ndarray, ci_test: CiTest) -> np.ndarray:
     """Compute the Markov boundary matrix with any CI test, by total conditioning (Section 5.5 of the paper).
 
@@ -132,65 +120,38 @@ def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.
 
 def update_markov_boundary_matrix(
     markov_boundary_matrix: np.ndarray,
-    data_included_ci_test: Callable[[int, int, list[int]], bool],
+    ci_test: Callable[[int, int, list[int]], bool],
     var: int,
-    var_neighbors: np.ndarray,
-    is_diamond_free: bool = False,
-    skip_check: np.ndarray | None = None,
+    affected_vars: list[int],
+    skip_check: np.ndarray,
 ) -> None:
-    """Update ``markov_boundary_matrix`` after removing ``var``.
+    """Update the Markov boundaries in place after removing ``var`` (Algorithm 11).
 
     Parameters
     ----------
     markov_boundary_matrix : np.ndarray
-        Symmetric boolean Markov-boundary matrix.
-    data_included_ci_test : Callable[[int, int, list[int]], bool]
-        Wrapper around the CI oracle with data bound already.
+        Symmetric boolean Markov boundary matrix.
+    ci_test : Callable[[int, int, list[int]], bool]
+        Conditional independence test, called as ``ci_test(x, y, cond_set)``.
     var : int
-        Variable being removed.
-    var_neighbors : np.ndarray
-        Indices of the neighbors of ``var``.
-    is_diamond_free : bool, default False
-        Set to ``True`` when applying the diamond-free sufficient condition.
-    skip_check : np.ndarray, optional
-        Boolean array tracking which variables' removability checks can be skipped.
+        Variable that is removed.
+    affected_vars : list[int]
+        Variables that might leave each other's Markov boundary because ``var`` is removed.
+    skip_check : np.ndarray
+        Boolean array that is set to ``False`` for each variable whose Markov boundary changes.
     """
 
-    var_markov_boundary = np.flatnonzero(markov_boundary_matrix[var])
+    skip_check[markov_boundary_matrix[var]] = False
+    markov_boundary_matrix[var, :] = False
+    markov_boundary_matrix[:, var] = False
 
-    # Remove var from Markov boundaries
-    markov_boundary_matrix[var_markov_boundary, var] = False
-    markov_boundary_matrix[var, var_markov_boundary] = False
+    for y, z in combinations(affected_vars, 2):
+        if not markov_boundary_matrix[y, z]:
+            continue
 
-    if skip_check is not None:
-        skip_check[var_markov_boundary] = False
-
-    if is_diamond_free:
-        if len(var_markov_boundary) > len(var_neighbors):
-            # Sufficient condition for diamond-free graphs
-            return
-
-    # Find nodes whose co-parent status changes after removing var
-    # Only remove Y from Markov boundary of Z iff var is their ONLY common child and they are NOT neighbors
-    for ne_idx_y in range(len(var_neighbors) - 1):  # -1 because no need to check last variable and also symmetry
-        for ne_idx_z in range(ne_idx_y + 1, len(var_neighbors)):
-            var_y = var_neighbors[ne_idx_y]
-            var_z = var_neighbors[ne_idx_z]
-
-            # determine whether the markov boundary of var_y or var_z is smaller, and use the smaller one as cond_set
-            var_y_markov_boundary = np.flatnonzero(markov_boundary_matrix[var_y])
-            var_z_markov_boundary = np.flatnonzero(markov_boundary_matrix[var_z])
-            if np.sum(markov_boundary_matrix[var_y]) < np.sum(markov_boundary_matrix[var_z]):
-                cond_set = list(set(var_y_markov_boundary) - {var_z})
-            else:
-                cond_set = list(set(var_z_markov_boundary) - {var_y})
-
-            if data_included_ci_test(var_y, var_z, cond_set):
-                # Y and Z are co-parents and thus NOT neighbors
-                markov_boundary_matrix[var_y, var_z] = False
-                markov_boundary_matrix[var_z, var_y] = False
-
-                if skip_check is not None:
-                    skip_check[var_y] = False
-                    skip_check[var_z] = False
-
+        # given its Markov boundary, a variable is independent of all others, so test with the smaller boundary
+        smaller = min(z, y, key=lambda v: markov_boundary_matrix[v].sum())
+        cond_set = [v for v in np.flatnonzero(markov_boundary_matrix[smaller]).tolist() if v not in (y, z)]
+        if ci_test(y, z, cond_set):
+            markov_boundary_matrix[y, z] = markov_boundary_matrix[z, y] = False
+            skip_check[[y, z]] = False

@@ -1,146 +1,88 @@
-"""Recursive Skeleton Learning for diamond-free graphs (RSL-D).
+"""RSL-D: recursive structure learning for diamond-free graphs.
 
-Implements the diamond-free branch of the Recursive Skeleton Learning
-algorithms introduced in our JMLR paper “Recursive Causal Discovery.” All
-references to propositions or lemmas align with that paper’s numbering.
+Implements Algorithm 9 of the paper "Recursive Causal Discovery" (JMLR 2025). All theorem and proposition numbers
+refer to that paper.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from itertools import combinations
 
 import networkx as nx
 import numpy as np
+import pandas as pd
 
-from rcd.rsl.rsl_base import _RSLBase
-from rcd.utilities.utils import sanitize_data
-
-if TYPE_CHECKING:
-    import pandas as pd
+from rcd.recursive_learner import RecursiveLearner
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
 def learn_and_get_skeleton(
-    ci_test: Callable[[int, int, list[int], np.ndarray], bool],
-    data: np.ndarray | "pd.DataFrame",
-    find_markov_boundary_matrix_fun: Callable[[np.ndarray], np.ndarray] | None = None,
+    ci_test: CiTest,
+    data: np.ndarray | pd.DataFrame,
+    find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
 ) -> nx.Graph:
-    """Learn a skeleton for a diamond-free graph using RSL-D.
+    """Learn the skeleton of a diamond-free causal graph with RSL-D.
+
+    RSL-D assumes that there are no latent variables and that the graph has no diamonds. A diamond (Figure 5 of the
+    paper) consists of two non-adjacent parents of the same variable, and a third parent that is adjacent to both.
+    If the graph does have diamonds, RSL-D still finds all edges, but possibly also some extra ones (Remark 52).
 
     Parameters
     ----------
-    ci_test : Callable[[int, int, list[int], np.ndarray], bool]
-        Conditional independence test that accepts the indices of two variables,
-        a conditioning set, and the full data matrix.
-    data : ndarray or pandas.DataFrame
-        Observational dataset shaped ``(n_samples, n_vars)``.
-    find_markov_boundary_matrix_fun : Callable[[np.ndarray], np.ndarray], optional
-        Optional custom routine for estimating the Markov boundary matrix. When
-        omitted, the default Gaussian estimator is used.
+    ci_test : CiTest
+        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``.
+    data : np.ndarray or pandas.DataFrame
+        Data with one column per variable.
+    find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
+        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``.
 
     Returns
     -------
     nx.Graph
-        Learned undirected skeleton.
+        The learned skeleton. Node ``i`` is the variable in column ``i``.
     """
 
-    data_matrix = sanitize_data(data)
-    rsl_d = _RSLDiamondFree(ci_test, find_markov_boundary_matrix_fun)
-    learned_skeleton = rsl_d.learn_and_get_skeleton(data_matrix)
-    return learned_skeleton
+    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
+    rsl_d.run()
+    return rsl_d.skeleton
 
 
-class _RSLDiamondFree(_RSLBase):
-    """Specialization of :class:`_RSLBase` for diamond-free graphs."""
-
-    def __init__(
-        self,
-        ci_test: Callable[[int, int, list[int], np.ndarray], bool],
-        find_markov_boundary_matrix_fun: Callable[[np.ndarray], np.ndarray] | None = None,
-    ) -> None:
-        """Configure the diamond-free learner.
-
-        Parameters
-        ----------
-        ci_test : Callable[[int, int, list[int], np.ndarray], bool]
-            Conditional independence oracle supplied by the caller.
-        find_markov_boundary_matrix_fun : Callable[[np.ndarray], np.ndarray], optional
-            Alternative Markov-boundary estimator. Falls back to the Gaussian
-            estimator when ``None``.
-        """
-
-        super().__init__(ci_test, find_markov_boundary_matrix_fun)
-        self.is_rsl_d = True
-
-    def find_neighborhood(self, var: int) -> np.ndarray:
-        """Return the neighborhood of ``var`` via Proposition 40.
-
-        Parameters
-        ----------
-        var : int
-            Variable whose neighbors should be retrieved.
-
-        Returns
-        -------
-        np.ndarray
-            Indices of the neighbors of ``var``.
-        """
-
-        if self.markov_boundary_matrix is None or self.data is None:
-            raise RuntimeError("Learning state has not been initialized.")
-
-        var_mk_bool_arr = self.markov_boundary_matrix[var]
-        var_mk_arr = np.flatnonzero(var_mk_bool_arr)
-        var_mk_set = set(var_mk_arr)
-
-        # loop through markov boundary matrix row corresponding to var_name
-        # use Proposition 40: var_y is Y and var_z is Z. cond_set is Mb(X) - {Y, Z}
-
-        # First, assume all variables are neighbors
-        neighbor_bool_arr = np.copy(var_mk_bool_arr)
-
-        for var_y in var_mk_arr:
-            for var_z in var_mk_arr:
-                if var_y == var_z:
-                    continue
-                cond_set = list(var_mk_set - {var_y, var_z})
-
-                if self.ci_test(var, var_y, cond_set, self.data):
-                    # we know that var_y is a co-parent and thus NOT a neighbor
-                    neighbor_bool_arr[var_y] = False
-                    break
-
-        neighbor_arr = np.flatnonzero(neighbor_bool_arr)
-        return neighbor_arr
+class _RSLDiamondFree(RecursiveLearner):
+    """RSL-D. The recursion itself is in :class:`RecursiveLearner`."""
 
     def is_removable(self, var: int) -> bool:
-        """Check whether ``var`` is removable via Theorem 39.
+        """Check Theorem 39: every Y and Z are dependent given ``var`` and the rest of its Markov boundary."""
 
-        Parameters
-        ----------
-        var : int
-            Variable to check for removability.
+        mb = self.get_markov_boundary(var)
+        return not any(
+            self.ci_test(y, z, [v for v in mb if v not in (y, z)] + [var]) for y, z in combinations(mb, 2)
+        )
 
-        Returns
-        -------
-        bool
-            ``True`` when the variable can be safely removed.
+    def find_neighbors(self, var: int) -> list[int]:
+        """Return the neighbors of a removable variable."""
+
+        return find_neighbors_diamond_free(self.ci_test, var, self.get_markov_boundary(var))
+
+    def find_affected_vars(self, var: int, neighbors: list[int]) -> list[int]:
+        """Return the variables that might leave each other's Markov boundary once ``var`` is removed.
+
+        A removable variable with a co-parent has a child that is also a child of all its parents (Theorem 18). The
+        parents then stay in each other's Markov boundary, so there is nothing to update.
         """
 
-        if self.markov_boundary_matrix is None or self.data is None:
-            raise RuntimeError("Learning state has not been initialized.")
+        has_co_parents = len(self.get_markov_boundary(var)) > len(neighbors)
+        return [] if has_co_parents else neighbors
 
-        var_mk_bool_arr = self.markov_boundary_matrix[var]
-        var_mk_arr = np.flatnonzero(var_mk_bool_arr)
-        var_mk_set = set(var_mk_arr)
 
-        # use Lemma 3 of rsl paper: var_y is Y and var_z is Z. cond_set is Mb(X) + {X} - {Y, Z}
-        for mb_idx_y in range(len(var_mk_arr) - 1):  # -1 because no need to check last variable and also symmetry
-            for mb_idx_z in range(mb_idx_y + 1, len(var_mk_arr)):
-                var_y = var_mk_arr[mb_idx_y]
-                var_z = var_mk_arr[mb_idx_z]
-                cond_set = list(var_mk_set - {var_y, var_z}) + [var]
+def find_neighbors_diamond_free(ci_test: Callable[[int, int, list[int]], bool], var: int, mb: list[int]) -> list[int]:
+    """Split the Markov boundary ``mb`` of ``var`` into neighbors and co-parents (Proposition 40).
 
-                if self.ci_test(var_y, var_z, cond_set, self.data):
-                    return False
-        return True
+    Y is a co-parent if removing some Z from the conditioning set makes it independent of ``var``. Z is then their
+    only common child.
+    """
+
+    def is_co_parent(y: int) -> bool:
+        return any(ci_test(var, y, [v for v in mb if v not in (y, z)]) for z in mb if z != y)
+
+    return [y for y in mb if not is_co_parent(y)]
