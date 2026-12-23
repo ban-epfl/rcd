@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import networkx as nx
 import numpy as np
-from tqdm import tqdm
 
 from rcd import l_marvel
 from rcd.utilities.ci_tests import fisher_z
@@ -18,7 +17,7 @@ def main() -> None:
     num_rep = 3
 
     rng = np.random.default_rng(2308)
-    for _ in tqdm(range(num_rep), desc="L-MARVEL runs"):
+    for _ in range(num_rep):
         seed = int(rng.integers(100_000))
         np.random.seed(seed)
         adj_mat = gen_er_dag_adj_mat(n, p)
