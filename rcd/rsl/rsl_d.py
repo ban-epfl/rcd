@@ -49,7 +49,7 @@ def learn_and_get_skeleton(
 
 
 class _RSLDiamondFree(RecursiveLearner):
-    """RSL-D. The recursion itself is in :class:`RecursiveLearner`."""
+    """RSL-D. The recursion itself is in ``RecursiveLearner``."""
 
     def is_removable(self, var: int) -> bool:
         """Check Theorem 39: every Y and Z are dependent given ``var`` and the rest of its Markov boundary."""

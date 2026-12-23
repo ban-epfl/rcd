@@ -46,7 +46,7 @@ def learn_and_get_skeleton(
 
 
 class _LMarvel(RecursiveLearner):
-    """L-MARVEL. The recursion itself is in :class:`RecursiveLearner`."""
+    """L-MARVEL. The recursion itself is in ``RecursiveLearner``."""
 
     def __init__(
         self,

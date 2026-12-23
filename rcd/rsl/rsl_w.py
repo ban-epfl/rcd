@@ -50,7 +50,7 @@ def learn_and_get_skeleton(
 
 
 class _RSLBoundedClique(RecursiveLearner):
-    """RSL-W. The recursion itself is in :class:`RecursiveLearner`."""
+    """RSL-W. The recursion itself is in ``RecursiveLearner``."""
 
     def __init__(
         self,
@@ -82,7 +82,7 @@ class _RSLBoundedClique(RecursiveLearner):
         return True
 
     def find_neighbors(self, var: int) -> list[int]:
-        """Split the Markov boundary of a removable variable into neighbors and co-parents (Proposition 37).
+        """Split the Markov boundary of a variable that meets Theorem 36 into neighbors and co-parents (Proposition 37).
 
         Y is a co-parent if removing some set S of size ``clique_num - 1`` from the conditioning set makes it
         independent of ``var``. S is then the set of their common children.

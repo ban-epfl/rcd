@@ -47,7 +47,7 @@ def learn_and_get_skeleton(
 
 
 class _Marvel(RecursiveLearner):
-    """MARVEL. The recursion itself is in :class:`RecursiveLearner`."""
+    """MARVEL. The recursion itself is in ``RecursiveLearner``."""
 
     def __init__(
         self,
@@ -145,7 +145,9 @@ class _Marvel(RecursiveLearner):
         return v_structures
 
     def check_condition_2(self, var: int, neighbors: list[int], co_parents: list[int], mb: list[int]) -> bool:
-        """Lemma 30: no co-parent Y and neighbor Z can be separated by a set with ``var`` and a common child of Y."""
+        """Lemma 30: no co-parent Y and neighbor Z can be separated by a set that contains ``var`` and a third
+        variable that is a common child of ``var`` and Y.
+        """
 
         for y in co_parents:
             for z in neighbors:

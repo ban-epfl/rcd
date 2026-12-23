@@ -1,6 +1,6 @@
 """Comparison of RSL-D and ROL-HC on dense random graphs.
 
-With this many samples, ROL-HC is more accurate on average, but not for every graph.
+With this many samples, ROL-HC is slightly more accurate on average, but not for every graph.
 """
 
 import time

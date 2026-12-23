@@ -38,7 +38,7 @@ n = 60
 adj_mat = gen_er_dag_adj_mat(n, edge_prob=n**-0.85)
 data = gen_gaussian_data(adj_mat, num_samples=5000)
 
-# learn the skeleton from the data
+# learn the skeleton from the data, with the significance level that we use in the paper
 ci_test = partial(fisher_z, significance_level=2 / n**2)
 skeleton = rsl_d.learn_and_get_skeleton(ci_test, data)
 
@@ -66,11 +66,14 @@ Every algorithm is a module with one function, `learn_and_get_skeleton(ci_test, 
 | `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges. |
 | `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
 | `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
-| `l_marvel` | none, latent variables are allowed | Learns the skeleton of the maximal ancestral graph (MAG) over the observed variables. Needs even more CI tests than `marvel`. |
-| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations it was more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with 10 or fewer. It does many more CI tests. |
+| `l_marvel` | latent variables are allowed | Learns the skeleton of the maximal ancestral graph (MAG) over the observed variables. Needs even more CI tests than `marvel`. |
+| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations it was slightly more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with fewer than 10. It is much slower. |
 
-A diamond consists of two non-adjacent parents of the same variable, and a third parent that is adjacent to both. The
-assumptions, guarantees and complexity of each algorithm are in Table 1 of the paper.
+All algorithms also assume that the causal graph has no cycles, that there is no selection bias, and that the data are
+faithful to the graph (every independence in the data follows from the graph). A diamond consists of two non-adjacent
+parents of the same variable, and a third parent that is adjacent to both. Table 1 of the paper lists the assumptions,
+guarantees and complexity of each algorithm. For ROL-HC it lists no assumptions, but this implementation finds neighbors
+like RSL-D.
 
 Besides `ci_test` and `data`, `rsl_w` needs `clique_num`, and `rol_hc` needs `max_iters` (how many swaps to make) and
 `max_swaps` (how far apart in the order the two variables of a swap can be). For example, to use RSL-W instead of RSL-D:
@@ -91,7 +94,7 @@ The tests are in `rcd.utilities.ci_tests`:
   check an algorithm without statistical errors.
 
 You can also write your own: any function `ci_test(x, y, cond_set, data)` that returns `True` if columns `x` and `y` of
-`data` are independent given the columns in the list `cond_set`.
+the NumPy array `data` are independent given the columns in the list `cond_set`.
 
 ## Markov boundaries
 
@@ -115,12 +118,13 @@ print(skeleton.edges)  # [(0, 2), (1, 2)]
 ```
 
 `compute_mb` tests every pair of variables given all the others. With discrete data that only works for a small number
-of variables, because each combination of values has to occur often enough.
+of variables, because each combination of values has to occur often enough. Otherwise the tests find dependencies that do
+not exist.
 
 ## Examples
 
 The [`examples`](https://github.com/ban-epfl/rcd/tree/main/examples) folder has a script for each algorithm. Clone the
-repository and run, for example, `python examples/rsl/rsl_d_demo.py`.
+repository and run, for example, `python examples/rsl/rsl_d_demo.py`. The RSL-W example also needs matplotlib.
 
 ## Contributing
 
