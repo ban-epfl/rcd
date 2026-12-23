@@ -1,138 +1,100 @@
-"""Recursive Skeleton Learning for bounded-clique graphs (RSL-W).
+"""RSL-W (RSL-omega in the paper): recursive structure learning for graphs with a bounded clique number.
 
-Implements the bounded clique-number variant of RSL as defined in our JMLR
-paper “Recursive Causal Discovery,” using the paper’s consolidated
-notation/theorem numbering.
+Implements Algorithm 7 of the paper "Recursive Causal Discovery" (JMLR 2025). All theorem and proposition numbers
+refer to that paper.
 """
 
 from __future__ import annotations
 
-import itertools
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from itertools import combinations
 
 import networkx as nx
 import numpy as np
+import pandas as pd
 
-from rcd.rsl.rsl_base import _RSLBase
-from rcd.utilities.utils import sanitize_data
-
-if TYPE_CHECKING:
-    import pandas as pd
+from rcd.recursive_learner import RecursiveLearner
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
 def learn_and_get_skeleton(
-    ci_test: Callable[[int, int, list[int], np.ndarray], bool],
-    data: np.ndarray | "pd.DataFrame",
+    ci_test: CiTest,
+    data: np.ndarray | pd.DataFrame,
     clique_num: int,
-    find_markov_boundary_matrix_fun: Callable[[np.ndarray], np.ndarray] | None = None,
+    find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
 ) -> nx.Graph:
-    """Learn a skeleton with bounded clique number using RSL-W.
+    """Learn the skeleton of a causal graph whose clique number is at most ``clique_num`` with RSL-W.
+
+    RSL-W assumes that there are no latent variables.
 
     Parameters
     ----------
-    ci_test : Callable[[int, int, list[int], np.ndarray], bool]
-        Conditional independence oracle supplied by the caller.
-    data : ndarray or pandas.DataFrame
-        Observational dataset arranged as ``(n_samples, n_vars)``.
+    ci_test : CiTest
+        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``.
+    data : np.ndarray or pandas.DataFrame
+        Data with one column per variable.
     clique_num : int
-        Upper bound on the clique number of the underlying graph.
-    find_markov_boundary_matrix_fun : Callable[[np.ndarray], np.ndarray], optional
-        Optional custom Markov-boundary estimator.
+        Upper bound on the clique number of the true skeleton. If it is too small, the result can be wrong. If it
+        is larger than needed, more CI tests are done.
+    find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
+        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``.
 
     Returns
     -------
     nx.Graph
-        Learned undirected skeleton.
+        The learned skeleton. Node ``i`` is the variable in column ``i``.
     """
 
-    data_matrix = sanitize_data(data)
-    rsl_w = _RSLBoundedClique(ci_test, find_markov_boundary_matrix_fun)
-    learned_skeleton = rsl_w.learn_and_get_skeleton(data_matrix, clique_num)
-    return learned_skeleton
+    rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
+    rsl_w.run()
+    return rsl_w.skeleton
 
 
-class _RSLBoundedClique(_RSLBase):
-    """Specialization of :class:`_RSLBase` for bounded clique number."""
+class _RSLBoundedClique(RecursiveLearner):
+    """RSL-W. The recursion itself is in ``RecursiveLearner``."""
 
     def __init__(
         self,
-        ci_test: Callable[[int, int, list[int], np.ndarray], bool],
-        find_markov_boundary_matrix_fun: Callable[[np.ndarray], np.ndarray] | None = None,
+        ci_test: CiTest,
+        data: np.ndarray | pd.DataFrame,
+        clique_num: int,
+        find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:
-        """Configure the bounded-clique learner."""
-
-        super().__init__(ci_test, find_markov_boundary_matrix_fun)
-        self.is_rsl_d = False  # Ensure it's treated as RSL-W
-
-    def find_neighborhood(self, var: int) -> np.ndarray:
-        """Find the neighborhood of ``var`` via Proposition 37."""
-
-        if self.markov_boundary_matrix is None or self.data is None or self.clique_num is None:
-            raise RuntimeError("Learning state has not been initialized.")
-
-        var_mk_bool_arr = self.markov_boundary_matrix[var]
-        var_mk_arr = np.flatnonzero(var_mk_bool_arr)
-        var_mk_set = set(var_mk_arr)
-
-        # loop through markov boundary matrix row corresponding to var_name
-        # use Proposition 37: var_y is Y and var_z_idx is Z. cond_set is Mb(X) - {Y} - S,
-        # where S is a subset of Mb(X) - {Y} of size m-1
-
-        # First, assume all variables are neighbors
-        neighbor_bool_arr = np.copy(var_mk_bool_arr)
-
-        # var_s contains the indices of the variables in the subset S
-        for var_y in var_mk_arr:
-            for var_s in itertools.combinations(var_mk_set - {var_y}, self.clique_num - 1):
-                cond_set = list(var_mk_set - {var_y} - set(var_s))
-                if self.ci_test(var, var_y, cond_set, self.data):
-                    # we know that var_y is a co-parent and thus NOT a neighbor
-                    neighbor_bool_arr[var_y] = False
-                    break
-
-        neighbor_arr = np.flatnonzero(neighbor_bool_arr)
-        return neighbor_arr
+        super().__init__(ci_test, data, find_markov_boundary_matrix_fun)
+        self.clique_num = clique_num
 
     def is_removable(self, var: int) -> bool:
-        """Check whether ``var`` is removable via Theorem 36."""
+        """Check both conditions of Theorem 36 for every set S of at most ``clique_num - 2`` variables."""
 
-        if (
-            self.markov_boundary_matrix is None
-            or self.data is None
-            or self.clique_num is None
-            or self.num_vars is None
-        ):
-            raise RuntimeError("Learning state has not been initialized.")
+        mb = self.get_markov_boundary(var)
+        for size in range(max(self.clique_num - 1, 1)):
+            for s in combinations(mb, size):
+                mb_without_s = [v for v in mb if v not in s]
 
-        var_mk_bool_arr = self.markov_boundary_matrix[var]
-        var_mk_arr = np.flatnonzero(var_mk_bool_arr)
-        var_mk_set = set(var_mk_arr)
-
-        # use Theorem 36: var_y is Y and var_z is Z. cond_set is Mb(X) + {X} - ({Y, Z} + S)
-        # get all subsets with size from 0 to self.clique_num - 2.
-        # for each subset, check if there exists a pair of variables that are d-separated given the subset
-        max_subset_size = max(0, self.clique_num - 2)
-        for subset_size in range(max_subset_size + 1):
-            # var_s contains the variables in the subset S
-            for var_s in itertools.combinations(var_mk_arr, subset_size):
-                var_mk_left = list(var_mk_set - set(var_s))
-                var_mk_left_set = set(var_mk_left)
-
-                for mb_idx_left_y in range(len(var_mk_left)):
-                    var_y = var_mk_left[mb_idx_left_y]
-
-                    # check second condition
-                    cond_set = list(var_mk_left_set - {var_y})
-
-                    if self.ci_test(var, var_y, cond_set, self.data):
+                for i, y in enumerate(mb_without_s):
+                    # condition 2: var and Y are dependent given the rest of the Markov boundary
+                    if self.ci_test(var, y, [v for v in mb_without_s if v != y]):
                         return False
 
-                    # check first condition
-                    for mb_idx_left_z in range(mb_idx_left_y + 1, len(var_mk_left)):
-                        var_z = var_mk_left[mb_idx_left_z]
-                        cond_set = list(var_mk_left_set - {var_y, var_z}) + [var]
-
-                        if self.ci_test(var_y, var_z, cond_set, self.data):
+                    # condition 1: Y and Z are dependent given var and the rest of the Markov boundary
+                    for z in mb_without_s[i + 1 :]:
+                        if self.ci_test(y, z, [v for v in mb_without_s if v not in (y, z)] + [var]):
                             return False
         return True
+
+    def find_neighbors(self, var: int) -> list[int]:
+        """Split the Markov boundary of a variable that meets Theorem 36 into neighbors and co-parents (Proposition 37).
+
+        Y is a co-parent if removing some set S of size ``clique_num - 1`` from the conditioning set makes it
+        independent of ``var``. S is then the set of their common children.
+        """
+
+        mb = self.get_markov_boundary(var)
+
+        def is_co_parent(y: int) -> bool:
+            others = [v for v in mb if v != y]
+            return any(
+                self.ci_test(var, y, [v for v in others if v not in s])
+                for s in combinations(others, self.clique_num - 1)
+            )
+
+        return [y for y in mb if not is_co_parent(y)]

@@ -1,36 +1,24 @@
-"""Example run of MARVEL on latent-variable graphs."""
+"""MARVEL on random graphs that can have any structure, but no latent variables."""
 
-from __future__ import annotations
+from functools import partial
 
 import networkx as nx
 import numpy as np
-from tqdm import tqdm
 
 from rcd import marvel
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.utils import f1_score_edges
 
+np.random.seed(2308)
+n = 12
+ci_test = partial(fisher_z, significance_level=0.001)
 
-def main() -> None:
-    n = 15
-    p = 2 * np.log(n) / n
-    rng = np.random.default_rng(2308)
+for i in range(3):
+    adj_mat = gen_er_dag_adj_mat(n, edge_prob=0.25)
+    data = gen_gaussian_data(adj_mat, num_samples=5000)
+    learned_skeleton = marvel.learn_and_get_skeleton(ci_test, data)
 
-    for _ in tqdm(range(5), desc="MARVEL runs"):
-        seed = int(rng.integers(100_000))
-        np.random.seed(seed)
-        adj_mat = gen_er_dag_adj_mat(n, p)
-        data_df = gen_gaussian_data(adj_mat, 10_000)
-
-        ci_test = lambda x, y, z, data: fisher_z(x, y, z, data, significance_level=0.05)
-        learned_skeleton = marvel.learn_and_get_skeleton(ci_test, data_df)
-
-        true_skeleton = nx.from_numpy_array(adj_mat, create_using=nx.Graph)
-        precision, recall, f1_score = f1_score_edges(true_skeleton, learned_skeleton, return_only_f1=False)
-
-        print(f"Seed {seed} -> Precision {precision:.3f}, Recall {recall:.3f}, F1 {f1_score:.3f}")
-
-
-if __name__ == "__main__":
-    main()
+    true_skeleton = nx.from_numpy_array(adj_mat, create_using=nx.Graph)
+    precision, recall, f1 = f1_score_edges(true_skeleton, learned_skeleton, return_only_f1=False)
+    print(f"Graph {i}: precision {precision:.3f}, recall {recall:.3f}, F1 {f1:.3f}")

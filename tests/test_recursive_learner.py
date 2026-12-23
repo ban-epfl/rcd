@@ -1,0 +1,149 @@
+"""Tests of the recursion that RSL-D, RSL-W, MARVEL and L-MARVEL share."""
+
+import networkx as nx
+import numpy as np
+import pandas as pd
+import pytest
+
+from ground_truth import GroundTruth, random_graphs
+from rcd import l_marvel, marvel, rol_hc, rsl_d, rsl_w
+from rcd.l_marvel.l_marvel import _LMarvel
+from rcd.marvel.marvel import _Marvel
+from rcd.rsl.rsl_d import _RSLDiamondFree
+from rcd.rsl.rsl_w import _RSLBoundedClique
+from rcd.utilities.ci_tests import fisher_z
+from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
+from rcd.utilities.utils import compute_mb_gaussian
+
+LEARNERS = {
+    "rsl_d": _RSLDiamondFree,
+    "rsl_w": lambda ci_test, data, find_mb=None: _RSLBoundedClique(ci_test, data, 3, find_mb),
+    "marvel": _Marvel,
+    "l_marvel": _LMarvel,
+}
+
+ALGORITHMS = {
+    "rsl_d": rsl_d.learn_and_get_skeleton,
+    "rsl_w": lambda ci_test, data: rsl_w.learn_and_get_skeleton(ci_test, data, clique_num=3),
+    "marvel": marvel.learn_and_get_skeleton,
+    "l_marvel": l_marvel.learn_and_get_skeleton,
+    "rol_hc": lambda ci_test, data: rol_hc.learn_and_get_skeleton(ci_test, data, max_iters=5, max_swaps=3),
+}
+
+
+def assert_markov_boundaries_stay_correct(learner, truth):
+    """Run ``learner`` and compare its Markov boundaries with the true ones before every removal."""
+
+    find_removable = learner.find_removable
+
+    def checked_find_removable():
+        remaining = np.flatnonzero(learner.is_remaining)
+        tracked = learner.markov_boundary_matrix[np.ix_(remaining, remaining)]
+        assert np.array_equal(tracked, truth.find_mb(truth.data[:, remaining]))
+        return find_removable()
+
+    learner.find_removable = checked_find_removable
+    learner.run()
+
+
+@pytest.mark.parametrize("name", LEARNERS)
+def test_markov_boundaries_stay_correct(name):
+    for truth in random_graphs(30, num_vars=7, edge_prob=0.25, num_latent=2 if name == "l_marvel" else 0):
+        if truth.has_diamond() or max(map(len, nx.find_cliques(truth.skeleton))) > 3:
+            continue
+        assert_markov_boundaries_stay_correct(LEARNERS[name](truth.ci_test, truth.data, truth.find_mb), truth)
+
+
+def test_l_marvel_updates_markov_boundaries_along_longer_collider_paths():
+    """In Y -> V <-> X <- Z, removing X takes Y and Z out of each other's Markov boundary.
+
+    Y is not a neighbor of X, so it is not enough to look at the neighbors of X.
+    """
+
+    x, v, y, z, latent = range(5)
+    adj_mat = np.zeros((5, 5), dtype=bool)
+    for parent, child in [(y, v), (latent, v), (latent, x), (z, x)]:
+        adj_mat[parent, child] = True
+
+    truth = GroundTruth(adj_mat, num_observed=4)
+    assert_markov_boundaries_stay_correct(_LMarvel(truth.ci_test, truth.data, truth.find_mb), truth)
+
+
+def test_removability_is_only_checked_again_when_the_markov_boundary_changes():
+    np.random.seed(2308)
+    data = gen_gaussian_data(gen_er_dag_adj_mat(15, 0.3), 150)
+    learner = LEARNERS["rsl_w"](fisher_z, data)
+    is_removable = learner.is_removable
+    checks = []
+
+    def recorded_is_removable(var):
+        checks.append((var, *learner.get_markov_boundary(var)))
+        return is_removable(var)
+
+    learner.is_removable = recorded_is_removable
+    learner.run()
+    assert len(checks) == len(set(checks))
+
+
+def test_removability_is_checked_again_when_a_variable_leaves_the_markov_boundary():
+    edges = [(0, 8), (1, 8), (2, 1), (2, 4), (2, 6), (2, 7), (2, 8), (3, 4), (3, 6), (3, 7), (5, 4), (7, 1)]
+    truth = GroundTruth(nx.to_numpy_array(nx.DiGraph(edges), nodelist=range(9)))
+    learned = rsl_w.learn_and_get_skeleton(truth.ci_test, truth.data, 3, truth.find_mb)
+    assert nx.utils.graphs_equal(learned, truth.skeleton)
+
+
+@pytest.mark.parametrize("name", LEARNERS)
+def test_markov_boundary_matrix_can_have_any_type_and_is_not_modified(name):
+    np.random.seed(2308)
+    data = gen_gaussian_data(gen_er_dag_adj_mat(12, 0.2), 200)
+    markov_boundaries = compute_mb_gaussian(data.to_numpy())
+    expected = LEARNERS[name](fisher_z, data)
+    expected.run()
+
+    for dtype in (bool, int, float):
+        given = markov_boundaries.astype(dtype)
+        learner = LEARNERS[name](fisher_z, data, lambda _: given)
+        learner.run()
+        assert nx.utils.graphs_equal(learner.skeleton, expected.skeleton)
+        assert np.array_equal(given, markov_boundaries)
+
+
+@pytest.mark.parametrize("name", LEARNERS)
+def test_every_variable_is_removed_once_when_none_is_removable(name):
+    """No DAG has the independencies of an undirected cycle of four variables, so no variable is removable."""
+
+    cycle = nx.cycle_graph(4)
+
+    def ci_test(x, y, cond_set, data):
+        return not cycle.has_edge(x, y) and len(cond_set) > 0
+
+    def find_mb(data):
+        return nx.to_numpy_array(cycle, dtype=bool)
+
+    learner = LEARNERS[name](ci_test, np.zeros((1, 4)), find_mb)
+    assert not any(learner.is_removable(var) for var in range(4))
+
+    learner = LEARNERS[name](ci_test, np.zeros((1, 4)), find_mb)
+    assert sorted(learner.run()) == [0, 1, 2, 3]
+    assert nx.utils.graphs_equal(learner.skeleton, cycle)
+
+
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_dataframe_and_array_give_the_same_result(name):
+    np.random.seed(2308)
+    data = gen_gaussian_data(gen_er_dag_adj_mat(8, 0.3), 500, return_numpy=True)
+    data_df = pd.DataFrame(data, columns=[f"var_{i}" for i in range(8)])
+
+    from_array = ALGORITHMS[name](fisher_z, data)
+    from_df = ALGORITHMS[name](fisher_z, data_df)
+    assert set(from_array.nodes) == set(range(8))
+    assert from_array.number_of_edges() > 0
+    assert nx.utils.graphs_equal(from_array, from_df)
+
+
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_independent_variables_give_an_empty_graph(name):
+    data = np.random.default_rng(0).normal(size=(1000, 6))
+    learned = ALGORITHMS[name](lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=1e-6), data)
+    assert set(learned.nodes) == set(range(6))
+    assert learned.number_of_edges() == 0

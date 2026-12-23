@@ -1,0 +1,171 @@
+import networkx as nx
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+
+from rcd.utilities import ci_tests
+from rcd.utilities.ci_tests import chi_square, fisher_z, get_perfect_ci_test, pearsonr, power_divergence
+
+POWER_DIVERGENCE_TESTS = {
+    "chi_square": "pearson",
+    "g_sq": "log-likelihood",
+    "log_likelihood": "log-likelihood",
+    "freeman_tuckey": "freeman-tukey",
+    "modified_log_likelihood": "mod-log-likelihood",
+    "neyman": "neyman",
+    "cressie_read": "cressie-read",
+}
+
+
+@pytest.mark.parametrize(
+    "edges, cond_set, independent",
+    [
+        # chain 0 -> 2 -> 1 and fork 0 <- 2 -> 1: blocked by conditioning on the middle
+        ([(0, 2), (2, 1)], [], False),
+        ([(0, 2), (2, 1)], [2], True),
+        ([(2, 0), (2, 1)], [], False),
+        ([(2, 0), (2, 1)], [2], True),
+        # collider 0 -> 2 <- 1, also with a child 3 of the collider: opened by conditioning on either of them
+        ([(0, 2), (1, 2)], [], True),
+        ([(0, 2), (1, 2)], [2], False),
+        ([(0, 2), (1, 2), (2, 3)], [], True),
+        ([(0, 2), (1, 2), (2, 3)], [3], False),
+        ([(0, 1)], [2, 3], False),
+        ([], [], True),
+    ],
+)
+def test_perfect_ci_test(edges, cond_set, independent):
+    dag = nx.DiGraph(edges)
+    dag.add_nodes_from(range(4))
+    ci_test = get_perfect_ci_test(nx.to_numpy_array(dag, nodelist=range(4)))
+    assert ci_test(0, 1, cond_set, None) == independent
+    assert ci_test(1, 0, cond_set, None) == independent
+
+
+def gaussian_fork(rng, num_samples=300):
+    """0 <- 2 -> 1, where no variable has mean zero."""
+
+    parent = rng.normal(5, 1, num_samples)
+    return np.column_stack([parent + rng.normal(3, 1, num_samples), parent + rng.normal(-2, 1, num_samples), parent])
+
+
+@pytest.mark.parametrize("ci_test", [fisher_z, pearsonr])
+def test_gaussian_tests_have_the_right_error_rate(ci_test):
+    rng = np.random.default_rng(0)
+    data_sets = [gaussian_fork(rng) for _ in range(400)]
+    rejection_rate = np.mean([not ci_test(0, 1, [2], data, significance_level=0.05) for data in data_sets])
+    assert 0.02 < rejection_rate < 0.09
+    assert not any(ci_test(0, 1, [], data, significance_level=0.05) for data in data_sets)
+
+
+def test_pearsonr_has_the_right_error_rate_with_many_conditioning_variables():
+    rng = np.random.default_rng(0)
+    rejections = [
+        not pearsonr(0, 1, list(range(2, 10)), rng.normal(size=(15, 10)), significance_level=0.05) for _ in range(400)
+    ]
+    assert 0.02 < np.mean(rejections) < 0.09
+
+
+def test_pearsonr_statistic():
+    data = gaussian_fork(np.random.default_rng(0))
+    assert pearsonr(0, 1, [], data, return_statistic=True) == pytest.approx(stats.pearsonr(data[:, 0], data[:, 1]))
+
+    precision = np.linalg.inv(np.cov(data, rowvar=False))
+    partial_corr = -precision[0, 1] / np.sqrt(precision[0, 0] * precision[1, 1])
+    assert pearsonr(0, 1, [2], data, return_statistic=True)[0] == pytest.approx(partial_corr)
+
+
+@pytest.mark.parametrize("ci_test", [fisher_z, pearsonr])
+def test_gaussian_tests_do_not_depend_on_units(ci_test):
+    """With a large and a small conditioning variable, the small one was ignored."""
+
+    rng = np.random.default_rng(0)
+    large, small = rng.normal(2e12, 1e12, 500), rng.normal(0.05, 0.01, 500)
+    noise = rng.normal(size=(2, 500))
+    x, y = large / 1e12 + small * 100 + noise
+    data = np.column_stack([x, y, large, small])
+    assert ci_test(0, 1, [2, 3], data)
+    assert not ci_test(0, 1, [2], data)
+
+
+def discrete_data(rng, num_samples=500, effect=0.0):
+    """Two binary variables that depend on the parity of three others, and on each other if ``effect`` is not 0."""
+
+    z = rng.integers(0, 2, (num_samples, 3))
+    prob = 0.3 + 0.4 * (z.sum(axis=1) % 2)
+    x = rng.random(num_samples) < prob
+    y = rng.random(num_samples) < prob + effect * (x - 0.5)
+    return np.column_stack([x, y, z]).astype(int)
+
+
+@pytest.mark.parametrize("name", POWER_DIVERGENCE_TESTS)
+def test_power_divergence_matches_scipy(name):
+    ci_test, lambda_ = getattr(ci_tests, name), POWER_DIVERGENCE_TESTS[name]
+    data = pd.DataFrame(discrete_data(np.random.default_rng(1)))
+
+    def scipy_test(df):
+        return stats.chi2_contingency(pd.crosstab(df[0], df[1]), correction=False, lambda_=lambda_)
+
+    statistic, p_value, dof = ci_test(0, 1, [], data, return_statistic=True)
+    expected = scipy_test(data)
+    assert (statistic, p_value, dof) == pytest.approx((expected.statistic, expected.pvalue, expected.dof))
+
+    statistic, p_value, dof = ci_test(0, 1, [2, 3], data, return_statistic=True)
+    tables = [scipy_test(df) for _, df in data.groupby([2, 3])]
+    assert statistic == pytest.approx(sum(table.statistic for table in tables))
+    assert dof == sum(table.dof for table in tables)
+    assert p_value == pytest.approx(stats.chi2.sf(statistic, dof))
+
+
+@pytest.mark.parametrize("name", ["chi_square", "g_sq", "cressie_read"])
+def test_tables_with_an_empty_cell_match_scipy(name):
+    table = np.array([[6, 0], [82, 12]])
+    data = np.repeat([[0, 0], [0, 1], [1, 0], [1, 1]], table.ravel(), axis=0)
+    expected = stats.chi2_contingency(table, correction=False, lambda_=POWER_DIVERGENCE_TESTS[name])
+    result = getattr(ci_tests, name)(0, 1, [], data, return_statistic=True)
+    assert result == pytest.approx((expected.statistic, expected.pvalue, expected.dof))
+
+
+def test_freeman_tukey_with_an_empty_cell():
+    table = np.array([[6, 0], [82, 12]])
+    data = np.repeat([[0, 0], [0, 1], [1, 0], [1, 1]], table.ravel(), axis=0)
+    expected = table.sum(axis=1, keepdims=True) * table.sum(axis=0) / table.sum()
+    statistic, _, _ = ci_tests.freeman_tuckey(0, 1, [], data, return_statistic=True)
+    assert statistic == pytest.approx(4 * ((np.sqrt(table) - np.sqrt(expected)) ** 2).sum())
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+@pytest.mark.parametrize("name", ["modified_log_likelihood", "neyman"])
+def test_statistics_that_are_infinite_with_an_empty_cell(name):
+    data = np.repeat([[0, 0], [1, 0], [1, 1]], [1, 9998, 1], axis=0)
+    assert not getattr(ci_tests, name)(0, 1, [], data)
+
+
+def test_chi_square_has_the_right_error_rate_and_finds_dependence():
+    rng = np.random.default_rng(0)
+    cond_set = [2, 3, 4]
+    rejection_rate = np.mean([not chi_square(0, 1, cond_set, discrete_data(rng, 2000)) for _ in range(400)])
+    assert 0.02 < rejection_rate < 0.09
+    assert not any(chi_square(0, 1, cond_set, discrete_data(rng, 2000, effect=0.4)) for _ in range(50))
+
+
+def test_discrete_tests_accept_text():
+    numbers = pd.DataFrame(discrete_data(np.random.default_rng(0)))
+    words = numbers.replace({0: "no", 1: "yes"})
+    assert chi_square(0, 1, [2], words, return_statistic=True) == chi_square(0, 1, [2], numbers, return_statistic=True)
+
+
+def test_unseen_values_do_not_count_as_degrees_of_freedom():
+    # x has three values, but only two of them occur when z is 0
+    x = np.array([0, 1] * 20 + [0, 1, 2] * 20)
+    y = np.array([0, 0, 1, 1] * 25)
+    z = np.array([0] * 40 + [1] * 60)
+    _, _, dof = power_divergence(0, 1, [2], np.column_stack([x, y, z]), return_statistic=True)
+    assert dof == 1 + 2
+
+
+def test_constant_variable_is_independent_of_everything():
+    data = np.column_stack([np.zeros(50, dtype=int), np.arange(50) % 2])
+    assert chi_square(0, 1, [], data) is True
+    assert chi_square(0, 1, [], data, return_statistic=True) == (0.0, 1.0, 0)

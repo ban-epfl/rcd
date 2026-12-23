@@ -1,4 +1,4 @@
-"""Synthetic DAG and data generators used in the RCD experiments."""
+"""Generators of random DAGs and synthetic data. They use NumPy's global random state (``np.random.seed``)."""
 
 from __future__ import annotations
 
@@ -7,35 +7,27 @@ import pandas as pd
 
 
 def gen_er_dag_adj_mat(num_vars: int, edge_prob: float) -> np.ndarray:
-    """Sample an Erdős–Rényi DAG adjacency matrix.
+    """Sample a random DAG from the Erdős–Rényi model.
 
     Parameters
     ----------
     num_vars : int
-        Number of vertices in the graph.
+        Number of variables.
     edge_prob : float
-        Probability of including a directed edge ``i -> j`` when ``i < j`` in
-        the topological order.
+        Probability of an edge between any two variables.
 
     Returns
     -------
     np.ndarray
-        Boolean adjacency matrix with shape ``(num_vars, num_vars)``.
+        Boolean adjacency matrix, where entry ``(i, j)`` is ``True`` if there is an edge ``i -> j``.
     """
 
-    # Generate a random upper triangular matrix
-    arr = np.triu(np.random.rand(num_vars, num_vars), k=1)
+    # edges only go from smaller to larger indices, which rules out cycles
+    adj_mat = np.triu(np.random.rand(num_vars, num_vars) < edge_prob, k=1)
 
-    # Convert to adjacency matrix with probability p
-    adj_mat = (arr > 1 - edge_prob).astype(int)
-
-    # Generate a random permutation
+    # shuffle the variables, so that their indices say nothing about the causal order
     perm = np.random.permutation(num_vars)
-
-    # Apply the permutation to rows and the corresponding columns
-    adj_mat_perm = adj_mat[perm, :][:, perm]
-
-    return adj_mat_perm.astype(bool)
+    return adj_mat[np.ix_(perm, perm)]
 
 
 def gen_gaussian_data(
@@ -43,29 +35,31 @@ def gen_gaussian_data(
     num_samples: int,
     return_numpy: bool = False,
 ) -> pd.DataFrame | np.ndarray:
-    """Generate linear-Gaussian samples compatible with ``dag_adj_mat``.
+    """Sample from a linear Gaussian model with a given causal graph.
+
+    Follows Section 9.1.2 of the paper: each variable is a weighted sum of its parents plus Gaussian noise. The edge
+    weights are uniform on ``[-1.5, -1]`` and ``[1, 1.5]``, and the noise standard deviations on ``[0.7, 1.2]``.
 
     Parameters
     ----------
     dag_adj_mat : np.ndarray
-        Boolean adjacency matrix of the DAG (parents along columns).
+        Adjacency matrix of the DAG, where entry ``(i, j)`` is nonzero if there is an edge ``i -> j``.
     num_samples : int
-        Number of IID observations to draw.
-    return_numpy : bool, default False
-        When ``True`` return a NumPy array; otherwise return a ``DataFrame``.
+        Number of samples.
+    return_numpy : bool
+        Return a NumPy array instead of a DataFrame.
 
     Returns
     -------
     pandas.DataFrame or np.ndarray
-        Synthetic dataset whose columns align with the DAG variables.
+        Data with one column per variable.
     """
 
-    n = dag_adj_mat.shape[1]
-    noise = np.random.normal(size=(num_samples, n)) @ np.diag(0.7 + 0.5 * np.random.rand(n))
-    B = dag_adj_mat.T * ((1 + 0.5 * np.random.rand(n)) * ((-1) ** (np.random.rand(n) > 0.5)))
-    D = noise @ np.linalg.pinv(np.eye(n) - B.T)
+    num_vars = dag_adj_mat.shape[0]
+    noise = np.random.normal(size=(num_samples, num_vars)) * np.random.uniform(0.7, 1.2, size=num_vars)
+    signs = np.random.choice([-1, 1], size=(num_vars, num_vars))
+    weights = (dag_adj_mat != 0) * signs * np.random.uniform(1, 1.5, size=(num_vars, num_vars))
 
-    if return_numpy:
-        return D
-    return pd.DataFrame(D)
-
+    # the rows x of the data satisfy x = x @ weights + noise
+    data = noise @ np.linalg.inv(np.eye(num_vars) - weights)
+    return data if return_numpy else pd.DataFrame(data)

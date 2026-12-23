@@ -1,5 +1,9 @@
-# Exposed public API for ROL-HC
-::: rcd.rol.rol_hc
+# ROL-HC
 
-# ROL-HC implementation details
+::: rcd.rol.rol_hc.learn_and_get_skeleton
+
+## Implementation
+
 ::: rcd.rol.rol_hc._ROLHillClimb
+    options:
+      heading_level: 3

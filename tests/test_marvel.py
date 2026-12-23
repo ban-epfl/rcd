@@ -1,66 +1,65 @@
-from __future__ import annotations
-
 import networkx as nx
 import numpy as np
 
+from ground_truth import GroundTruth, random_graphs
 from rcd import marvel
-from rcd.utilities.ci_tests import fisher_z, get_perfect_ci_test
+from rcd.marvel.marvel import _Marvel
+from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb, f1_score_edges, sanitize_data
+from rcd.utilities.utils import f1_score_edges
 
 
-def test_with_data():
-    """MARVEL should achieve a high F1 score with Fisher-Z CI tests."""
+def test_exact_without_assumptions_on_the_graph():
+    for edge_prob in (0.2, 0.4, 0.6):
+        for truth in random_graphs(20, num_vars=7, edge_prob=edge_prob):
+            learned = marvel.learn_and_get_skeleton(truth.ci_test, truth.data, truth.find_mb)
+            assert nx.utils.graphs_equal(learned, truth.skeleton)
 
-    n = 20
-    p = 1 / n
+            removal_order = _Marvel(truth.ci_test, truth.data, truth.find_mb).run()
+            assert truth.is_removal_order(removal_order)
 
-    num_graphs_to_test = 10
+
+def test_with_gaussian_data():
     np.random.seed(2308)
-    for i in range(num_graphs_to_test):
-        # generate a random Erdos-Renyi DAG
-        adj_mat = gen_er_dag_adj_mat(n, p)
-
-        # generate data from the DAG (unused as we use a perfect CI test)
-        data_df = gen_gaussian_data(adj_mat, 50 * n)
-        ci_test = lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=1 / n**2)
-
-        # run l-marvel
-        learned_skeleton = marvel.learn_and_get_skeleton(ci_test, data_df)
-
-        # compare the learned skeleton to the true skeleton
-        true_skeleton = nx.from_numpy_array(adj_mat, create_using=nx.Graph)
-
-        # compute F1 score
-        _, _, f1_score = f1_score_edges(true_skeleton, learned_skeleton, return_only_f1=False)
-        assert f1_score >= 0.94, f"F1 score of {f1_score} for graph {i} should be >= 0.94!"
+    f1_scores = []
+    for _ in range(5):
+        adj_mat = gen_er_dag_adj_mat(12, 0.15)
+        data = gen_gaussian_data(adj_mat, 2000)
+        learned = marvel.learn_and_get_skeleton(fisher_z, data)
+        f1_scores.append(f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned))
+    assert np.mean(f1_scores) > 0.95
 
 
-def test_with_perfect_ci():
-    """Perfect CI oracles should make MARVEL exact across many random graphs."""
-    n = 20
-    p = 2 * np.log(n) / n
+def test_v_structures_are_kept_while_their_variables_remain():
+    """MARVEL finds the v-structures of a variable once and uses them again in later iterations.
 
-    num_graphs_to_test = 10
-    np.random.seed(2308)
-    for i in range(num_graphs_to_test):
-        # generate a random Erdos-Renyi DAG
-        adj_mat = gen_er_dag_adj_mat(n, p)
+    In this graph, a common child was forgotten because it did not need a removability check in that iteration.
+    """
 
-        # generate data from the DAG (unused as we use a perfect CI test)
-        data_df = gen_gaussian_data(adj_mat, 1)
+    edges = [(3, 0), (4, 0), (9, 0), (0, 1), (2, 1), (6, 1), (8, 1), (9, 1)]
+    edges += [(0, 5), (4, 5), (7, 5), (0, 8), (5, 8), (7, 8), (2, 9), (6, 9)]
+    truth = GroundTruth(nx.to_numpy_array(nx.DiGraph(edges), nodelist=range(10)))
+    learner = _Marvel(truth.ci_test, truth.data, truth.find_mb)
+    check_condition_2 = learner.check_condition_2
 
-        ci_test = get_perfect_ci_test(adj_mat)
-        find_markov_boundary_matrix_fun = lambda d: compute_mb(sanitize_data(d), ci_test)
-        learned_skeleton = marvel.learn_and_get_skeleton(
-            ci_test,
-            data_df,
-            find_markov_boundary_matrix_fun,
-        )
+    def checked_check_condition_2(var, neighbors, co_parents, mb):
+        for y in co_parents:
+            common_children = set(truth.dag.successors(var)) & set(truth.dag.successors(y))
+            assert learner.v_structures[var][y] & set(mb) == common_children & set(mb)
+        return check_condition_2(var, neighbors, co_parents, mb)
 
-        # compare the learned skeleton to the true skeleton
-        true_skeleton = nx.from_numpy_array(adj_mat, create_using=nx.Graph)
+    learner.check_condition_2 = checked_check_condition_2
+    learner.run()
+    assert nx.utils.graphs_equal(learner.skeleton, truth.skeleton)
 
-        # compute F1 score
-        _, _, f1_score = f1_score_edges(true_skeleton, learned_skeleton, return_only_f1=False)
-        assert f1_score == 1, f"F1 score of {f1_score} for graph {i} should be 1!"
+
+def test_separating_sets_from_earlier_iterations():
+    """A separating set can contain variables that have left the Markov boundary by the time it is used.
+
+    In this graph, that led to a v-structure that does not exist, and to a false edge between 5 and 6.
+    """
+
+    edges = [(0, 1), (0, 2), (1, 4), (2, 4), (3, 1), (3, 4), (3, 5), (3, 6), (5, 0), (5, 2), (5, 4), (6, 2), (6, 4)]
+    truth = GroundTruth(nx.to_numpy_array(nx.DiGraph(edges), nodelist=range(7)))
+    learned = marvel.learn_and_get_skeleton(truth.ci_test, truth.data, truth.find_mb)
+    assert nx.utils.graphs_equal(learned, truth.skeleton)

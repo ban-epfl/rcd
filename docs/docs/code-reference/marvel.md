@@ -1,5 +1,9 @@
-# Exposed public API for Marvel
-::: rcd.marvel.marvel
+# MARVEL
 
-# Marvel implementation details
+::: rcd.marvel.marvel.learn_and_get_skeleton
+
+## Implementation
+
 ::: rcd.marvel.marvel._Marvel
+    options:
+      heading_level: 3

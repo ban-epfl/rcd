@@ -1,57 +1,38 @@
-"""Shared utility functions used across the Recursive Causal Discovery package."""
+"""Shared helpers: Markov boundaries, data conversion and evaluation of learned skeletons."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import combinations
 
 import networkx as nx
 import numpy as np
 import pandas as pd
-from scipy import stats
-
-REMOVABLE_NOT_FOUND = -1
+from scipy.special import ndtri
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
+"""``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
+
+MarkovBoundaryFinder = Callable[[np.ndarray], np.ndarray]
+"""Maps data to a symmetric boolean matrix, where entry ``(i, j)`` says if ``j`` is in the Markov boundary of ``i``."""
 
 
 def sanitize_data(data: pd.DataFrame | np.ndarray) -> np.ndarray:
-    """Convert ``data`` into a 2D NumPy array.
-
-    Parameters
-    ----------
-    data : pandas.DataFrame or np.ndarray
-        Input dataset with variables in columns.
-
-    Returns
-    -------
-    np.ndarray
-        Matrix representation of ``data``.
-
-    Raises
-    ------
-    TypeError
-        If ``data`` is neither a ``DataFrame`` nor ``np.ndarray``.
-    ValueError
-        If ``data`` is an ``np.ndarray`` but not two-dimensional.
-    """
+    """Return ``data`` as a two-dimensional NumPy array with one column per variable."""
 
     if isinstance(data, pd.DataFrame):
-        # Convert DataFrame to numpy matrix
-        return data.values
-    if isinstance(data, np.ndarray):
-        # Check if the numpy array is 2-dimensional (matrix)
-        if data.ndim == 2:
-            return data
+        return data.to_numpy()
+    if not isinstance(data, np.ndarray):
+        raise TypeError("Input must be a pandas DataFrame or a numpy array.")
+    if data.ndim != 2:
         raise ValueError("Input numpy array is not a matrix (2-dimensional).")
-    raise TypeError("Input must be a pandas DataFrame or a numpy array.")
+    return data
 
 
 def get_clique_number(graph: nx.Graph) -> int:
-    """Return the clique number of ``graph``."""
+    """Return the size of the largest clique of ``graph``."""
 
-    maximum_clique = max(nx.find_cliques(graph), key=len)
-    clique_number = len(maximum_clique)
-    return clique_number
+    return max(len(clique) for clique in nx.find_cliques(graph))
 
 
 def f1_score_edges(
@@ -59,131 +40,118 @@ def f1_score_edges(
     est_graph: nx.Graph,
     return_only_f1: bool = True,
 ) -> float | tuple[float, float, float]:
-    """Compute edge-level F1 score between ``true_graph`` and ``est_graph``."""
+    """Compare the edges of an estimated skeleton with the true one.
 
-    edges = set(true_graph.edges())
-    edges_est = set(est_graph.edges())
+    Parameters
+    ----------
+    true_graph : nx.Graph
+        The true skeleton.
+    est_graph : nx.Graph
+        The learned skeleton.
+    return_only_f1 : bool
+        If ``False``, return ``(precision, recall, f1_score)`` instead of only the F1 score.
 
-    # compute F1 score
-    precision = len(edges.intersection(edges_est)) / len(edges_est) if len(edges_est) > 0 else 0
-    recall = len(edges.intersection(edges_est)) / len(edges) if len(edges) > 0 else 0
-    f1_score = 2 * precision * recall / (precision + recall) if precision + recall > 0 else 0
+    Returns
+    -------
+    float or tuple[float, float, float]
+        The score(s). A score whose denominator is zero is reported as 0, so two empty graphs have an F1 score of 0.
+    """
+
+    # an undirected edge can be listed as (u, v) in one graph and as (v, u) in the other
+    true_edges = {frozenset(edge) for edge in true_graph.edges()}
+    est_edges = {frozenset(edge) for edge in est_graph.edges()}
+    num_correct = len(true_edges & est_edges)
+
+    precision = num_correct / len(est_edges) if est_edges else 0
+    recall = num_correct / len(true_edges) if true_edges else 0
+    f1_score = 2 * precision * recall / (precision + recall) if num_correct else 0
 
     if return_only_f1:
         return f1_score
     return precision, recall, f1_score
 
 
-def sort_vars_by_mkb_size(markov_boundary_matrix: np.ndarray, var_idx_arr: np.ndarray) -> np.ndarray:
-    """Return ``var_idx_arr`` sorted by ascending Markov-boundary size."""
-
-    # sort variables by the size of their Markov boundary
-    mb_size = np.sum(markov_boundary_matrix, axis=1)
-    sort_indices = np.argsort(mb_size)
-    sorted_var_idx = np.asarray(var_idx_arr, dtype=int)[sort_indices]
-    return sorted_var_idx
-
-
 def compute_mb(data: np.ndarray, ci_test: CiTest) -> np.ndarray:
-    """Compute the symmetric Markov-boundary matrix via exhaustive CI tests."""
+    """Compute the Markov boundary matrix with any CI test, by total conditioning (Section 5.5 of the paper).
+
+    Two variables are in each other's Markov boundary if they are dependent given all other variables.
+    """
 
     num_vars = data.shape[1]
     markov_boundary_matrix = np.zeros((num_vars, num_vars), dtype=bool)
-
-    for i in range(num_vars - 1):  # -1 because no need to check last variable
-        for j in range(i + 1, num_vars):
-            # Check whether variable i and j are independent of each other given the rest of the variables
-            cond_set = list(set(range(num_vars)) - {i, j})
-            if not ci_test(i, j, cond_set, data):
-                markov_boundary_matrix[i, j] = True
-                markov_boundary_matrix[j, i] = True
-
+    for i, j in combinations(range(num_vars), 2):
+        others = [v for v in range(num_vars) if v not in (i, j)]
+        markov_boundary_matrix[i, j] = markov_boundary_matrix[j, i] = not ci_test(i, j, others, data)
     return markov_boundary_matrix
 
 
 def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.ndarray:
-    """Estimate Markov boundaries using Gaussian partial correlations."""
+    """Compute the Markov boundary matrix of Gaussian data, by total conditioning with Fisher's z-test.
 
-    num_samples, n = data.shape
-    crr = np.corrcoef(data, rowvar=False)
-    prec = np.linalg.pinv(crr)
+    Gives the same result as ``compute_mb`` with ``fisher_z``, but gets all partial correlations at once from the
+    inverse of the correlation matrix.
 
-    norm_vec = np.sqrt(np.diag(prec))
-    mb_mat = np.abs(prec / norm_vec[:, None] / norm_vec[None, :])
+    Parameters
+    ----------
+    data : np.ndarray
+        Data with one column per variable. Needs at least two more samples than variables.
+    sig_level : float, optional
+        Significance level of the tests. Defaults to ``1 / num_vars**2``.
+    """
 
-    sig_level = 1 / n**2 if sig_level is None else sig_level
+    num_samples, num_vars = data.shape
+    if num_samples <= num_vars + 1:
+        raise ValueError(
+            f"compute_mb_gaussian needs more than {num_vars + 1} samples for {num_vars} variables, got {num_samples}."
+        )
+    if sig_level is None:
+        sig_level = 1 / num_vars**2
 
-    thresh = np.tanh(stats.norm.ppf(1 - sig_level / 2) / np.sqrt(num_samples - n - 1))
+    precision = np.linalg.pinv(np.corrcoef(data, rowvar=False))
+    scale = np.sqrt(np.diag(precision))
+    partial_corr = np.abs(precision / np.outer(scale, scale))
 
-    mb_mat = mb_mat > thresh
-
-    # set diagonal to 0
-    np.fill_diagonal(mb_mat, 0)
-
-    return mb_mat
+    # each test conditions on num_vars - 2 variables, which leaves num_samples - (num_vars - 2) - 3 degrees of freedom
+    threshold = np.tanh(ndtri(1 - sig_level / 2) / np.sqrt(num_samples - num_vars - 1))
+    markov_boundary_matrix = partial_corr > threshold
+    np.fill_diagonal(markov_boundary_matrix, False)
+    return markov_boundary_matrix
 
 
 def update_markov_boundary_matrix(
     markov_boundary_matrix: np.ndarray,
-    data_included_ci_test: Callable[[int, int, list[int]], bool],
+    ci_test: Callable[[int, int, list[int]], bool],
     var: int,
-    var_neighbors: np.ndarray,
-    is_diamond_free: bool = False,
-    skip_check: np.ndarray | None = None,
+    affected_vars: list[int],
+    skip_check: np.ndarray,
 ) -> None:
-    """Update ``markov_boundary_matrix`` after removing ``var``.
+    """Update the Markov boundaries in place after removing ``var`` (Algorithm 11).
 
     Parameters
     ----------
     markov_boundary_matrix : np.ndarray
-        Symmetric boolean Markov-boundary matrix.
-    data_included_ci_test : Callable[[int, int, list[int]], bool]
-        Wrapper around the CI oracle with data bound already.
+        Symmetric boolean Markov boundary matrix.
+    ci_test : Callable[[int, int, list[int]], bool]
+        Conditional independence test, called as ``ci_test(x, y, cond_set)``.
     var : int
-        Variable being removed.
-    var_neighbors : np.ndarray
-        Indices of the neighbors of ``var``.
-    is_diamond_free : bool, default False
-        Set to ``True`` when applying the diamond-free sufficient condition.
-    skip_check : np.ndarray, optional
-        Boolean array tracking which variables' removability checks can be skipped.
+        Variable that is removed.
+    affected_vars : list[int]
+        Variables that might leave each other's Markov boundary because ``var`` is removed.
+    skip_check : np.ndarray
+        Boolean array that is set to ``False`` for each variable whose Markov boundary changes.
     """
 
-    var_markov_boundary = np.flatnonzero(markov_boundary_matrix[var])
+    skip_check[markov_boundary_matrix[var]] = False
+    markov_boundary_matrix[var, :] = False
+    markov_boundary_matrix[:, var] = False
 
-    # Remove var from Markov boundaries
-    markov_boundary_matrix[var_markov_boundary, var] = False
-    markov_boundary_matrix[var, var_markov_boundary] = False
+    for y, z in combinations(affected_vars, 2):
+        if not markov_boundary_matrix[y, z]:
+            continue
 
-    if skip_check is not None:
-        skip_check[var_markov_boundary] = False
-
-    if is_diamond_free:
-        if len(var_markov_boundary) > len(var_neighbors):
-            # Sufficient condition for diamond-free graphs
-            return
-
-    # Find nodes whose co-parent status changes after removing var
-    # Only remove Y from Markov boundary of Z iff var is their ONLY common child and they are NOT neighbors
-    for ne_idx_y in range(len(var_neighbors) - 1):  # -1 because no need to check last variable and also symmetry
-        for ne_idx_z in range(ne_idx_y + 1, len(var_neighbors)):
-            var_y = var_neighbors[ne_idx_y]
-            var_z = var_neighbors[ne_idx_z]
-
-            # determine whether the markov boundary of var_y or var_z is smaller, and use the smaller one as cond_set
-            var_y_markov_boundary = np.flatnonzero(markov_boundary_matrix[var_y])
-            var_z_markov_boundary = np.flatnonzero(markov_boundary_matrix[var_z])
-            if np.sum(markov_boundary_matrix[var_y]) < np.sum(markov_boundary_matrix[var_z]):
-                cond_set = list(set(var_y_markov_boundary) - {var_z})
-            else:
-                cond_set = list(set(var_z_markov_boundary) - {var_y})
-
-            if data_included_ci_test(var_y, var_z, cond_set):
-                # Y and Z are co-parents and thus NOT neighbors
-                markov_boundary_matrix[var_y, var_z] = False
-                markov_boundary_matrix[var_z, var_y] = False
-
-                if skip_check is not None:
-                    skip_check[var_y] = False
-                    skip_check[var_z] = False
-
+        # given its Markov boundary, a variable is independent of all others, so test with the smaller boundary
+        smaller = min(z, y, key=lambda v: markov_boundary_matrix[v].sum())
+        cond_set = [v for v in np.flatnonzero(markov_boundary_matrix[smaller]).tolist() if v not in (y, z)]
+        if ci_test(y, z, cond_set):
+            markov_boundary_matrix[y, z] = markov_boundary_matrix[z, y] = False
+            skip_check[[y, z]] = False

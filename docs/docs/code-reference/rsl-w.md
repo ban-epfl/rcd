@@ -1,5 +1,9 @@
-# Exposed public API for RSL-w
-::: rcd.rsl.rsl_w
+# RSL-W
 
-# RSL-w implementation details
+::: rcd.rsl.rsl_w.learn_and_get_skeleton
+
+## Implementation
+
 ::: rcd.rsl.rsl_w._RSLBoundedClique
+    options:
+      heading_level: 3
