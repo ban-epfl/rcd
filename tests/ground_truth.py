@@ -80,8 +80,8 @@ def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
     """Return the CPDAG of ``dag``, by going through all equivalent DAGs.
 
     Two DAGs are equivalent if and only if reversing covered edges, one at a time, turns one into the other
-    (Chickering, 1995). An edge a -> b is covered if a is the only parent of b that is not also a parent of a. Unlike
-    the code we test, this does not use v-structures, separating sets or Meek rules.
+    (Chickering, 1995). An edge a -> b is covered if b has the same parents as a, plus a itself. Unlike the code we
+    test, this does not use v-structures, separating sets or Meek rules.
     """
 
     equivalent_dags = {frozenset(dag.edges)}

@@ -58,7 +58,8 @@ def learn_and_get_cpdag(
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with RSL-W, which is the skeleton with edge directions where possible.
 
-    Takes the same arguments, makes the same assumptions and does the same CI tests as ``learn_and_get_skeleton``.
+    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
+    additional CI tests, all given at most one variable.
 
     Returns
     -------
@@ -69,7 +70,7 @@ def learn_and_get_cpdag(
 
     rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
     rsl_w.run()
-    return orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set)
+    return orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set, rsl_w.ci_test)
 
 
 class _RSLBoundedClique(RecursiveLearner):

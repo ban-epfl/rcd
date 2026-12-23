@@ -3,11 +3,13 @@
 ## [Unreleased]
 ### Added
 - `learn_and_get_cpdag` for `rsl_d`, `rsl_w`, `marvel` and `rol_hc`: returns the CPDAG, that is, the skeleton with the
-  edge directions that the data determine. It does the same CI tests as `learn_and_get_skeleton`.
+  edge directions that CI tests can determine. Compared with `learn_and_get_skeleton`, it needs some additional CI
+  tests, all given at most one variable.
 - `rcd.utilities.orientation`, with `dag_to_cpdag` to get the true CPDAG of a known causal graph.
 
 ### Changed
 - `RecursiveLearner.find_neighbors` now contains the neighbor search that MARVEL and L-MARVEL had in common.
+- `rsl_d.find_neighbors_diamond_free` is now `find_co_parents_diamond_free`, which also returns the separating sets.
 
 ## [0.3.0] - 2026-12-23
 ### Fixed

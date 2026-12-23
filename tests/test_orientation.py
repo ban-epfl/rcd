@@ -32,13 +32,13 @@ def record_calls(ci_test):
     return recorded_ci_test, calls
 
 
-def orient(skeleton, v_structures):
+def orient(skeleton, v_structures, ci_test=lambda x, y, cond_set: False):
     """Orient a skeleton with separating sets that say that exactly these ``(x, z, y)`` are v-structures."""
 
     def get_sep_set(x, y):
         return {z for z in skeleton if (x, z, y) not in v_structures and (y, z, x) not in v_structures}
 
-    return orient_skeleton(skeleton, get_sep_set)
+    return orient_skeleton(skeleton, get_sep_set, ci_test)
 
 
 @pytest.mark.parametrize("name", ALGORITHMS)
@@ -60,7 +60,7 @@ def test_exact_with_a_perfect_ci_test(name):
 
 
 @pytest.mark.parametrize("name", ALGORITHMS)
-def test_same_skeleton_and_ci_tests_as_without_directions(name):
+def test_same_skeleton_as_without_directions(name):
     module, arguments = ALGORITHMS[name]
     np.random.seed(2308)
     for _ in range(5):
@@ -70,7 +70,9 @@ def test_same_skeleton_and_ci_tests_as_without_directions(name):
         ci_test, calls_for_skeleton = record_calls(fisher_z)
         skeleton = module.learn_and_get_skeleton(ci_test, data, **arguments)
 
-        assert calls == calls_for_skeleton
+        assert calls[: len(calls_for_skeleton)] == calls_for_skeleton
+        for x, y, cond_set in calls[len(calls_for_skeleton) :]:
+            assert len(cond_set) <= 1 and not skeleton.has_edge(x, y)
         assert nx.utils.graphs_equal(cpdag.to_undirected(), skeleton)
         assert list(cpdag) == list(range(10))
 
@@ -109,7 +111,9 @@ def test_contradictory_tests_still_give_a_valid_cpdag():
     for _ in range(100):
         skeleton = nx.gnp_random_graph(6, 0.5, seed=int(rng.integers(10**6)))
         sep_sets = {frozenset(pair): set(np.flatnonzero(rng.random(6) < 0.5)) for pair in nx.non_edges(skeleton)}
-        cpdag = orient_skeleton(skeleton, lambda x, y: sep_sets[frozenset((x, y))])
+        cpdag = orient_skeleton(
+            skeleton, lambda x, y: sep_sets[frozenset((x, y))], lambda x, y, cond_set: rng.random() < 0.5
+        )
 
         dag = _find_dag(cpdag)
         assert nx.is_directed_acyclic_graph(dag)
@@ -123,6 +127,21 @@ def test_the_v_structure_that_contradicts_the_fewest_others_is_kept():
     skeleton = nx.Graph([(0, 1), (1, 2), (2, 3), (2, 4)])
     cpdag = orient(skeleton, [(0, 1, 2), (1, 2, 3), (1, 2, 4), (3, 2, 4)])
     assert set(cpdag.edges) == {(0, 1), (1, 0), (1, 2), (3, 2), (4, 2)}
+
+
+def test_v_structure_with_weak_effects():
+    """The separating sets say that 0 and 1 are independent given 2 and 3, but they are dependent given only 2."""
+
+    skeleton = nx.Graph([(0, 2), (1, 2), (2, 3)])
+    cpdag = orient(skeleton, [], ci_test=lambda x, y, cond_set: {x, y} == {0, 1} and not cond_set)
+    assert set(cpdag.edges) == {(0, 2), (1, 2), (2, 3)}
+
+
+def test_no_v_structure_when_the_tests_find_no_dependence():
+    """In 0 -> 1 -> 2 with weak effects, 0 and 2 look independent whether we condition on 1 or not."""
+
+    cpdag = orient(nx.path_graph(3), [], ci_test=lambda x, y, cond_set: True)
+    assert set(cpdag.edges) == {(0, 1), (1, 0), (1, 2), (2, 1)}
 
 
 def test_a_cycle_without_v_structures_gets_one():

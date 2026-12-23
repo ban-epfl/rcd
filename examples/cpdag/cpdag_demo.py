@@ -20,7 +20,7 @@ data.columns = names
 cpdag = rsl_d.learn_and_get_cpdag(fisher_z, data)
 cpdag = nx.relabel_nodes(cpdag, dict(enumerate(names)))
 
-print("The data determine the direction of these edges:")
+print("CI tests determine the direction of these edges:")
 for a, b in cpdag.edges:
     if not cpdag.has_edge(b, a):
         print(f"  {a} -> {b}")

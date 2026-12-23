@@ -1,11 +1,12 @@
 # Code reference
 
-Every algorithm is a module with the public functions `learn_and_get_skeleton` and `learn_and_get_cpdag`:
+Every algorithm is a module with the public functions `learn_and_get_skeleton` and, except for L-MARVEL,
+`learn_and_get_cpdag`:
 
 - [RSL-D](code-reference/rsl-d.md), for graphs without diamonds
 - [RSL-W](code-reference/rsl-w.md), for graphs with a bounded clique number
 - [MARVEL](code-reference/marvel.md), for any graph without latent variables
-- [L-MARVEL](code-reference/l-marvel.md), for graphs with latent variables (skeleton only)
+- [L-MARVEL](code-reference/l-marvel.md), for graphs with latent variables
 - [ROL-HC](code-reference/rol-hc.md), hill climbing over removal orders
 
 The functions they work with:

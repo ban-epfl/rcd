@@ -57,7 +57,7 @@ class RecursiveLearner(ABC):
         # boundary has not changed since, so there is no need to test them again
         self.skip_check = np.zeros(self.num_vars, dtype=bool)
 
-        # sep_sets[x][y] is a set that separates x from its co-parent y, known once the neighbors of x are learned
+        # sep_sets[x][y] is a set that separates x from y, which is in the Markov boundary of x but not a neighbor
         self.sep_sets: dict[int, dict[int, set[int]]] = {}
 
         # the variables in the order in which they were removed, and the Markov boundary that each one had by then
@@ -90,8 +90,8 @@ class RecursiveLearner(ABC):
         """Return a set that separates two variables that are not neighbors, after ``run``.
 
         This needs no CI tests. When a variable is removed, its Markov boundary separates it from all variables that
-        are not in there. Those that are in there are its neighbors and co-parents, and we found a separating set for
-        each co-parent when we learned the neighbors.
+        are not in there. For those that are in there but are not neighbors, we found a separating set when we learned
+        the neighbors.
         """
 
         first, other = sorted((x, y), key=self.removal_order.index)

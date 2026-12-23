@@ -1,7 +1,7 @@
 # Recursive Causal Discovery (RCD)
 
 RCD is a Python package that learns a causal graph from observational data: which variables are connected by an edge
-(the skeleton), and the directions of the edges as far as the data determine them (the CPDAG). It implements the
+(the skeleton), and the directions of the edges as far as CI tests can determine them (the CPDAG). It implements the
 algorithms of our paper
 [*Recursive Causal Discovery*](https://www.jmlr.org/papers/v26/24-0384.html) (JMLR 2025).
 
@@ -60,8 +60,8 @@ adjacency_matrix = nx.to_numpy_array(skeleton)
 
 ## Edge directions
 
-`learn_and_get_cpdag` takes the same arguments as `learn_and_get_skeleton` and does the same CI tests, but also returns
-the directions of the edges:
+`learn_and_get_cpdag` takes the same arguments as `learn_and_get_skeleton`, but also returns the directions of the
+edges. It needs some additional CI tests, all given at most one variable:
 
 ```python
 from rcd.utilities.orientation import dag_to_cpdag
@@ -95,7 +95,7 @@ Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, 
 
 | Module | Assumptions | Notes |
 | --- | --- | --- |
-| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges. |
+| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges, and then also wrong directions. |
 | `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
 | `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
 | `l_marvel` | latent variables are allowed | Learns the skeleton of the maximal ancestral graph (MAG) over the observed variables. Needs even more CI tests than `marvel`. |

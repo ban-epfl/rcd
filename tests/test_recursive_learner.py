@@ -13,7 +13,7 @@ from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.rsl.rsl_w import _RSLBoundedClique
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb_gaussian
+from rcd.utilities.utils import compute_mb_gaussian, get_clique_number
 
 LEARNERS = {
     "rsl_d": _RSLDiamondFree,
@@ -59,9 +59,12 @@ def test_separating_sets(name):
     """After the run there is a valid separating set for all variables that are not neighbors."""
 
     for truth in random_graphs(30, num_vars=7, edge_prob=0.25, num_latent=2 if name == "l_marvel" else 0):
-        if truth.has_diamond() or max(map(len, nx.find_cliques(truth.skeleton))) > 3:
+        clique_num = get_clique_number(truth.skeleton)
+        if truth.has_diamond() or clique_num > 3:
             continue
         learner = LEARNERS[name](truth.ci_test, truth.data, truth.find_mb)
+        if name == "rsl_w":
+            learner.clique_num = clique_num
         learner.run()
         assert all(truth.ci_test(x, y, learner.get_sep_set(x, y)) for x, y in nx.non_edges(learner.skeleton))
 

@@ -75,7 +75,9 @@ def learn_and_get_cpdag(
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with ROL-HC, which is the skeleton with edge directions where possible.
 
-    Takes the same arguments, makes the same assumptions and does the same CI tests as ``learn_and_get_skeleton``.
+    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
+    additional CI tests, all given at most one variable. If the graph has diamonds, there can be extra
+    edges, and then also wrong directions.
 
     Returns
     -------
@@ -87,7 +89,7 @@ def learn_and_get_cpdag(
     rol_hc, r_order = _learn_order(
         ci_test, data, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun
     )
-    return orient_skeleton(rol_hc.learn_skeleton(r_order), partial(rol_hc.get_sep_set, r_order))
+    return orient_skeleton(rol_hc.learn_skeleton(r_order), partial(rol_hc.get_sep_set, r_order), rol_hc.ci_test)
 
 
 def _learn_order(

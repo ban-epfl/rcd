@@ -54,7 +54,8 @@ def learn_and_get_cpdag(
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with MARVEL, which is the skeleton with edge directions where possible.
 
-    Takes the same arguments, makes the same assumptions and does the same CI tests as ``learn_and_get_skeleton``.
+    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
+    additional CI tests, all given at most one variable.
 
     Returns
     -------
@@ -65,7 +66,7 @@ def learn_and_get_cpdag(
 
     marvel = _Marvel(ci_test, data, find_markov_boundary_matrix_fun)
     marvel.run()
-    return orient_skeleton(marvel.skeleton, marvel.get_sep_set)
+    return orient_skeleton(marvel.skeleton, marvel.get_sep_set, marvel.ci_test)
 
 
 class _Marvel(RecursiveLearner):
