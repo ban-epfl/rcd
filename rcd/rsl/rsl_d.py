@@ -55,9 +55,7 @@ class _RSLDiamondFree(RecursiveLearner):
         """Check Theorem 39: every Y and Z are dependent given ``var`` and the rest of its Markov boundary."""
 
         mb = self.get_markov_boundary(var)
-        return not any(
-            self.ci_test(y, z, [v for v in mb if v not in (y, z)] + [var]) for y, z in combinations(mb, 2)
-        )
+        return not any(self.ci_test(y, z, [v for v in mb if v not in (y, z)] + [var]) for y, z in combinations(mb, 2))
 
     def find_neighbors(self, var: int) -> list[int]:
         """Return the neighbors of a removable variable."""

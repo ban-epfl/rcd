@@ -1,5 +1,9 @@
-# Exposed public API for L-Marvel
-::: rcd.l_marvel.l_marvel
+# L-MARVEL
 
-# L-Marvel implementation details
+::: rcd.l_marvel.l_marvel.learn_and_get_skeleton
+
+## Implementation
+
 ::: rcd.l_marvel.l_marvel._LMarvel
+    options:
+      heading_level: 3

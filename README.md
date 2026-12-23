@@ -1,58 +1,29 @@
 # Recursive Causal Discovery (RCD)
 
-> Fast, principled graph discovery for causal scientists and ML practitioners, powered by the algorithms in *Recursive Causal Discovery* (JMLR 2025).
+RCD is a Python package that learns the skeleton of a causal graph from observational data, that is, which variables
+are connected by an edge. It implements the algorithms of our paper
+[*Recursive Causal Discovery*](https://www.jmlr.org/papers/v26/24-0384.html) (JMLR 2025).
 
-RCD is a batteries-included Python toolkit for learning causal skeletons from observational data. It ships the exact implementations from our [JMLR paper](https://www.jmlr.org/papers/v26/24-0384.html)—RSL-D/W, L-MARVEL, MARVEL, and the ROL hill-climbing refinements—plus the utilities you need to drop them into real pipelines: conditional-independence (CI) tests, Markov-boundary estimators, synthetic-data generators, and ready-to-run demos.
+The algorithms find a variable that can be removed without changing the rest of the graph, learn its neighbors, remove
+it, and repeat on the remaining variables. The problem gets smaller with every step, so they need fewer conditional
+independence (CI) tests, with smaller conditioning sets.
 
-<p align="center">
-  <b>Install</b><br>
-  <code>pip install rcd</code>
-</p>
+- Documentation: <https://sepehrelahi.com/rcd/>
+- Source code: <https://github.com/ban-epfl/rcd>
 
-## Table of Contents
+## Install
 
-1. [Highlights](#highlights)
-2. [Algorithms inside](#algorithms-inside)
-3. [Quickstart](#quickstart)
-4. [Choose your CI test](#choose-your-ci-test)
-5. [Demos & docs](#demos--docs)
-6. [Roadmap & contributing](#roadmap--contributing)
-7. [How to cite](#how-to-cite)
-8. [License](#license)
-
-## Highlights
-
-- **State-of-the-art guarantees** – Implementations follow the proofs and numbering of *Recursive Causal Discovery* (JMLR 26:61) verbatim.
-- **Swappable CI tests** – Fisher-Z, Pearson residuals, a battery of power-divergence tests, or your own callable with signature `(x_idx, y_idx, cond_set, data)`.
-- **Markov-boundary aware** – Efficient Gaussian estimators out of the box plus hooks for custom routines.
-- **Examples that actually run** – Each algorithm ships with a runnable script in `examples/` demonstrating realistic settings and reporting precision/recall/F1.
-- **Reproducible utilities** – Synthetic DAG generators, F1 helpers, clique-number estimation, and more so you can benchmark methods in minutes.
-
-## Algorithms inside
-
-| Module | Problem Setting | Notes                                                                |
-| --- | --- |----------------------------------------------------------------------|
-| `rcd.rsl.rsl_d` | Diamond-free graphs (RSL-D) | Recursive removal for diamond-free graphs. Very fast.                |
-| `rcd.rsl.rsl_w` | Graphs with bounded clique number (RSL-W) | Requires clique-number upper bound; handles dense Markov boundaries. |
-| `rcd.l_marvel` | Latent MARVEL | Learns skeletons when latent confounders are present.                |
-| `rcd.marvel` | MARVEL | No assumption on structure of graph. Runs slow.                      |
-| `rcd.rol.rol_hc` | Removal-order hill climbing (ROL-HC) | Warm-started by RSL-D and improves the ordering via local swaps.     |
-
-Every algorithm exposes the same high-level API:
-
-```python
-learned_skeleton = algo.learn_and_get_skeleton(
-    ci_test=my_ci_function,
-    data=data_matrix_or_dataframe,
-    **optional_kwargs,
-)
+```bash
+pip install rcd
 ```
 
-`ci_test` is any callable with the signature `(x_idx: int, y_idx: int, cond_set: list[int], data: np.ndarray | pd.DataFrame) -> bool`, returning `True` when the variables are conditionally independent.
+RCD needs Python 3.11 or newer.
 
 ## Quickstart
 
 ```python
+from functools import partial
+
 import networkx as nx
 import numpy as np
 
@@ -61,54 +32,110 @@ from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.utils import f1_score_edges
 
+# generate a random causal graph and data from it
 np.random.seed(2308)
 n = 60
-p = n ** (-0.85)
-adj_mat = gen_er_dag_adj_mat(n, p)
-data = gen_gaussian_data(adj_mat, 5_000)
+adj_mat = gen_er_dag_adj_mat(n, edge_prob=n**-0.85)
+data = gen_gaussian_data(adj_mat, num_samples=5000)
 
-ci_test = lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=2 / n**2)
-learned = rsl_d.learn_and_get_skeleton(ci_test, data)
+# learn the skeleton from the data
+ci_test = partial(fisher_z, significance_level=2 / n**2)
+skeleton = rsl_d.learn_and_get_skeleton(ci_test, data)
 
+# compare it with the true one
 true_skeleton = nx.from_numpy_array(adj_mat, create_using=nx.Graph)
-precision, recall, f1 = f1_score_edges(true_skeleton, learned, return_only_f1=False)
-print(f"Precision={precision:.3f}, Recall={recall:.3f}, F1={f1:.3f}")
+precision, recall, f1 = f1_score_edges(true_skeleton, skeleton, return_only_f1=False)
+print(f"Precision {precision:.2f}, recall {recall:.2f}, F1 {f1:.2f}")
 ```
 
-Want bound-clique graphs instead? Swap `rsl_d` for `rsl_w` and pass `clique_num=get_clique_number(nx_graph)`.
+To use your own data, pass a NumPy array or a pandas DataFrame with one row per sample and one column per variable. The
+result is a [networkx](https://networkx.org) graph whose node `i` is the variable in column `i`. To get column names or
+an adjacency matrix:
 
-## Choose your CI test
+```python
+named_skeleton = nx.relabel_nodes(skeleton, dict(enumerate(data.columns)))
+adjacency_matrix = nx.to_numpy_array(skeleton)
+```
 
-All CI tests live under `rcd.utilities.ci_tests`:
+## Algorithms
 
-- `fisher_z` – Gaussian Fisher-Z test (default in our paper).
-- `pearsonr` – Partial correlation via linear regression residuals.
-- `chi_square`, `g_sq`, `freeman_tuckey`, `neyman`, `cressie_read`, `modified_log_likelihood` – members of the power-divergence family supporting discrete data.
-- `get_perfect_ci_test(adj_matrix)` – Oracle test derived from ground-truth adjacency, great for debugging.
+Every algorithm is a module with one function, `learn_and_get_skeleton(ci_test, data, ...)`.
 
-Because every test shares the same function signature you can mix and match without touching the algorithm code.
+| Module | Assumptions | Notes |
+| --- | --- | --- |
+| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges. |
+| `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
+| `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
+| `l_marvel` | none, latent variables are allowed | Learns the skeleton of the maximal ancestral graph (MAG) over the observed variables. Needs even more CI tests than `marvel`. |
+| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations it was more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with 10 or fewer. It does many more CI tests. |
 
-## Demos & docs
+A diamond consists of two non-adjacent parents of the same variable, and a third parent that is adjacent to both. The
+assumptions, guarantees and complexity of each algorithm are in Table 1 of the paper.
 
-- **Run the demos** – `python examples/rsl/rsl_d_demo.py`, `python examples/l_marvel/l_marvel_demo.py`, etc. Each prints runtime plus precision/recall/F1, and the RSL-W demo even plots the learned skeleton.
-- **API reference** – See the module docstrings (`rcd/rsl/*.py`, `rcd/rol/rol_hc.py`, `rcd/l_marvel/l_marvel.py`) for NumPy-style documentation and theorem references tied to the JMLR paper.
-- **Website** – https://sepehrelahi.com/rcd/ hosts rendered docs and tutorials.
-- **GitHub** – https://github.com/ban-epfl/rcd houses the full source, issues, and release history.
+Besides `ci_test` and `data`, `rsl_w` needs `clique_num`, and `rol_hc` needs `max_iters` (how many swaps to make) and
+`max_swaps` (how far apart in the order the two variables of a swap can be). For example, to use RSL-W instead of RSL-D:
 
-## Roadmap & contributing
+```python
+from rcd import rsl_w
 
-We are actively working on:
+skeleton = rsl_w.learn_and_get_skeleton(ci_test, data, clique_num=3)
+```
 
-1. **Meek rule orientation** – Extending the recursive learners with Meek rules to orient as many edges as possible.
-2. **CPDAG outputs** – Returning completed partially directed acyclic graphs (CPDAGs) instead of bare skeletons.
+## CI tests
 
-Pull requests are welcome—especially those that add new CI tests or improve coverage. Please open an issue describing the improvement, follow our NumPy-style typing/docstring conventions, and run `pytest` plus the relevant demos before submitting.
+The tests are in `rcd.utilities.ci_tests`:
 
-## How to cite
+- `fisher_z` and `pearsonr` test for zero partial correlation, for Gaussian data.
+- `chi_square`, `g_sq`, `freeman_tuckey`, `modified_log_likelihood`, `neyman` and `cressie_read` are for discrete data.
+- `get_perfect_ci_test(adj_mat)` returns a test that reads the answers from the true causal graph, which is useful to
+  check an algorithm without statistical errors.
 
-If you build on RCD, please cite our JMLR article:
+You can also write your own: any function `ci_test(x, y, cond_set, data)` that returns `True` if columns `x` and `y` of
+`data` are independent given the columns in the list `cond_set`.
 
-> Mokhtarian, E., Elahi, S., Akbari, S., & Kiyavash, N. (2025). Recursive Causal Discovery. *Journal of Machine Learning Research*, 26(61), 1–65. https://www.jmlr.org/papers/v26/24-0384.html
+## Markov boundaries
+
+All algorithms start from the Markov boundary of every variable. By default these are computed with
+`compute_mb_gaussian`, which assumes Gaussian data and needs more samples than variables. For other data, pass your own
+function as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test. For binary data, for example:
+
+```python
+from rcd.utilities.ci_tests import chi_square
+from rcd.utilities.utils import compute_mb
+
+# X -> Z <- Y, where Z is X or Y, but flipped in 10% of the samples
+x, y = np.random.random((2, 5000)) < 0.5
+z = (x | y) ^ (np.random.random(5000) < 0.1)
+binary_data = np.column_stack([x, y, z])
+
+skeleton = rsl_d.learn_and_get_skeleton(
+    chi_square, binary_data, find_markov_boundary_matrix_fun=lambda data: compute_mb(data, chi_square)
+)
+print(skeleton.edges)  # [(0, 2), (1, 2)]
+```
+
+`compute_mb` tests every pair of variables given all the others. With discrete data that only works for a small number
+of variables, because each combination of values has to occur often enough.
+
+## Examples
+
+The [`examples`](https://github.com/ban-epfl/rcd/tree/main/examples) folder has a script for each algorithm. Clone the
+repository and run, for example, `python examples/rsl/rsl_d_demo.py`.
+
+## Contributing
+
+Pull requests are welcome. Please open an issue first to describe what you want to change. To set up the project with
+[Poetry](https://python-poetry.org) and run the tests:
+
+```bash
+poetry install
+poetry run pytest
+```
+
+RCD currently returns the skeleton without edge directions. We plan to add orientation with Meek rules, and CPDAGs as
+output.
+
+## Citation
 
 ```bibtex
 @article{JMLR:v26:24-0384,
@@ -125,32 +152,4 @@ If you build on RCD, please cite our JMLR article:
 
 ## License
 
-RCD is distributed under the BSD 2-Clause License.
-
-```text
-BSD 2-Clause License
-
-Copyright (c) 2024, EPFL
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
+BSD 2-Clause, see [LICENSE](https://github.com/ban-epfl/rcd/blob/main/LICENSE).

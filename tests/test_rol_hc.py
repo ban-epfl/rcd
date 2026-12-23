@@ -43,7 +43,12 @@ def test_climbs_from_a_bad_order_to_the_true_skeleton():
 
     def learn(max_iters):
         return rol_hc.learn_and_get_skeleton(
-            truth.ci_test, truth.data, max_iters, 2, initial_r_order=[1, 0, 2], find_markov_boundary_matrix_fun=truth.find_mb
+            truth.ci_test,
+            truth.data,
+            max_iters,
+            2,
+            initial_r_order=[1, 0, 2],
+            find_markov_boundary_matrix_fun=truth.find_mb,
         )
 
     assert nx.utils.graphs_equal(learn(max_iters=0), nx.complete_graph(3))

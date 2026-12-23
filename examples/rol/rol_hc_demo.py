@@ -1,8 +1,10 @@
-"""Compare RSL-D and ROL-HC on a synthetic dataset."""
+"""Comparison of RSL-D and ROL-HC on dense random graphs.
 
-from __future__ import annotations
+With this many samples, ROL-HC is more accurate on average, but not for every graph.
+"""
 
 import time
+from functools import partial
 
 import networkx as nx
 import numpy as np
@@ -12,40 +14,28 @@ from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.utils import f1_score_edges
 
+np.random.seed(1)
+n = 12
+num_graphs = 5
 
-def main() -> None:
-    np.random.seed(4)
-    n = 15
-    p = 0.2
-    adj_mat = gen_er_dag_adj_mat(n, p)
-    data_df = gen_gaussian_data(adj_mat, 10 * n)
+algorithms = {
+    "RSL-D": rsl_d.learn_and_get_skeleton,
+    "ROL-HC": partial(rol_hc.learn_and_get_skeleton, max_iters=10, max_swaps=5),
+}
+f1_scores = {name: [] for name in algorithms}
+durations = {name: [] for name in algorithms}
 
-    ci_test = lambda x, y, z, data: fisher_z(x, y, z, data, significance_level=0.01)
-
-    start = time.time()
-    learned_skeleton_rsl_d = rsl_d.learn_and_get_skeleton(ci_test, data_df)
-    rsl_duration = time.time() - start
-
-    start = time.process_time()
-    learned_skeleton_rol_hc = rol_hc.learn_and_get_skeleton(
-        ci_test,
-        data_df,
-        max_iters=12,
-        max_swaps=5,
-    )
-    rol_duration = time.process_time() - start
-
+for _ in range(num_graphs):
+    adj_mat = gen_er_dag_adj_mat(n, edge_prob=0.3)
+    data = gen_gaussian_data(adj_mat, num_samples=200 * n)
     true_skeleton = nx.from_numpy_array(adj_mat, create_using=nx.Graph)
 
-    def summarize(label: str, learned: nx.Graph, runtime: float) -> None:
-        precision, recall, f1_score = f1_score_edges(true_skeleton, learned, return_only_f1=False)
-        print(f"{label} -> time {runtime:.2f}s, precision {precision:.3f}, recall {recall:.3f}, F1 {f1_score:.3f}")
+    for name, learn_and_get_skeleton in algorithms.items():
+        start = time.perf_counter()
+        learned_skeleton = learn_and_get_skeleton(fisher_z, data)
+        durations[name].append(time.perf_counter() - start)
+        f1_scores[name].append(f1_score_edges(true_skeleton, learned_skeleton))
 
-    print("ROL Demo Results")
-    print("================")
-    summarize("RSL-D", learned_skeleton_rsl_d, rsl_duration)
-    summarize("ROL-HC", learned_skeleton_rol_hc, rol_duration)
-
-
-if __name__ == "__main__":
-    main()
+print(f"Averages over {num_graphs} graphs:")
+for name in algorithms:
+    print(f"{name}: F1 {np.mean(f1_scores[name]):.3f}, time {np.mean(durations[name]):.2f} s")

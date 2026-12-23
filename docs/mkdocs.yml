@@ -1,38 +1,49 @@
-# mkdocs.yml
 site_name: RCD
 site_url: https://sepehrelahi.com/rcd/
-
-markdown_extensions:
-  - pymdownx.highlight:
-      anchor_linenums: true
-      line_spans: __span
-      pygments_lang_class: true
-  - pymdownx.inlinehilite
-  - pymdownx.snippets
-  - pymdownx.superfences
+repo_url: https://github.com/ban-epfl/rcd
 
 theme:
-  name: "material"
+  name: material
   features:
     - navigation.tabs
     - content.code.select
     - content.code.copy
 
+markdown_extensions:
+  - pymdownx.highlight:
+      pygments_lang_class: true
+  - pymdownx.superfences
+  # index.md includes the README
+  - pymdownx.snippets:
+      base_path: !relative $config_dir/..
+      check_paths: true
+
 plugins:
+  - search
+  - section-index
   - mkdocstrings:
       handlers:
         python:
-          selection:
-            docstring_style: sphinx
-  - section-index
+          paths: [..]
+          options:
+            docstring_style: numpy
+            heading_level: 2
+            members_order: source
+            group_by_category: false
+            show_root_heading: true
+            separate_signature: true
+            show_signature_annotations: true
 
 nav:
   - Home: index.md
-  - Code references:
+  - Code reference:
       - reference.md
-      - RSL Base: code-reference/rsl-base.md
       - RSL-D: code-reference/rsl-d.md
       - RSL-W: code-reference/rsl-w.md
       - MARVEL: code-reference/marvel.md
       - L-MARVEL: code-reference/l-marvel.md
       - ROL-HC: code-reference/rol-hc.md
+      - CI tests: code-reference/ci-tests.md
+      - Data generation: code-reference/data-generation.md
+      - Utilities: code-reference/utilities.md
+      - Recursive learner: code-reference/recursive-learner.md

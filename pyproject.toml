@@ -31,6 +31,7 @@ mkdocs-section-index = "^0.3.10"
 mkdocstrings = { extras = ["python"], version = "^1.0" }
 pytest = "^9.0"
 pytest-cov = "^7.0"
+ruff = ">=0.15"  # formats the function signatures in the docs
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

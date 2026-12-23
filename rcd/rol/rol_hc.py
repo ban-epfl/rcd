@@ -31,6 +31,11 @@ def learn_and_get_skeleton(
     That graph has the fewest edges when every removed variable is removable (Theorem 41). ROL-HC starts from some
     order and swaps variables as long as that lowers the number of edges.
 
+    The neighbors are found like in RSL-D, so ROL-HC makes the same assumptions: no latent variables and no diamonds.
+    It is a heuristic without a guarantee. Fewer edges are only better if the CI tests rarely miss a dependence. In our
+    simulations ROL-HC was more accurate than RSL-D with 50 or more samples per variable, and less accurate with 10 or
+    fewer.
+
     Parameters
     ----------
     ci_test : CiTest
