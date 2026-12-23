@@ -18,6 +18,8 @@
   and could try to remove the same variable twice.
 - `marvel` returned a false edge for a few graphs (34 of 1.1 million random graphs with a perfect CI test), because it
   used separating sets with variables that had left the Markov boundary. It also overlooked some v-structures.
+- Because of these fixes, `marvel` and `l_marvel` can return slightly different skeletons than before. Their accuracy on
+  simulated data is the same or slightly better.
 - `rsl_w` did more CI tests than needed. Its results can differ slightly from 0.2.1.
 - When no variable was removable, which happens on real data, all removability checks were repeated.
 
