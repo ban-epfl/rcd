@@ -26,9 +26,10 @@ def correlation_matrix(data: np.ndarray) -> np.ndarray:
 
     means = data.mean(axis=0, dtype=np.float64)
     corr = np.zeros((num_vars, num_vars))
-    rows_per_chunk = CHUNK_SIZE // num_vars + 1
-    for start in range(0, num_samples, rows_per_chunk):
-        _core.add_products(corr, np.ascontiguousarray(data[start : start + rows_per_chunk] - means))
+    centered = np.empty((min(CHUNK_SIZE // num_vars + 1, num_samples), num_vars))
+    for start in range(0, num_samples, len(centered)):
+        chunk = data[start : start + len(centered)]
+        _core.add_products(corr, np.subtract(chunk, means, out=centered[: len(chunk)]))
     # so far these are covariances times the number of samples, and only in the upper triangle
     _core.scale_to_correlations(corr)
     return corr

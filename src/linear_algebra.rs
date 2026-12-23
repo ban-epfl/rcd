@@ -6,6 +6,7 @@
 
 use std::iter::zip;
 use std::ops::Range;
+use std::ptr::copy_nonoverlapping;
 
 use gemm::{Parallelism, gemm};
 use multiversion::multiversion;
@@ -55,9 +56,21 @@ impl Part {
         }
     }
 
+    /// Copies `from`, which has the same shape. Both must be stored row by row.
+    unsafe fn copy(self, from: Part) {
+        assert!((self.num_rows, self.num_columns) == (from.num_rows, from.num_columns));
+        assert!(self.column_stride == 1 && from.column_stride == 1);
+        for i in 0..self.num_rows as isize {
+            let (from, to) =
+                unsafe { (from.first.offset(i * from.row_stride), self.first.offset(i * self.row_stride)) };
+            unsafe { copy_nonoverlapping(from, to, self.num_columns) };
+        }
+    }
+
     unsafe fn to_vec(self) -> Vec<f64> {
-        let index = (0..self.num_rows as isize).flat_map(|i| (0..self.num_columns as isize).map(move |j| (i, j)));
-        index.map(|(i, j)| unsafe { *self.first.offset(i * self.row_stride + j * self.column_stride) }).collect()
+        let mut values = vec![0.0; self.num_rows * self.num_columns];
+        unsafe { Part::all(values.as_mut_ptr(), self.num_rows, self.num_columns).copy(self) };
+        values
     }
 
     /// `self = keep * self + scale * left * right`
@@ -95,7 +108,7 @@ impl<T: Copy> Shared<T> {
 
 /// Tiles that are large enough for fast products, and enough of them to keep all threads busy.
 fn tiles(size: usize) -> Vec<Range<usize>> {
-    let length = (size / 8).clamp(64, 256);
+    let length = (size / 16).clamp(128, 384);
     (0..size).step_by(length).map(|start| start..size.min(start + length)).collect()
 }
 
@@ -137,39 +150,39 @@ fn invert_small_factor(values: &mut [f64], size: usize) -> Option<()> {
     Some(())
 }
 
-/// The same for a large matrix, with tiles instead of single values.
-fn invert_factor(values: &mut [f64], size: usize) -> Option<()> {
+/// The same for a large matrix, with tiles instead of single values. Only the upper triangle of `covariance` is used, and
+/// the result is only valid in the lower triangle of `out`.
+fn invert_factor(covariance: Part, out: Part) -> Option<()> {
+    let size = out.num_rows;
     let tiles = tiles(size);
-    let matrix = Part::all(values.as_mut_ptr(), size, size);
+    // SAFETY: each thread only changes its own tile
+    for_each(size * size, upper_pairs(&tiles), |(i, j)| unsafe { out.part(i, j).copy(covariance.part(i, j)) });
+
     for (k, tile) in tiles.iter().enumerate() {
         let length = tile.len();
         // SAFETY: no thread is running
-        let mut diagonal = unsafe { matrix.part(tile, tile).to_vec() };
+        let mut diagonal = unsafe { out.part(tile, tile).to_vec() };
         invert_small_factor(&mut diagonal, length)?;
         let diagonal = Part::all(diagonal.as_mut_ptr(), length, length);
+        unsafe { out.part(tile, tile).copy(diagonal) };
 
         // the tiles of W to the left, and those of the transposed Cholesky factor to the right
-        for_each(length * length * size, tiles.iter().collect(), |columns| unsafe {
+        for_each(length * length * size, tiles.iter().filter(|&columns| columns != tile).collect(), |columns| unsafe {
             // SAFETY: each thread only uses its own tiles, and the diagonal, which does not change
-            let out = matrix.part(tile, columns);
-            let mut old = if columns == tile { identity(length) } else { out.to_vec() };
-            out.set_to_product(0.0, 1.0, diagonal, Part::all(old.as_mut_ptr(), length, columns.len()));
+            let mut old = out.part(tile, columns).to_vec();
+            let old = Part::all(old.as_mut_ptr(), length, columns.len());
+            out.part(tile, columns).set_to_product(0.0, 1.0, diagonal, old);
         });
 
         let below = (k + 1..tiles.len()).flat_map(|i| (0..=k).chain(i..tiles.len()).map(move |j| (i, j)));
         for_each(length * size * size / 2, below.collect(), |(i, j)| unsafe {
             // SAFETY: each thread only changes its own tiles, and only reads the rows of `tile`, which do not change
             let (rows, columns) = (&tiles[i], &tiles[j]);
-            let (left, right) = (matrix.part(tile, rows).transposed(), matrix.part(tile, columns));
-            matrix.part(rows, columns).set_to_product(if j == k { 0.0 } else { 1.0 }, -1.0, left, right);
+            let (left, right) = (out.part(tile, rows).transposed(), out.part(tile, columns));
+            out.part(rows, columns).set_to_product(if j == k { 0.0 } else { 1.0 }, -1.0, left, right);
         });
     }
-    (0..size).for_each(|k| values[k * size + k + 1..(k + 1) * size].fill(0.0));
     Some(())
-}
-
-fn identity(size: usize) -> Vec<f64> {
-    (0..size * size).map(|index| if index % (size + 1) == 0 { 1.0 } else { 0.0 }).collect()
 }
 
 /// Add `rows^T * rows` to the upper triangle of `sums`.
@@ -222,19 +235,23 @@ pub fn inverse_cholesky_factor<'py>(
     max_inflation: f64,
 ) -> PyResult<Option<Bound<'py, PyArray2<f64>>>> {
     let size = corr.as_array().nrows();
-    let result = PyArray2::from_owned_array(py, corr.as_array().to_owned());
+    let result = PyArray2::zeros(py, [size, size], false);
+    let corr = Part::all(corr.as_slice()?.as_ptr().cast_mut(), size, size);
     // SAFETY: the array was just created, so nobody else has a reference to it
     let factor = unsafe { result.as_slice_mut()? };
-    let is_accurate = py
-        .detach(|| invert_factor(factor, size).is_some() && inflation(factor, size).iter().all(|&v| v < max_inflation));
-    Ok(is_accurate.then_some(result))
+    let is_accurate = py.detach(|| {
+        invert_factor(corr, Part::all(factor.as_mut_ptr(), size, size))?;
+        (0..size).for_each(|k| factor[k * size + k + 1..(k + 1) * size].fill(0.0));
+        inflation(factor, size).iter().all(|&value| value < max_inflation).then_some(())
+    });
+    Ok(is_accurate.map(|_| result))
 }
 
 /// The diagonal of W^T W.
 fn inflation(factor: &[f64], size: usize) -> Vec<f64> {
     let mut sums = vec![0.0; size];
-    for row in factor.chunks_exact(size) {
-        zip(&mut sums, row).for_each(|(sum, value)| *sum += value * value);
+    for (i, row) in factor.chunks_exact(size).enumerate() {
+        zip(&mut sums, &row[..=i]).for_each(|(sum, value)| *sum += value * value);
     }
     sums
 }
