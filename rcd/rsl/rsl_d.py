@@ -77,8 +77,5 @@ def find_neighbors_diamond_free(ci_test: PreparedCiTest, var: int, mb: list[int]
     only common child.
     """
 
-    neighbors = mb
-    for z in mb:
-        co_parents = ci_test.independent_of(var, [y for y in neighbors if y != z], [v for v in mb if v != z])
-        neighbors = [y for y in neighbors if y not in co_parents]
-    return neighbors
+    co_parents = ci_test.find_co_parents(var, mb, num_left_out=1)
+    return [y for y in mb if y not in co_parents]

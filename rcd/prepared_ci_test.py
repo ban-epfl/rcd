@@ -42,10 +42,21 @@ class PreparedCiTest:
             for y, z in combinations(variables, 2)
         )
 
-    def independent_of(self, x: int, among: list[int], variables: list[int]) -> list[int]:
-        """Return each variable in ``among`` that is independent of ``x`` given the other ``variables``."""
+    def find_co_parents(self, x: int, mb: list[int], num_left_out: int) -> dict[int, set[int]]:
+        """Find the variables in the Markov boundary ``mb`` of ``x`` that are only there because of common children.
 
-        return [y for y in among if self.is_independent(x, y, [v for v in variables if v != y])]
+        Y is a co-parent if it is independent of ``x`` given the rest of ``mb``, except for some ``num_left_out``
+        variables. Returns the co-parents, each with the first set that separates it from ``x``.
+        """
+
+        sep_sets = {}
+        for left_out in combinations(mb, num_left_out):
+            others = [v for v in mb if v not in left_out]
+            for y in others:
+                cond_set = [v for v in others if v != y]
+                if y not in sep_sets and self.is_independent(x, y, cond_set):
+                    sep_sets[y] = set(cond_set)
+        return sep_sets
 
     def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
         """Search for a set that separates ``x`` and ``y``, trying small sets first.
@@ -71,6 +82,22 @@ class PreparedCiTest:
         # make it less and less strict for ROL-HC, which looks at fewer and fewer variables
         num_vars = self.data.shape[1]
         return compute_mb_gaussian(self.data[:, variables], sig_level=1 / num_vars**2)
+
+
+    def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
+        """Return the Markov boundary of each variable in ``order`` among itself and the variables after it."""
+
+        markov_boundaries = [[] for _ in order]
+        for t, var in enumerate(order[:-1]):
+            remaining = sorted(order[t:])
+            is_in_boundary = self.find_markov_boundaries(remaining)[remaining.index(var)]
+            markov_boundaries[t] = [remaining[i] for i in np.flatnonzero(is_in_boundary)]
+        return markov_boundaries
+
+    def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:
+        """Do the hill climbing of ROL-HC. Returns ``None`` if there is no fast version of it for this test."""
+
+        return None
 
 
 def prepare_ci_test(ci_test: CiTest | PreparedCiTest, data: np.ndarray | pd.DataFrame) -> PreparedCiTest:

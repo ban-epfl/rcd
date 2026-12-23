@@ -5,6 +5,8 @@
 //! A kernel returns `None` when the variables are almost linearly dependent. Small rounding errors then matter, so the
 //! caller repeats the question with the ordinary CI test.
 
+use std::collections::{HashMap, HashSet};
+
 use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 use rayon::prelude::*;
@@ -13,19 +15,19 @@ use rayon::prelude::*;
 const MIN_VARIANCE: f64 = 1e-8;
 
 /// A symmetric matrix of partial covariances, stored as a full square.
-struct Block {
+pub struct Block {
     size: usize,
     values: Vec<f64>,
 }
 
 impl Block {
-    fn new(corr: &PyReadonlyArray2<f64>, variables: &[usize]) -> Self {
+    pub fn new(corr: &PyReadonlyArray2<f64>, variables: &[usize]) -> Self {
         let corr = corr.as_array();
         let values = variables.iter().flat_map(|&i| variables.iter().map(move |&j| (i, j)));
         Block { size: variables.len(), values: values.map(|index| corr[index]).collect() }
     }
 
-    fn get(&self, i: usize, j: usize) -> f64 {
+    pub fn get(&self, i: usize, j: usize) -> f64 {
         self.values[i * self.size + j]
     }
 
@@ -53,9 +55,55 @@ impl Block {
     }
 
     /// The same for all variables. Afterwards, entry (i, j) belongs to the partial correlation given all others.
-    fn invert(&mut self) -> Option<()> {
+    pub fn invert(&mut self) -> Option<()> {
         (0..self.size).try_for_each(|k| self.sweep(k))?;
         (0..self.size).all(|k| -self.get(k, k) < 1.0 / MIN_VARIANCE).then_some(())
+    }
+
+    /// Finds the co-parents of variable 0 among the others, where `self` is an inverse without the variables in
+    /// `chosen`. `left_out[y]` becomes the first set of variables without which y is independent of variable 0.
+    pub fn co_parents(
+        &self,
+        critical: f64,
+        num_left_out: usize,
+        chosen: &mut Vec<usize>,
+        left_out: &mut [Option<Vec<usize>>],
+    ) {
+        if num_left_out == 0 {
+            for y in 1..self.size {
+                if left_out[y].is_none() && !chosen.contains(&y) && self.is_weak(0, y, critical) {
+                    left_out[y] = Some(chosen.clone());
+                }
+            }
+            return;
+        }
+        for z in chosen.last().map_or(1, |last| last + 1)..self.size {
+            chosen.push(z);
+            if num_left_out == 1 {
+                // only the entries of the smaller inverse that are needed
+                let row = &self.values[z * self.size..(z + 1) * self.size];
+                let without_z = |i: usize, j: usize| self.get(i, j) - row[i] * row[j] / row[z];
+                for y in 1..self.size {
+                    if left_out[y].is_none() && !chosen.contains(&y) {
+                        let covariance = without_z(0, y);
+                        if covariance * covariance < critical * critical.abs() * without_z(0, 0) * without_z(y, y) {
+                            left_out[y] = Some(chosen.clone());
+                        }
+                    }
+                }
+            } else {
+                self.without(z).co_parents(critical, num_left_out - 1, chosen, left_out);
+            }
+            chosen.pop();
+        }
+    }
+
+    /// The inverse when variable `z` does not exist. Its own row and column become zero.
+    fn without(&self, z: usize) -> Block {
+        let row = &self.values[z * self.size..(z + 1) * self.size];
+        let entry = |i: usize, j: usize| self.get(i, j) - row[i] * row[j] / row[z];
+        let values = (0..self.size).flat_map(|i| (0..self.size).map(move |j| entry(i, j))).collect();
+        Block { size: self.size, values }
     }
 
     fn is_weak(&self, i: usize, j: usize, critical: f64) -> bool {
@@ -83,26 +131,29 @@ pub fn any_independent(
     Some((0..num_variables).any(|i| (0..i).any(|j| block.is_weak(i, j, critical))))
 }
 
-/// Which of `among` are independent of `x` given the other `variables`?
+/// For each variable of `mb` that some set of `num_left_out` others makes independent of `x` when it is left out of the
+/// conditioning set: the first set that separates the two.
 #[pyfunction]
-pub fn independent_of(
+pub fn find_co_parents(
     corr: PyReadonlyArray2<f64>,
     critical: PyReadonlyArray1<f64>,
     x: usize,
-    among: Vec<usize>,
-    variables: Vec<usize>,
-) -> Option<Vec<usize>> {
-    if among.is_empty() {
-        return Some(among);
+    mb: Vec<usize>,
+    num_left_out: usize,
+) -> Option<HashMap<usize, HashSet<usize>>> {
+    if num_left_out >= mb.len() {
+        return Some(HashMap::new());
     }
-    let critical = critical.as_array()[variables.len() - 1];
-    let mut block = Block::new(&corr, &[&variables[..], &[x]].concat());
-    block.invert()?;
-    let is_independent = |y: &usize| {
-        let position = variables.iter().position(|v| v == y).expect("among must be a subset of variables");
-        block.is_weak(position, variables.len(), critical)
+    let mut inverse = Block::new(&corr, &[&[x], &mb[..]].concat());
+    inverse.invert()?;
+    let mut left_out = vec![None; mb.len() + 1];
+    inverse.co_parents(critical.as_array()[mb.len() - 1 - num_left_out], num_left_out, &mut Vec::new(), &mut left_out);
+
+    let sep_set = |y: usize, left_out: &[usize]| {
+        (1..=mb.len()).filter(|v| *v != y && !left_out.contains(v)).map(|v| mb[v - 1]).collect()
     };
-    Some(among.into_iter().filter(is_independent).collect())
+    let co_parents = left_out.iter().enumerate().filter_map(|(y, left_out)| Some((y, left_out.as_ref()?)));
+    Some(co_parents.map(|(y, left_out)| (mb[y - 1], sep_set(y, left_out))).collect())
 }
 
 /// Are `x` and `y` independent given `cond_set`?

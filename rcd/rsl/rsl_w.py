@@ -81,10 +81,6 @@ class _RSLBoundedClique(RecursiveLearner):
         independent of ``var``. S is then the set of their common children.
         """
 
-        mb = neighbors = self.get_markov_boundary(var)
-        for s in combinations(mb, self.clique_num - 1):
-            mb_without_s = [v for v in mb if v not in s]
-            to_test = [y for y in neighbors if y not in s]
-            co_parents = self.prepared_ci_test.independent_of(var, to_test, mb_without_s)
-            neighbors = [y for y in neighbors if y not in co_parents]
-        return neighbors
+        mb = self.get_markov_boundary(var)
+        co_parents = self.prepared_ci_test.find_co_parents(var, mb, num_left_out=self.clique_num - 1)
+        return [y for y in mb if y not in co_parents]

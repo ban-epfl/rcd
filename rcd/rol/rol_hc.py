@@ -65,8 +65,22 @@ def learn_and_get_skeleton(
     if sorted(r_order) != list(range(data.shape[1])):
         raise ValueError("initial_r_order must contain every column index exactly once.")
 
+    if find_markov_boundary_matrix_fun is None:
+        better_order = prepared_ci_test.improve_removal_order(r_order, max_iters, max_swaps)
+        if better_order is not None:
+            return learn_skeleton(prepared_ci_test, better_order)
+
     rol_hc = _ROLHillClimb(prepared_ci_test, find_markov_boundary_matrix_fun)
     return rol_hc.learn_skeleton(rol_hc.improve_order(r_order, max_iters, max_swaps))
+
+
+def learn_skeleton(ci_test: PreparedCiTest, r_order: list[int]) -> nx.Graph:
+    """Learn the skeleton that belongs to an order (Algorithm 3)."""
+
+    skeleton = nx.empty_graph(len(r_order))
+    for var, mb in zip(r_order, ci_test.find_markov_boundaries_along(r_order), strict=True):
+        skeleton.add_edges_from((var, neighbor) for neighbor in find_neighbors_diamond_free(ci_test, var, mb))
+    return skeleton
 
 
 class _ROLHillClimb:

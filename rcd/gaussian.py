@@ -11,10 +11,11 @@ from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
+from scipy.linalg import lapack
 
 from rcd import _core
 from rcd.prepared_ci_test import PreparedCiTest
-from rcd.utilities.utils import CiTest, total_conditioning_gaussian
+from rcd.utilities.utils import CiTest, fisher_z_critical_value, total_conditioning_gaussian
 
 
 class PreparedPartialCorrelationTest(PreparedCiTest):
@@ -44,9 +45,9 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         answer = _core.any_independent(self.corr, self.critical, variables, given)
         return super().any_independent(variables, given) if answer is None else answer
 
-    def independent_of(self, x: int, among: list[int], variables: list[int]) -> list[int]:
-        answer = _core.independent_of(self.corr, self.critical, x, among, variables)
-        return super().independent_of(x, among, variables) if answer is None else answer
+    def find_co_parents(self, x: int, mb: list[int], num_left_out: int) -> dict[int, set[int]]:
+        answer = _core.find_co_parents(self.corr, self.critical, x, mb, num_left_out)
+        return super().find_co_parents(x, mb, num_left_out) if answer is None else answer
 
     def find_sep_set(self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = ()) -> set[int] | None:
         sep_set = _core.find_sep_set(
@@ -57,3 +58,49 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
         num_samples, num_vars = self.data.shape
         return total_conditioning_gaussian(self.corr[np.ix_(variables, variables)], num_samples, 1 / num_vars**2)
+
+    def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
+        factor = self._inverse_factor(order)
+        if factor is None:
+            return super().find_markov_boundaries_along(order)
+        return _core.markov_boundaries_along(factor, self._boundary_critical(), order)
+
+    def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:
+        num_vars = len(order)
+        while max_iters > 0:
+            factor = self._inverse_factor(order)
+            if factor is None:
+                return None
+            # start again from an exact factorization now and then, so that rounding errors cannot add up
+            num_iters = min(max_iters, num_vars)
+            order, num_swaps = _core.improve_removal_order(
+                self.corr, self._boundary_critical(), self.critical, factor, order, num_iters, max_swaps
+            )
+            if num_swaps < num_iters:
+                break
+            max_iters -= num_swaps
+        return order
+
+    def _boundary_critical(self) -> np.ndarray:
+        """Return the critical values of the tests that decide which variables are in a Markov boundary."""
+
+        num_samples, num_vars = self.data.shape
+        return fisher_z_critical_value(num_samples, np.arange(num_vars), 1 / num_vars**2)
+
+    def _inverse_factor(self, order: list[int]) -> np.ndarray | None:
+        """Return the inverse of the Cholesky factor of the correlation matrix, with the variables in reverse order.
+
+        Returns ``None`` if some variables are almost linearly dependent.
+        """
+
+        num_samples, num_vars = self.data.shape
+        if num_samples <= num_vars + 1:
+            return None
+        reverse = order[::-1]
+        factor, failed = lapack.dpotrf(self.corr[np.ix_(reverse, reverse)].T, lower=False, overwrite_a=True)
+        if not failed:
+            factor, failed = lapack.dtrtri(factor, lower=False, overwrite_c=True)
+        # the sum of squares is the diagonal of the inverse correlation matrix
+        if failed or not (factor**2).sum(axis=1).max() < 1e8:
+            return None
+        return factor.T
