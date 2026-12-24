@@ -16,6 +16,8 @@
   tests, all given at most one variable.
 - `learn_and_get_cpdag` improves the edge directions with a score when `fisher_z`, `pearsonr` or a test for discrete
   data is used. Pass `use_score=False` to only use the CI tests.
+- `rcd.utilities.order_search.search_orders`: improves the CPDAG of linear data with a search that also adds and removes
+  edges.
 - `rcd.utilities.orientation`, with `dag_to_cpdag` to get the true CPDAG of a known causal graph.
 - `l_marvel.learn_and_get_pag`: returns the PAG, that is, the skeleton with all arrowheads and tails that CI
   tests can determine when there may be latent variables. It does the same CI tests as `learn_and_get_skeleton`.

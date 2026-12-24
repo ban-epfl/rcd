@@ -1,0 +1,77 @@
+"""Search for a causal graph that fits Gaussian data better. It can also add and remove edges.
+
+An order of the variables determines a graph: the parents of a variable are chosen among the variables before it, one
+after the other, as long as that improves the score. The search moves one variable at a time to its best place in the
+order, until no move improves the score. Then it makes a few random changes and starts again. These ideas are from BOSS
+(Andrews et al., 2023) and FLOP (Wienöbst et al., 2025). The search itself is in ``src/order_search.rs``.
+"""
+
+from __future__ import annotations
+
+import networkx as nx
+import numpy as np
+import pandas as pd
+
+from rcd import _core
+from rcd.linear_algebra import correlation_matrix
+from rcd.utilities.orientation import _find_dag, dag_to_cpdag
+from rcd.utilities.utils import sanitize_data
+
+
+def search_orders(
+    cpdag: nx.DiGraph,
+    data: np.ndarray | pd.DataFrame,
+    penalty: float | None = None,
+    num_restarts: int | None = None,
+) -> nx.DiGraph:
+    """Improve a learned CPDAG with a search over causal orders, which can also add and remove edges.
+
+    This is only for numbers with linear effects, that is, for data that suit ``fisher_z``. If effects are curved, or if
+    numbers are codes for categories, it adds edges that do not exist. The search does not always find the best graph,
+    and with few variables the result can be worse than ``cpdag``.
+
+    Parameters
+    ----------
+    cpdag : nx.DiGraph
+        The result of ``learn_and_get_cpdag``, where the search starts.
+    data : np.ndarray or pandas.DataFrame
+        The data that ``cpdag`` was learned from.
+    penalty : float, optional
+        By how much an edge has to increase twice the log-likelihood. A larger value leads to fewer edges. The default is
+        that of the extended BIC (Foygel and Drton, 2010), ``log(num_samples) + 2 * log(num_vars)``.
+    num_restarts : int, optional
+        How often to change the best order at random and search again, as FLOP does. The default is 20 for at most 400
+        variables, and 0 for more, because it takes long then. The random changes are always the same.
+
+    Returns
+    -------
+    nx.DiGraph
+        The CPDAG of the best graph that was found, with the same nodes as ``cpdag``.
+    """
+
+    columns = list(pd.DataFrame(data).columns)
+    data = sanitize_data(data)
+    num_samples, num_vars = data.shape
+    if penalty is None:
+        penalty = np.log(num_samples) + 2 * np.log(num_vars)
+    if num_restarts is None:
+        num_restarts = 20 if num_vars <= 400 else 0
+    corr = correlation_matrix(data)
+    nodes = columns if set(columns) == set(cpdag) else range(num_vars)
+    index = {node: i for i, node in enumerate(nodes)}
+
+    order = [index[node] for node in nx.topological_sort(_find_dag(cpdag))]
+    best_score, best_order, best_parents = _core.search_orders(corr, num_samples, penalty, order)
+    rng = np.random.default_rng(0)
+    for _ in range(num_restarts):
+        order = best_order.copy()
+        for _ in range(max(2, round(np.log(num_vars)))):
+            i, j = rng.integers(num_vars, size=2)
+            order[i], order[j] = order[j], order[i]
+        score, order, parents = _core.search_orders(corr, num_samples, penalty, order)
+        if score < best_score - 1e-6:  # not only because of rounding errors
+            best_score, best_order, best_parents = score, order, parents
+
+    dag = nx.empty_graph(nodes, create_using=nx.DiGraph)
+    dag.add_edges_from((nodes[parent], nodes[i]) for i in range(num_vars) for parent in best_parents[i])
+    return dag_to_cpdag(dag)

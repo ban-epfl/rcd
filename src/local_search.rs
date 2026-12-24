@@ -19,23 +19,23 @@ const CHUNK: usize = 1024;
 const TARGETS_PER_TASK: usize = 64;
 
 /// Covariances and variances of all variables given those that were chosen so far.
-struct Conditional {
+pub struct Conditional {
     /// Covariance of each variable with the target.
-    covariance: Vec<f64>,
-    /// Variance of each variable. Zero for those that cannot be chosen (again).
-    variance: Vec<f64>,
-    target_variance: f64,
+    pub covariance: Vec<f64>,
+    /// Variance of each variable. Zero for the target and the chosen ones, which cannot be chosen (again).
+    pub variance: Vec<f64>,
+    pub target_variance: f64,
     /// For each chosen variable, the covariances of all variables with the part of it that the variables chosen before
     /// do not explain, scaled to variance one.
-    directions: Vec<Vec<f64>>,
+    pub directions: Vec<Vec<f64>>,
     /// The variable with the largest squared partial correlation, and that value times the target's variance.
-    strongest: (usize, f64),
+    pub strongest: (usize, f64),
 }
 
 impl Conditional {
-    fn new(corr: &[f64], target: usize, exists: &[bool]) -> Self {
-        let n = exists.len();
-        let mut variance: Vec<f64> = exists.iter().map(|&exists| if exists { 1.0 } else { 0.0 }).collect();
+    /// `variance` is one for the variables that can be chosen, and zero for the others.
+    pub fn new(corr: &[f64], target: usize, mut variance: Vec<f64>) -> Self {
+        let n = variance.len();
         variance[target] = 0.0;
         let covariance = corr[target * n..(target + 1) * n].to_vec();
         let mut given_nothing = Conditional {
@@ -49,7 +49,7 @@ impl Conditional {
         given_nothing
     }
 
-    fn choose(&mut self, corr: &[f64], chosen: usize) {
+    pub fn choose(&mut self, corr: &[f64], chosen: usize) {
         let n = self.variance.len();
         let scale = 1.0 / self.variance[chosen].sqrt();
         let mut direction = corr[chosen * n..(chosen + 1) * n].to_vec();
@@ -108,7 +108,7 @@ fn update_and_find_strongest(
 }
 
 /// Remove the weakest member until all are dependent on the target given the others.
-fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep_critical: &[f64]) {
+pub fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep_critical: &[f64]) {
     let mut inverse = Block::new(corr, &[&[target], &chosen[..]].concat());
     if inverse.invert().is_none() {
         return;
@@ -137,7 +137,8 @@ fn search(
     let values = corr.to_slice().expect("the caller has checked that it is contiguous");
     let (mut chosen, mut ever_chosen) = (Vec::new(), Vec::new());
     for _ in 0..MAX_ROUNDS {
-        let mut conditional = Conditional::new(values, target, exists);
+        let variance = exists.iter().map(|&exists| if exists { 1.0 } else { 0.0 }).collect();
+        let mut conditional = Conditional::new(values, target, variance);
         chosen.iter().for_each(|&v| conditional.choose(values, v));
 
         let num_before = chosen.len();

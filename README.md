@@ -93,6 +93,29 @@ the whole graph fits the data. The edges themselves stay the same. This usually 
 more seconds for thousands of variables. Pass `use_score=False` to only use the CI tests. `additive_regression` and your
 own CI tests have no such score, so nothing changes for them.
 
+### Search for a better graph
+
+For numbers with linear relations, a search can improve the CPDAG further. It also adds and removes edges:
+
+```python
+from rcd.utilities.order_search import search_orders
+
+better_cpdag = search_orders(cpdag, data)
+```
+
+- **When to use it:** if `fisher_z` suits your data. In our tests, the F1 score of the edges with their directions rose
+  from 0.86 to 0.97 on average for simulated linear data with 20 to 1,000 variables, from 0.30 to 0.36 for data
+  simulated from four networks from genetics, and from 0.39 to 0.45 for five real data sets with known answers.
+- **When not to use it:** if relations are curved, or if variables are categories. It then adds edges that do not exist.
+  With few variables, the result can also be worse. The search does not always find the best graph.
+- **Time:** with 1,000 samples, learning and searching together took less than a second for 100 variables, up to 5
+  seconds for 1,000, and up to 3 minutes for 10,000. Graphs with many edges take longer.
+- **Start:** with up to about 400 variables, a random order is as good a start as our CPDAG. With more variables, our
+  CPDAG is better, by 0.05 in F1.
+
+The idea to search over orders is from [BOSS](https://arxiv.org/abs/2310.17679), and the restarts are from
+[FLOP](https://arxiv.org/abs/2510.04970).
+
 ## Latent variables
 
 If some common causes of your variables are not in the data, use `l_marvel`. A CPDAG cannot represent latent variables,
