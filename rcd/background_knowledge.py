@@ -9,6 +9,8 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.utilities.utils import sanitize_data
+
 
 class BackgroundKnowledge:
     """Knowledge about the causal graph that does not come from the data.
@@ -111,7 +113,7 @@ class BackgroundKnowledge:
     def with_column_indices(self, data: np.ndarray | pd.DataFrame) -> BackgroundKnowledge:
         """Return the same knowledge with column indices instead of the column names of ``data``."""
 
-        columns = data.columns if isinstance(data, pd.DataFrame) else range(data.shape[1])
+        columns = data.columns if isinstance(data, pd.DataFrame) else range(sanitize_data(data).shape[1])
         index_of = {name: index for index, name in enumerate(columns)}
         edges = self.required | self.forbidden
         unknown = (self.tier_of.keys() | {var for edge in edges for var in edge}) - index_of.keys()

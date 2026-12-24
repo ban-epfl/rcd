@@ -286,6 +286,11 @@ def test_automatic_ci_test(name, capsys):
     assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.01")
 
 
+def test_lists_as_data():
+    with pytest.raises(TypeError, match="must be a pandas DataFrame or a numpy array"):
+        rsl_d.learn_and_get_skeleton(fisher_z, [[1, 2], [3, 4], [5, 7]])
+
+
 def test_name_of_ci_test():
     data = np.random.default_rng(0).integers(0, 2, size=(200, 3))
     data[:, 2] = data[:, 0] | data[:, 1]
