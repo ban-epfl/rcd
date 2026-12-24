@@ -51,6 +51,8 @@ def search_orders(
         The CPDAG of the best graph that was found, with the same nodes as ``cpdag``.
     """
 
+    if not cpdag.is_directed() or nx.get_edge_attributes(cpdag, "mark"):
+        raise ValueError("cpdag must be the result of learn_and_get_cpdag, and not a skeleton or a PAG.")
     prepared_ci_test = prepare_ci_test(fisher_z, data)
     corr, num_samples, num_vars = prepared_ci_test.corr, prepared_ci_test.num_samples, len(cpdag)
     index_of = {name: index for index, name in enumerate(pd.DataFrame(data).columns)}

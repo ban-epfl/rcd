@@ -7,6 +7,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
+from test_pag import make_graph
 
 from rcd import _core, rsl_d
 from rcd.utilities.ci_tests import fisher_z
@@ -148,6 +149,9 @@ def test_wrong_arguments():
         search_orders(start, data[:, :2])
     with pytest.raises(ValueError, match="larger than 0"):
         search_orders(start, data, penalty=0)
+    for graph in (start.to_undirected(), make_graph("0o->1 2o->1")):
+        with pytest.raises(ValueError, match="not a skeleton or a PAG"):
+            search_orders(graph, data)
     data[:, 1] = 3
     with pytest.raises(ValueError, match="Column 1 has the same value in all rows"):
         search_orders(start, data)

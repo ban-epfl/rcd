@@ -39,8 +39,8 @@ def count_samples(data: np.ndarray | pd.DataFrame) -> int:
     for name, column in data.select_dtypes(exclude=["number", "bool"]).infer_objects().items():
         if not pd.api.types.is_numeric_dtype(column):
             raise ValueError(
-                f"Column {name!r} does not consist of numbers. Leave it out, or use additive_regression. If it contains "
-                "numbers, convert it to a numeric type."
+                f"Column {name!r} does not consist of numbers. Leave it out. If it contains numbers, convert it to a "
+                "numeric type. The CI test additive_regression can use text."
             )
 
     names = data.columns.tolist()
