@@ -47,6 +47,11 @@ def test_complete_tiers():
     assert knowledge.get_complete_tiers(["a", "b", "c", "d"]) == [{"a", "b", "c", "d"}]
 
 
+def test_name_instead_of_a_tier():
+    with pytest.raises(TypeError, match=r"\['age'\] instead of 'age'"):
+        BackgroundKnowledge(tiers=["age", ["bmi", "smoking"]])
+
+
 def test_names_become_column_indices():
     knowledge = BackgroundKnowledge([["age"], ["bmi", "smoking"]], [("age", "bmi")], [("bmi", "smoking")])
     indexed = knowledge.with_column_indices(pd.DataFrame(columns=["bmi", "age", "smoking"]))

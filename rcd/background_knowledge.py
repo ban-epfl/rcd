@@ -40,6 +40,10 @@ class BackgroundKnowledge:
         required: Iterable[tuple[Hashable, Hashable]] = (),
         forbidden: Iterable[tuple[Hashable, Hashable]] = (),
     ) -> None:
+        tiers = list(tiers)
+        for tier in tiers:
+            if isinstance(tier, str):  # list(tier) would be its letters
+                raise TypeError(f"Each tier must be a list of variables, for example [{tier!r}] instead of {tier!r}.")
         self.tiers = [list(tier) for tier in tiers]
         self.required = set(required)
         self.forbidden = set(forbidden)
