@@ -241,7 +241,9 @@ In the paper, the Markov boundaries come from `compute_mb_gaussian` and are upda
 then depends on the number of remaining variables. In our simulations with Gaussian data, the default was more accurate,
 above all with fewer than 10 samples per variable. The exception is a hidden variable that influences many of the
 others, such as a batch effect. `rsl_d` then finds many false edges, but with 10 or more samples per variable,
-`compute_mb_gaussian` gave far fewer of them than the default.
+`compute_mb_gaussian` gave far fewer of them than the default. On single-cell gene expression data, the default found 3
+to 37 times as many edges, and usually a smaller share of them agreed with experiments (44% instead of 59% on one data
+set). With a significance level of 1e-9, about half of the edges remained, and that share was a little higher (51%).
 
 For example, with binary data:
 
