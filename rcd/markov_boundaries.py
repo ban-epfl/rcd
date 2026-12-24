@@ -185,7 +185,8 @@ def number_values(data: np.ndarray | pd.DataFrame) -> np.ndarray:
 
     numbers = np.empty(data.shape[::-1], dtype=np.uint8)
     for var, column in enumerate(data.T):
-        values, column_numbers = np.unique(column, return_inverse=True)
+        # np.unique would sort all values, which takes long for text. Missing values were rejected before.
+        column_numbers, values = pd.factorize(column, sort=True)
         if len(values) > 256:
             raise ValueError(
                 f"Column {names[var]!r} has {len(values)} different values. Discrete data can have at most 256."
