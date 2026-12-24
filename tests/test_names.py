@@ -4,24 +4,18 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
+from algorithms import ALGORITHMS
 
-from rcd import l_marvel, marvel, rol_hc, rsl_d, rsl_w
+from rcd import rsl_d
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.orientation import dag_to_cpdag
 from rcd.utilities.pag import dag_to_mag, mag_to_pag
 from rcd.utilities.utils import f1_score_edges, name_nodes
 
-LEARNERS = {
-    "rsl_d": (rsl_d, {}),
-    "rsl_w": (rsl_w, {"clique_num": 3}),
-    "marvel": (marvel, {}),
-    "rol_hc": (rol_hc, {"max_iters": 5, "max_swaps": 3}),
-    "l_marvel": (l_marvel, {}),
-}
 FUNCTIONS = [
     pytest.param(getattr(module, function), arguments, id=f"{name}-{function}")
-    for name, (module, arguments) in LEARNERS.items()
+    for name, (module, arguments) in ALGORITHMS.items()
     for function in ("learn_and_get_skeleton", "learn_and_get_cpdag", "learn_and_get_pag")
     if hasattr(module, function)
 ]

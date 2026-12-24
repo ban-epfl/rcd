@@ -6,8 +6,8 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
+from algorithms import CPDAG_ALGORITHMS
 from ground_truth import agrees, find_cpdag, random_graphs, random_knowledge
-from test_orientation import ALGORITHMS
 from test_pag import SKELETONS, get_equivalence_classes
 
 from rcd import l_marvel, rsl_d
@@ -62,7 +62,7 @@ def test_names_become_column_indices():
 
 @pytest.mark.parametrize("name", ["rsl_d", "rol_hc"])
 def test_names_are_checked_before_a_test_is_chosen(name, capsys):
-    module, arguments = ALGORITHMS[name]
+    module, arguments = CPDAG_ALGORITHMS[name]
     knowledge = BackgroundKnowledge(tiers=[["smoking"]])
     data = pd.DataFrame(np.random.default_rng(0).normal(size=(50, 2)), columns=["age", "bmi"])
     with pytest.raises(ValueError, match="smoking"):
@@ -189,9 +189,9 @@ def test_only_tiers_with_latent_variables():
             orient_skeleton_with_latents(nx.path_graph(["a", "b"]), None, knowledge)
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", CPDAG_ALGORITHMS)
 def test_cpdag_with_a_perfect_ci_test(name):
-    module, arguments = ALGORITHMS[name]
+    module, arguments = CPDAG_ALGORITHMS[name]
     rng = np.random.default_rng(2308)
     num_graphs = 0
     for truth in random_graphs(40, num_vars=7, edge_prob=0.3):
@@ -251,11 +251,11 @@ def test_tiers_prevent_false_edges():
     assert num_false["with"] < num_false["without"]
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", CPDAG_ALGORITHMS)
 def test_edges_that_contradict_the_data(name):
     """In the data, a -> b, and c has nothing to do with them. We require c -> b, and forbid any edge of a and b."""
 
-    module, arguments = ALGORITHMS[name]
+    module, arguments = CPDAG_ALGORITHMS[name]
     np.random.seed(2308)
     adj_mat = np.array([[0, 1, 0], [0, 0, 0], [0, 0, 0]])
     data = gen_gaussian_data(adj_mat, 1000).set_axis(["a", "b", "c"], axis=1)
@@ -278,11 +278,11 @@ def test_edges_from_the_data_give_way():
     assert nx.utils.edges_equal(skeleton.edges, [(1, 2)])
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", CPDAG_ALGORITHMS)
 def test_true_knowledge_and_few_samples(name):
     """The data add and miss edges, but there is always a graph that agrees with the knowledge."""
 
-    module, arguments = ALGORITHMS[name]
+    module, arguments = CPDAG_ALGORITHMS[name]
     rng = np.random.default_rng(2308)
     for truth in random_graphs(100, num_vars=6, edge_prob=0.5):
         knowledge = random_knowledge(truth.dag, rng, tiered=0.6, known_edges=0.3)

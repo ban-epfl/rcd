@@ -4,20 +4,12 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
-
+from algorithms import CPDAG_ALGORITHMS
 from ground_truth import find_cpdag, gen_mixed_data, random_graphs
-from rcd import marvel, rol_hc, rsl_d, rsl_w
 from rcd.utilities.ci_tests import additive_regression, fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.orientation import _find_dag, dag_to_cpdag, orient_skeleton
 from rcd.utilities.utils import get_clique_number
-
-ALGORITHMS = {
-    "rsl_d": (rsl_d, {}),
-    "rsl_w": (rsl_w, {"clique_num": 3}),
-    "marvel": (marvel, {}),
-    "rol_hc": (rol_hc, {"max_iters": 5, "max_swaps": 3}),
-}
 
 
 def record_calls(ci_test):
@@ -41,9 +33,9 @@ def orient(skeleton, v_structures, ci_test=lambda x, y, cond_set: False):
     return orient_skeleton(skeleton, get_sep_set, ci_test)
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", CPDAG_ALGORITHMS)
 def test_exact_with_a_perfect_ci_test(name):
-    module, arguments = ALGORITHMS[name]
+    module, arguments = CPDAG_ALGORITHMS[name]
     num_graphs = 0
     for edge_prob in (0.25, 0.4):
         for truth in random_graphs(40, num_vars=7, edge_prob=edge_prob):
@@ -61,9 +53,9 @@ def test_exact_with_a_perfect_ci_test(name):
     assert num_graphs > 40
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", CPDAG_ALGORITHMS)
 def test_same_skeleton_as_without_directions(name):
-    module, arguments = ALGORITHMS[name]
+    module, arguments = CPDAG_ALGORITHMS[name]
     np.random.seed(2308)
     for _ in range(5):
         data = gen_gaussian_data(gen_er_dag_adj_mat(10, 0.3), 100)
@@ -79,9 +71,9 @@ def test_same_skeleton_as_without_directions(name):
         assert list(cpdag) == list(range(10))
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", CPDAG_ALGORITHMS)
 def test_with_gaussian_data(name):
-    module, arguments = ALGORITHMS[name]
+    module, arguments = CPDAG_ALGORITHMS[name]
     np.random.seed(2308)
     num_wrong, num_edges = 0, 0
     for _ in range(5):
@@ -97,9 +89,9 @@ def test_with_gaussian_data(name):
 
 
 @pytest.mark.parametrize("ci_test", ["auto", additive_regression])
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", CPDAG_ALGORITHMS)
 def test_with_numbers_and_text(name, ci_test):
-    module, arguments = ALGORITHMS[name]
+    module, arguments = CPDAG_ALGORITHMS[name]
     cpdag = module.learn_and_get_cpdag(ci_test, gen_mixed_data(), **arguments)
     assert set(cpdag.edges) == {("x", "z"), ("y", "z"), ("z", "w")}
 

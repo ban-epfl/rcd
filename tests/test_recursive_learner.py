@@ -5,9 +5,9 @@ from functools import partial
 import networkx as nx
 import numpy as np
 import pytest
-
+from algorithms import SKELETON_LEARNERS
 from ground_truth import GroundTruth, gen_mixed_data, random_graphs
-from rcd import l_marvel, marvel, rol_hc, rsl_d, rsl_w
+from rcd import rsl_d, rsl_w
 from rcd.l_marvel.l_marvel import _LMarvel
 from rcd.marvel.marvel import _Marvel
 from rcd.rsl.rsl_d import _RSLDiamondFree
@@ -21,14 +21,6 @@ LEARNERS = {
     "rsl_w": lambda ci_test, data, find_mb=None: _RSLBoundedClique(ci_test, data, 3, find_mb),
     "marvel": _Marvel,
     "l_marvel": _LMarvel,
-}
-
-ALGORITHMS = {
-    "rsl_d": rsl_d.learn_and_get_skeleton,
-    "rsl_w": lambda ci_test, data: rsl_w.learn_and_get_skeleton(ci_test, data, clique_num=3),
-    "marvel": marvel.learn_and_get_skeleton,
-    "l_marvel": l_marvel.learn_and_get_skeleton,
-    "rol_hc": lambda ci_test, data: rol_hc.learn_and_get_skeleton(ci_test, data, max_iters=5, max_swaps=3),
 }
 
 
@@ -251,10 +243,10 @@ def test_every_variable_is_removed_once_when_none_is_removable(name):
     assert nx.utils.graphs_equal(learner.skeleton, cycle)
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", SKELETON_LEARNERS)
 def test_independent_variables_give_an_empty_graph(name):
     data = np.random.default_rng(0).normal(size=(1000, 6))
-    learned = ALGORITHMS[name](lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=1e-6), data)
+    learned = SKELETON_LEARNERS[name](lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=1e-6), data)
     assert set(learned.nodes) == set(range(6))
     assert learned.number_of_edges() == 0
 
@@ -279,19 +271,19 @@ def test_just_enough_samples_for_total_conditioning():
     assert np.reshape(f1_scores, (-1, 5)).mean(axis=1).min() > 0.8
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", SKELETON_LEARNERS)
 def test_automatic_ci_test(name, capsys):
-    learned = ALGORITHMS[name]("auto", gen_mixed_data())
+    learned = SKELETON_LEARNERS[name]("auto", gen_mixed_data())
     assert nx.utils.edges_equal(learned.edges, [("x", "z"), ("y", "z"), ("z", "w")])
     assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.01")
 
 
-@pytest.mark.parametrize("name", ALGORITHMS)
+@pytest.mark.parametrize("name", SKELETON_LEARNERS)
 def test_perfect_ci_test_does_not_look_at_the_data(name):
     """Also not for the Markov boundaries, which come from the data if the user passes any other function."""
 
     adj_mat = nx.to_numpy_array(nx.DiGraph([(0, 2), (1, 2), (2, 3), (3, 4)]), nodelist=range(5))
-    learned = ALGORITHMS[name](get_perfect_ci_test(adj_mat), np.random.normal(size=(20, 5)))
+    learned = SKELETON_LEARNERS[name](get_perfect_ci_test(adj_mat), np.random.normal(size=(20, 5)))
     assert nx.utils.edges_equal(learned.edges, [(0, 2), (1, 2), (2, 3), (3, 4)])
 
 

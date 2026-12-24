@@ -6,22 +6,15 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
+from algorithms import SKELETON_LEARNERS
 
-from rcd import l_marvel, marvel, rol_hc, rsl_d, rsl_w
+from rcd import rsl_d
 from rcd.linear_algebra import correlation_matrix
 from rcd.missing_values import count_samples
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.utilities.ci_tests import chi_square, fisher_z, pearsonr
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.utils import compute_mb, compute_mb_discrete, compute_mb_gaussian, compute_mb_gaussian_local
-
-LEARNERS = {
-    "rsl_d": rsl_d.learn_and_get_skeleton,
-    "rsl_w": partial(rsl_w.learn_and_get_skeleton, clique_num=3),
-    "marvel": marvel.learn_and_get_skeleton,
-    "l_marvel": l_marvel.learn_and_get_skeleton,
-    "rol_hc": partial(rol_hc.learn_and_get_skeleton, max_iters=20, max_swaps=2),
-}
 
 
 def remove_at_random(data, share, rng):
@@ -69,7 +62,7 @@ def test_error_rate(ci_test, shares):
     assert 0.02 < rejections / 500 < 0.08
 
 
-@pytest.mark.parametrize("name", LEARNERS)
+@pytest.mark.parametrize("name", SKELETON_LEARNERS)
 def test_learners_find_the_true_skeleton(name):
     """Whether a value is missing depends on the first variable, which is a cause of others."""
 
@@ -79,7 +72,7 @@ def test_learners_find_the_true_skeleton(name):
     data = gen_gaussian_data(nx.to_numpy_array(dag, nodelist=range(6)), 10_000, return_numpy=True)
     is_removed = rng.random((10_000, 5)) < np.where(data[:, [0]] > 0, 0.25, 0.05)
     data[:, 1:][is_removed] = np.nan
-    skeleton = LEARNERS[name](partial(fisher_z, significance_level=1e-4), data)
+    skeleton = SKELETON_LEARNERS[name](partial(fisher_z, significance_level=1e-4), data)
     assert nx.utils.graphs_equal(skeleton, dag.to_undirected())
 
 
