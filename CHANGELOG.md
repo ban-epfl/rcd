@@ -25,7 +25,7 @@
   `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results. They can be less accurate if the
   data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.
 - `power_divergence` can also be used with a `lambda_` between -1 and 0 when a table has an empty cell.
-- The algorithms raise a `ValueError` if the Markov boundary matrix is not symmetric.
+- `rsl_d`, `rsl_w`, `marvel` and `l_marvel` raise a `ValueError` if the Markov boundary matrix is not symmetric.
 - The recursive learners keep the Markov boundaries as sets, in `markov_boundaries` instead of `markov_boundary_matrix`.
 - `RecursiveLearner.find_neighbors` now contains the neighbor search that MARVEL and L-MARVEL had in common.
 

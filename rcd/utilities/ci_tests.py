@@ -79,10 +79,12 @@ def fisher_z(
     return bool(abs(np.arctanh(partial_corr)) < ndtri(1 - significance_level / 2) / np.sqrt(dof))
 
 
-def _prepare_fisher_z(data: np.ndarray | pd.DataFrame, **options) -> PreparedPartialCorrelationTest:
+def _prepare_fisher_z(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01
+) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
-    critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), options.get("significance_level", 0.01))
-    return PreparedPartialCorrelationTest(partial(fisher_z, **options), data, critical)
+    critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), significance_level)
+    return PreparedPartialCorrelationTest(partial(fisher_z, significance_level=significance_level), data, critical)
 
 
 fisher_z.prepare = _prepare_fisher_z
@@ -112,15 +114,17 @@ def pearsonr(
     return bool(p_value >= significance_level)
 
 
-def _prepare_pearsonr(data: np.ndarray | pd.DataFrame, **options) -> PreparedPartialCorrelationTest:
+def _prepare_pearsonr(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.05
+) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
     dof = len(data) - np.arange(data.shape[1]) - 2
-    largest_t = stats.t.isf(options.get("significance_level", 0.05) / 2, np.maximum(dof, 1))
+    largest_t = stats.t.isf(significance_level / 2, np.maximum(dof, 1))
     # this is t / sqrt(t^2 + dof), also for an infinite t
     critical = np.sin(np.arctan2(largest_t, np.sqrt(np.maximum(dof, 1))))
     # without degrees of freedom there is no p-value, and nothing counts as independent
     critical = np.where(dof > 0, critical, -1)
-    return PreparedPartialCorrelationTest(partial(pearsonr, **options), data, critical)
+    return PreparedPartialCorrelationTest(partial(pearsonr, significance_level=significance_level), data, critical)
 
 
 pearsonr.prepare = _prepare_pearsonr
@@ -187,12 +191,12 @@ def power_divergence(
     return bool(p_value >= significance_level)
 
 
-def _prepare_power_divergence(data: np.ndarray | pd.DataFrame, **options) -> PreparedCiTest:
-    test = partial(power_divergence, **options)
-    lambda_ = options.get("lambda_", "cressie-read")
-    lambda_ = _LAMBDAS.get(lambda_, lambda_)
+def _prepare_power_divergence(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.05, *, lambda_: float | str = "cressie-read"
+) -> PreparedCiTest:
+    test = partial(power_divergence, significance_level=significance_level, lambda_=lambda_)
     try:
-        return PreparedPowerDivergenceTest(test, data, lambda_, options.get("significance_level", 0.05))
+        return PreparedPowerDivergenceTest(test, data, _LAMBDAS.get(lambda_, lambda_), significance_level)
     except ValueError:  # a variable has too many different values
         return PreparedCiTest(test, data)
 

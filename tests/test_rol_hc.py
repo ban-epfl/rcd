@@ -101,6 +101,19 @@ def test_with_gaussian_data():
     assert np.mean(f1_scores) > 0.95
 
 
+def test_fewer_samples_than_variables():
+    """The last Markov boundaries are those of a few variables, for which there would be enough samples."""
+
+    np.random.seed(0)
+    f1_scores = []
+    for _ in range(8):
+        adj_mat = gen_er_dag_adj_mat(20, 0.1)
+        data = gen_gaussian_data(adj_mat, 15)
+        learned = rol_hc.learn_and_get_skeleton(fisher_z, data, max_iters=5, max_swaps=3)
+        f1_scores.append(f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned))
+    assert np.mean(f1_scores) > 0.5
+
+
 def test_diagonal_of_the_markov_boundary_matrix_is_ignored():
     truth = chain()
     learned = learn_along([0, 1, 2], truth, lambda data: truth.find_mb(data) | np.eye(data.shape[1], dtype=bool))

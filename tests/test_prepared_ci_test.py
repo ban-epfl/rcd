@@ -106,6 +106,12 @@ def test_wrapped_test_is_used():
     assert prepare_ci_test(stricter_test, data) == "its own fast version"
 
 
+@pytest.mark.parametrize("name", ["fisher_z", "pearsonr", "power_divergence"])
+def test_wrong_options_are_not_ignored(name):
+    with pytest.raises(TypeError, match="sig_level"):
+        prepare_ci_test(partial(getattr(ci_tests, name), sig_level=0.1), np.eye(5))
+
+
 def test_find_sep_set_with_many_candidates():
     """The branch and bound also has to find the first one of the smallest sets when these are not tiny."""
 
