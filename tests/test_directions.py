@@ -5,12 +5,14 @@ from itertools import combinations, permutations, product
 
 import networkx as nx
 import numpy as np
+import pandas as pd
 import pytest
+from scipy import special, stats
 
 from ground_truth import random_graphs
 from rcd import marvel, rol_hc, rsl_d, rsl_w
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
-from rcd.utilities.ci_tests import chi_square, fisher_z, g_sq
+from rcd.utilities.ci_tests import additive_regression, chi_square, fisher_z, g_sq
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.directions import _DirectionSearch
 from rcd.utilities.orientation import dag_to_cpdag
@@ -29,6 +31,18 @@ def discrete_data(dag, num_samples):
         for parent in dag.pred[var]:
             is_copied = np.random.random(num_samples) < 0.4
             data[is_copied, var] = data[is_copied, parent]
+    return data
+
+
+def curved_data(dag, num_samples):
+    """The effects are U-shapes and steps."""
+
+    data = np.random.normal(size=(num_samples, len(dag)))
+    for var in nx.topological_sort(dag):
+        for parent in dag.pred[var]:
+            x = data[:, parent]
+            data[:, var] += np.abs(x) if np.random.random() < 0.5 else np.tanh(2 * x)
+        data[:, var] /= data[:, var].std()
     return data
 
 
@@ -55,9 +69,23 @@ def discrete_fit(data, var, parents):
     return np.array([2 * log_likelihood, num_parameters])
 
 
+def additive_fit(data, var, parents):
+    """The same as ``gaussian_fit``, but each variable is a block of four columns."""
+
+    ranks = (stats.rankdata(data, axis=0) - 0.5) / len(data)
+    blocks = np.stack([data, stats.norm.ppf(ranks), ranks, ranks**2], axis=2)
+    blocks = (blocks - blocks.mean(axis=0)) / blocks.std(axis=0)
+    given = blocks[:, parents].reshape(len(data), -1)
+    residuals = blocks[:, var] - given @ np.linalg.lstsq(given, blocks[:, var])[0]
+    dof = len(data) - 1 - np.arange(4 * len(parents))
+    num_parameters = len(data) * (special.digamma(dof / 2) - special.digamma(dof / 2 - 2)).sum()
+    return np.array([-len(data) * np.linalg.slogdet(np.cov(residuals.T))[1], num_parameters])
+
+
 KINDS = {
     "gaussian": (fisher_z, gaussian_data, gaussian_fit),
     "discrete": (g_sq, discrete_data, discrete_fit),
+    "additive": (additive_regression, curved_data, additive_fit),
 }
 
 
@@ -223,15 +251,17 @@ def test_two_parents_are_found_next_to_a_fixed_one():
         ("gaussian", marvel, {}),
         ("gaussian", rol_hc, {"max_iters": 10, "max_swaps": 5}),
         ("discrete", rsl_d, {}),
+        ("additive", rsl_d, {}),
     ],
 )
 def test_fewer_mistakes_than_without_a_score(kind, module, arguments):
     ci_test, make_data, _ = KINDS[kind]
     np.random.seed(2308)
     num_wrong = {False: 0, True: 0}
+    num_vars, num_samples = (30, 1000) if kind == "additive" else (60, 5000)  # it is much slower
     for _ in range(3):
-        dag = nx.from_numpy_array(gen_er_dag_adj_mat(60, 0.08), create_using=nx.DiGraph)
-        data = make_data(dag, 5000)
+        dag = nx.from_numpy_array(gen_er_dag_adj_mat(num_vars, 0.08), create_using=nx.DiGraph)
+        data = make_data(dag, num_samples)
         for use_score in num_wrong:
             learned = module.learn_and_get_cpdag(
                 partial(ci_test, significance_level=0.001), data, use_score=use_score, **arguments
@@ -299,7 +329,7 @@ def test_noise_does_not_create_common_effects(kind, dag):
         data = rng.normal(size=(500, len(dag)))
         for cause, effect in dag.edges:
             data[:, effect] += 0.25 * data[:, cause]
-        prepared = prepare_ci_test(KINDS[kind][0], data if kind == "gaussian" else (data > 0).astype(int))
+        prepared = prepare_ci_test(KINDS[kind][0], (data > 0).astype(int) if kind == "discrete" else data)
         num_changed += set(prepared.improve_directions(dag).edges) != set(dag.edges)
         search = _DirectionSearch(dag, prepared._parent_gains, 500, fixed=())
         search.find_improvement = lambda gain, var, changed: gain[0] - 1e-6
@@ -363,6 +393,41 @@ def test_linearly_dependent_variables():
     data = np.column_stack([data, data[:, 0], data[:, 0] + data[:, 1], data[:, 0]])
     dag = nx.DiGraph(combinations(range(6), 2))
     assert nx.is_directed_acyclic_graph(prepare_ci_test(fisher_z, data).improve_directions(dag))
+
+
+def test_score_of_additive_regression_is_the_same_for_equivalent_graphs():
+    """The effects are not linear and the noise is skewed, but CI tests cannot tell these directions apart."""
+
+    rng = np.random.default_rng(2308)
+    x, noise = rng.exponential(size=(2, 1000))
+    z = np.where(x > 1, "a", rng.choice(list("bcdefghi"), 1000))
+    z[:36] = np.repeat(list("xyz"), 12)  # rare
+    data = pd.DataFrame({"x": x, "y": np.where(np.sqrt(x) + noise > 2, "yes", "no"), "z": z})
+    prepared = prepare_ci_test(additive_regression, data)
+    # values, normal scores, ranks and a U-shape. For categories all but the first, where the rare ones count as one
+    assert [len(columns) for columns in prepared.score_columns] == [4, 1, 9]
+
+    gain = prepared._parent_gains
+    scores = [gain(b, [], [a]) + gain(c, [], [a]) + gain(c, [a], [b]) for a, b, c in permutations(range(3))]
+    assert scores == pytest.approx(np.array([scores[0]] * 6))
+
+
+def test_score_of_additive_regression_without_effects():
+    """Then the number of parameters is by how much the likelihood increases on average."""
+
+    rng = np.random.default_rng(2308)
+    gains = []
+    for _ in range(300):
+        data = pd.DataFrame(rng.normal(size=(100, 3))).assign(category=rng.choice(list("abcdefgh"), 100))
+        gains.append(prepare_ci_test(additive_regression, data)._parent_gains(0, [1, 2], [3])[:, 0])
+    (log_likelihood, num_parameters), errors = np.mean(gains, axis=0), stats.sem(gains, axis=0)
+    assert abs(log_likelihood - num_parameters) < 3 * errors[0]
+
+
+def test_additive_regression_needs_five_samples_per_column():
+    data = np.random.default_rng(2308).normal(size=(60, 4))
+    gains = [prepare_ci_test(additive_regression, data[:n])._parent_gains(2, [0], [1, 3]) for n in (59, 60)]
+    assert np.isnan(gains[0][0]).all() and np.isfinite(gains[1]).all()
 
 
 def test_other_ci_tests_have_no_score():

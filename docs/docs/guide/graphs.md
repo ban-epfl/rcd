@@ -28,9 +28,9 @@ mistakes, and their results can contradict each other. You still get a CPDAG tha
 but not all of its edges then agree with all tests.
 
 One wrong answer can cause several wrong directions. RCD therefore reverses edges afterwards, if that improves a score by
-more than noise can explain. The score measures how well the whole graph fits the data. The edges themselves stay the
-same. Pass `use_score=False` to only use the CI tests. There is no score for `additive_regression` and for your own CI
-tests.
+more than noise can explain. The score measures how well the whole graph fits the data. For `additive_regression`, it is
+only an approximation. The edges themselves stay the same. Pass `use_score=False` to only use the CI tests. There is no
+score for your own CI tests.
 
 ## Search for a better graph
 
