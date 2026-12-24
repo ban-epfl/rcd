@@ -126,8 +126,8 @@ def test_compute_mb_gaussian_local_rejects_unusable_data():
     data = np.random.default_rng(0).normal(size=(20, 3))
     with pytest.raises(ValueError, match="at least 5 samples"):
         compute_mb_gaussian_local(data[:4])
-    data[3, 1] = np.nan
-    with pytest.raises(ValueError, match="missing values"):
+    data[:, 1] = 0
+    with pytest.raises(ValueError, match="constant"):
         compute_mb_gaussian_local(data)
 
 

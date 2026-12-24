@@ -183,7 +183,10 @@ def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
     columns = []
     for name, column in pd.DataFrame(data).infer_objects().items():
         if (column.isna() | column.isin([np.inf, -np.inf])).any():
-            raise ValueError(f"Column {name!r} has missing or infinite values. Remove those rows or fill them.")
+            raise ValueError(
+                f"Column {name!r} has missing or infinite values. Remove those rows or fill them. If all relations are "
+                "linear, you can also use fisher_z, which works with missing values."
+            )
         is_numeric = pd.api.types.is_numeric_dtype(column)
         if is_numeric:
             column = column.astype(float)

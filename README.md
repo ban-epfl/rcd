@@ -249,10 +249,37 @@ too. Look at your variables first:
   less, such as two values that each occur in 10 of 100 rows. A few coincidences, or a single one for even rarer values,
   then look like a strong dependence.
 - Rows have to be independent samples. For time series or repeated measurements, no test in this package is valid.
-- Rows with missing values have to be removed or filled in first.
+- Rows with missing values have to be removed or filled in first, unless you use `fisher_z` or `pearsonr`, see
+  [Missing values](#missing-values).
 
 You can also write your own: any function `ci_test(x, y, cond_set, data)` that returns `True` if columns `x` and `y` of
 the NumPy array `data` are independent given the columns in the list `cond_set`.
+
+## Missing values
+
+`fisher_z` and `pearsonr` also work if some values are missing (`NaN`), with every algorithm. You do not have to remove
+rows or to fill in values. In simulations with 30 variables, 500 samples and 10% missing values in all variables, the F1
+score of `rsl_d` was 0.95, almost the same as without missing values (0.96). It was 0.86 when we filled in the means, and
+0.67 when we removed all rows with missing values.
+
+RCD estimates the correlation matrix from all values that are there. This assumes that the data are Gaussian, and that
+whether a value is missing may depend on the values that are there, but not on the missing value itself. For example, the
+result can be wrong if people with a high income often do not answer the question about their income.
+
+- **Leave out columns in which most values are missing**, if these are only a few columns. All tests count only as many
+  samples as there are for the two variables with the fewest common rows, because variables with many missing values
+  would otherwise get false links. One such column therefore hides links between all variables. With 80% missing in one
+  of 30 variables, the F1 score was 0.81, and 0.93 without this variable. With 60% missing it made no difference. But if
+  you leave out a common cause of other variables, it becomes a [latent variable](#latent-variables). If only one column
+  has missing values, you can also fill in its mean. This was as good with 60% missing, and better with 80% (0.94).
+- **Links between two columns that both have many missing values are less certain**, because few rows contain both. With
+  60% missing in half of 30 columns, the F1 score was 0.63 with 500 samples, and 0.93 with 2,000.
+- **Many missing values in all variables** lead to more false links, from about 20% on.
+- **Few samples.** The data need more rows than variables. With only a few times as many, the result is clearly worse than
+  without missing values.
+- **Time.** The estimate took 0.2 to 3 seconds for 100 variables, and 2 to 23 seconds for 300 variables, with 5% to 20%
+  missing values.
+- **Other tests**, and `"auto"`, raise an error if values are missing.
 
 ## Markov boundaries
 

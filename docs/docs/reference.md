@@ -16,6 +16,7 @@ The functions they work with:
 - [Stability of the links](code-reference/stability.md), how often each link is found in random parts of the data
 - [CI tests](code-reference/ci-tests.md), for numeric and categorical data, and the automatic choice between them
 - [Prepared CI tests](code-reference/prepared-ci-tests.md), which make the algorithms fast, and can do that for your own tests
+- [Missing values](code-reference/missing-values.md), how the tests for Gaussian data handle them
 - [Data generation](code-reference/data-generation.md), random graphs and synthetic data
 - [Utilities](code-reference/utilities.md), Markov boundaries and evaluation
 

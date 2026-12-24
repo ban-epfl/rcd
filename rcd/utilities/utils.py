@@ -18,6 +18,7 @@ from rcd.markov_boundaries import (
     symmetric_matrix,
     total_conditioning_gaussian,
 )
+from rcd.missing_values import count_samples, reject_missing_values
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
 """``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
@@ -32,7 +33,7 @@ def sanitize_data(data: pd.DataFrame | np.ndarray) -> np.ndarray:
     if isinstance(data, pd.DataFrame):
         if not data.columns.is_unique:
             raise ValueError(f"Several columns are called '{data.columns[data.columns.duplicated()][0]}'.")
-        return data.to_numpy()
+        return data.to_numpy(na_value=np.nan)
     if not isinstance(data, np.ndarray):
         raise TypeError("Input must be a pandas DataFrame or a numpy array.")
     if data.ndim != 2:
@@ -122,7 +123,7 @@ def compute_mb_gaussian(data: np.ndarray | pd.DataFrame, sig_level: float | None
     """
 
     data = sanitize_data(data)
-    num_samples, num_vars = data.shape
+    num_samples, num_vars = count_samples(data), data.shape[1]
     if sig_level is None:
         sig_level = 1 / num_vars**2
     return total_conditioning_gaussian(correlation_matrix(data), num_samples, sig_level)
@@ -149,7 +150,7 @@ def compute_mb_gaussian_local(
 
     data = sanitize_data(data)
     corr = correlation_matrix(data)
-    return local_search_gaussian(corr, local_search_critical_values(corr, len(data), add_level, keep_level))
+    return local_search_gaussian(corr, local_search_critical_values(corr, count_samples(data), add_level, keep_level))
 
 
 def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
@@ -169,4 +170,6 @@ def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
-    return symmetric_matrix(discrete_boundary_search(number_values(sanitize_data(data)), sig_level).find_all())
+    data = sanitize_data(data)
+    reject_missing_values(data)
+    return symmetric_matrix(discrete_boundary_search(number_values(data), sig_level).find_all())

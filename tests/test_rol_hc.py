@@ -133,10 +133,10 @@ def test_diagonal_of_the_markov_boundary_matrix_is_ignored():
     assert nx.utils.graphs_equal(learned, nx.path_graph(3))
 
 
-@pytest.mark.parametrize("bad_value, num_samples, message", [(np.nan, 50, "missing values"), (0, 4, "at least 5")])
-def test_rejects_unusable_data_also_with_an_initial_order(bad_value, num_samples, message):
+@pytest.mark.parametrize("num_samples, message", [(50, "constant"), (4, "at least 5")])
+def test_rejects_unusable_data_also_with_an_initial_order(num_samples, message):
     data = np.random.default_rng(0).normal(size=(num_samples, 3))
-    data[3, 1] = bad_value
+    data[:, 1] = 0
     with pytest.raises(ValueError, match=message):
         rol_hc.learn_and_get_skeleton(fisher_z, data, max_iters=10, max_swaps=3, initial_r_order=[0, 1, 2])
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from rcd import _core, gpu
+from rcd.missing_values import estimate_correlation_matrix
 
 # Largest variance inflation factor for which we compute Markov boundaries from an inverse. Rounding errors then change
 # the partial correlations by about 1e-4 at most. ``MIN_VARIANCE`` in ``src/local_search.rs`` is the same limit.
@@ -15,7 +16,14 @@ MAX_INFLATION = 1e12
 
 
 def correlation_matrix(data: np.ndarray) -> np.ndarray:
-    """Return the same as ``np.corrcoef(data, rowvar=False)``, up to rounding errors, without a copy of all data."""
+    """Return the same as ``np.corrcoef(data, rowvar=False)``, up to rounding errors, without a copy of all data.
+
+    If values are missing, returns an estimate from all values that are there.
+    """
+
+    means = data.mean(axis=0, dtype=np.float64)
+    if np.isnan(means).any():
+        return estimate_correlation_matrix(data.astype(np.float64))
 
     num_samples, num_vars = data.shape
     if gpu.is_worth_it(num_samples * num_vars**2):
@@ -23,7 +31,6 @@ def correlation_matrix(data: np.ndarray) -> np.ndarray:
         if corr is not None:
             return corr
 
-    means = data.mean(axis=0, dtype=np.float64)
     corr = np.zeros((num_vars, num_vars))
     # about 1,000,000 values at a time, but always enough rows for fast products
     rows_per_chunk = max(1_000_000 // num_vars, 384)

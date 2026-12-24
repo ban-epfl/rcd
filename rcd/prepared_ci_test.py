@@ -20,6 +20,7 @@ from rcd.markov_boundaries import (
     markov_boundaries_gaussian,
     min_inflation_to_search,
 )
+from rcd.missing_values import reject_missing_values
 from rcd.utilities.utils import CiTest, sanitize_data
 
 
@@ -41,6 +42,7 @@ class PreparedCiTest:
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame) -> None:
         self.ci_test = ci_test
         self.data = sanitize_data(data)
+        self.num_samples = len(self.data)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         """Return whether ``x`` and ``y`` are independent given ``cond_set``."""
@@ -90,15 +92,16 @@ class PreparedCiTest:
 
     @cached_property
     def corr(self) -> np.ndarray:
-        """The correlation matrix of all variables."""
+        """The correlation matrix of all variables, from which the default Markov boundaries are computed."""
 
+        reject_missing_values(self.data, "If your CI test can, too, pass a find_markov_boundary_matrix_fun.")
         return correlation_matrix(self.data)
 
     @cached_property
     def boundary_critical(self) -> tuple[np.ndarray, np.ndarray]:
         """The critical values to add a variable to a Markov boundary and to keep it there."""
 
-        return local_search_critical_values(self.corr, len(self.data))
+        return local_search_critical_values(self.corr, self.num_samples)
 
     def find_markov_boundaries(self) -> np.ndarray:
         """Return the Markov boundary matrix of all variables.
@@ -106,7 +109,7 @@ class PreparedCiTest:
         This is used if the user does not pass a ``find_markov_boundary_matrix_fun``.
         """
 
-        return markov_boundaries_gaussian(self.corr, len(self.data))
+        return markov_boundaries_gaussian(self.corr, self.num_samples)
 
     def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
         """Return the Markov boundary of ``var`` when only ``candidates`` exist besides it.
@@ -116,7 +119,7 @@ class PreparedCiTest:
         variables. Otherwise the tests would get less and less strict as variables are removed.
         """
 
-        min_inflation = min_inflation_to_search(*self.data.shape)
+        min_inflation = min_inflation_to_search(self.num_samples, self.data.shape[1])
         return _core.local_markov_boundary(self.corr, *self.boundary_critical, min_inflation, var, candidates)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:

@@ -230,7 +230,7 @@ def test_long_search_with_threads():
     rng = np.random.default_rng(0)
     data = rng.normal(size=(100_000, 1)) + rng.normal(size=(100_000, 22))
     # the partial correlation given k candidates is about 1 / (k + 2)
-    prepared = PreparedPartialCorrelationTest(ci_tests.fisher_z, data, critical=np.full(22, 1 / 7.5))
+    prepared = PreparedPartialCorrelationTest(ci_tests.fisher_z, data, len(data), critical=np.full(22, 1 / 7.5))
     assert prepared.find_sep_set(0, 21, list(range(1, 21)), smallest=True) == set(range(1, 7))
 
 
@@ -239,7 +239,7 @@ def test_long_search_can_be_interrupted():
 
     rng = np.random.default_rng(0)
     data = rng.normal(size=(100_000, 1)) + rng.normal(size=(100_000, 52))
-    prepared = PreparedPartialCorrelationTest(ci_tests.fisher_z, data, critical=np.full(52, 1 / 27))
+    prepared = PreparedPartialCorrelationTest(ci_tests.fisher_z, data, len(data), critical=np.full(52, 1 / 27))
     Timer(0.5, interrupt_main).start()
     with pytest.raises(KeyboardInterrupt):
         prepared.find_sep_set(0, 51, list(range(1, 51)), smallest=True)

@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from rcd import _core
+from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import MIN_SAMPLES_PER_VARIABLE, fisher_z_critical_value, min_inflation_to_search
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
@@ -28,17 +29,23 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         The ordinary version of the test. It decides when variables are almost linearly dependent, because the result
         then depends on rounding errors.
     data : np.ndarray or pandas.DataFrame
-        Data with one column per variable.
+        Data with one column per variable. Values can be missing.
+    num_samples : int
+        Number of samples for the tests that find Markov boundaries, see ``rcd.missing_values.count_samples``.
     critical : np.ndarray
         Entry ``k`` is the largest absolute partial correlation given ``k`` variables that counts as independent.
     """
 
     always_finds_smallest = False
 
-    def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, critical: np.ndarray) -> None:
+    def __init__(
+        self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, num_samples: int, critical: np.ndarray
+    ) -> None:
         super().__init__(ci_test, data)
+        self.corr = correlation_matrix(self.data)
+        self.num_samples = num_samples
         self.critical = critical
-        self.searches_again = len(self.data) >= MIN_SAMPLES_PER_VARIABLE * self.data.shape[1]
+        self.searches_again = num_samples >= MIN_SAMPLES_PER_VARIABLE * self.data.shape[1]
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         answer = _core.is_independent(self.corr, self.critical, x, y, cond_set)
@@ -67,14 +74,14 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
             self.corr[np.ix_(reverse, reverse)],
             factor,
             *self.boundary_critical,
-            min_inflation_to_search(*self.data.shape),
+            min_inflation_to_search(self.num_samples, self.data.shape[1]),
             order,
         )
 
     def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:
         # The orders are compared by the Markov boundaries of total conditioning, which a swap changes in a simple way.
-        num_samples, num_vars = self.data.shape
-        boundary_critical = fisher_z_critical_value(num_samples, np.arange(num_vars), 1 / num_vars**2)
+        num_vars = self.data.shape[1]
+        boundary_critical = fisher_z_critical_value(self.num_samples, np.arange(num_vars), 1 / num_vars**2)
         while max_iters > 0:
             factor = self._inverse_factor(order)
             if factor is None:
@@ -95,8 +102,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         Returns ``None`` if some variables are almost linearly dependent.
         """
 
-        num_samples, num_vars = self.data.shape
-        if num_samples <= num_vars + 1:
+        if self.num_samples <= self.data.shape[1] + 1:
             return None
         reverse = order[::-1]
         # The limit is lower than MAX_INFLATION, because ROL-HC updates the factor many times, and every update adds

@@ -75,7 +75,7 @@ def local_search_critical_values(
     if num_samples < 5:
         raise ValueError(f"compute_mb_gaussian_local needs at least 5 samples, got {num_samples}.")
     if not np.isfinite(corr).all():
-        raise ValueError("The data have missing values or a variable that is constant.")
+        raise ValueError("A variable is constant.")
 
     num_vars = len(corr)
     num_given = np.arange(min(num_vars - 1, num_samples - 4))
