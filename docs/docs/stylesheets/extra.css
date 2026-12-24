@@ -789,6 +789,10 @@
   padding: 0;
 }
 
+.bars abbr {
+  text-decoration: none;
+}
+
 .bars th span {
   color: var(--muted);
   font-size: 0.75rem;
@@ -803,7 +807,7 @@
   margin-right: 0.45rem;
   opacity: 0.5;
   vertical-align: -0.12rem;
-  width: calc((100% - 3.4rem) * var(--share));
+  width: calc((100% - 3.8rem) * var(--share));
 }
 
 .md-typeset .bars .ours :is(th, td) {
@@ -894,6 +898,25 @@ body:has([name="language"]:focus-visible) .switch {
   }
 }
 
+@media screen and (max-width: 45em) {
+  /* The name of a library is above its two bars */
+  .md-typeset table.bars tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-bottom: 0.35rem;
+  }
+
+  .md-typeset .bars :is(th, td) {
+    padding: 0;
+    width: auto;
+  }
+
+  .md-typeset .bars tr > :first-child {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+}
+
 @media screen and (max-width: 37.5em) {
   .md-content:has(.home) .md-content__inner {
     padding-left: 0.9rem;
@@ -936,23 +959,6 @@ body:has([name="language"]:focus-visible) .switch {
 
   .md-typeset .five code {
     font-size: 0.6rem;
-  }
-
-  /* The name of a library is above its two bars */
-  .md-typeset table.bars tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-bottom: 0.35rem;
-  }
-
-  .md-typeset .bars :is(th, td) {
-    padding: 0;
-    width: auto;
-  }
-
-  .md-typeset .bars tr > :first-child {
-    grid-column: 1 / -1;
-    width: auto;
   }
 
   .md-typeset .four-panels {
