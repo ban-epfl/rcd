@@ -138,9 +138,8 @@ def compute_mb_gaussian_local(
     """
 
     data = sanitize_data(data)
-    num_samples, num_vars = data.shape
-    critical = local_search_critical_values(num_samples, num_vars, add_level, keep_level)
-    return local_search_gaussian(correlation_matrix(data), num_samples, critical)
+    corr = correlation_matrix(data)
+    return local_search_gaussian(corr, local_search_critical_values(corr, len(data), add_level, keep_level))
 
 
 def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:

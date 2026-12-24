@@ -94,7 +94,7 @@ class PreparedCiTest:
     def boundary_critical(self) -> tuple[np.ndarray, np.ndarray]:
         """The critical values to add a variable to a Markov boundary and to keep it there."""
 
-        return local_search_critical_values(*self.data.shape)
+        return local_search_critical_values(self.corr, len(self.data))
 
     def find_markov_boundaries(self) -> np.ndarray:
         """Return the Markov boundary matrix of all variables.
@@ -107,8 +107,9 @@ class PreparedCiTest:
     def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
         """Return the Markov boundary of ``var`` when only ``candidates`` exist besides it.
 
-        This is the search of ``find_markov_boundaries``, with the same significance levels. They depend on the number
-        of all variables. Otherwise the tests would get less and less strict as variables are removed.
+        This is the search of ``find_markov_boundaries``, but it starts from total conditioning whenever there are more
+        samples than candidates. The significance levels are the same as there, so they depend on the number of all
+        variables. Otherwise the tests would get less and less strict as variables are removed.
         """
 
         return _core.local_markov_boundary(self.corr, *self.boundary_critical, var, candidates)

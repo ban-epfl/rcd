@@ -156,9 +156,10 @@ class RecursiveLearner(ABC):
     def search_again(self, removed_var: int) -> set[int]:
         """Update the Markov boundaries by searching for them again. Returns the variables whose boundaries changed.
 
-        Only variables in the Markov boundary of ``removed_var`` are affected, because the partial correlation of two
-        variables given all others changes only if both are in there. Two variables stay in each other's Markov boundary
-        if at least one of their searches finds the other, as in the first step.
+        Only variables in the Markov boundary of ``removed_var`` are affected: whether two variables are dependent given
+        all others changes only if both are in there. We search again for these variables, and this can also correct
+        earlier mistakes about them and variables that are not in there. Two variables stay in each other's Markov
+        boundary if at least one of their searches finds the other, as in the first step.
 
         If ``removed_var`` was not really removable, some variables can now depend on each other that did not before.
         The searches have to know them, to see which others became independent. But they are not neighbors, so they do

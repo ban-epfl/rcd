@@ -30,7 +30,7 @@ def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int) -> np.ndarray
         critical = fisher_z_critical_value(num_samples, num_vars - 2, 1 / num_vars**2)
         # only a first guess, so we accept larger rounding errors than for compute_mb_gaussian
         start = strong_partial_correlations_if_regular(corr, critical, max_inflation=1e12)
-    return local_search_gaussian(corr, num_samples, local_search_critical_values(num_samples, num_vars), start)
+    return local_search_gaussian(corr, local_search_critical_values(corr, num_samples), start)
 
 
 def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: float) -> np.ndarray:
@@ -50,13 +50,20 @@ def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: f
 
 
 def local_search_critical_values(
-    num_samples: int, num_vars: int, add_level: float | None = None, keep_level: float | None = None
+    corr: np.ndarray, num_samples: int, add_level: float | None = None, keep_level: float | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the critical values to add and to keep a variable, by the number of variables that are given.
 
-    The significance levels are those of ``compute_mb_gaussian_local``.
+    The significance levels are those of ``compute_mb_gaussian_local``. Every search needs these values, so this is also
+    where we raise a ``ValueError`` if the data cannot be searched.
     """
 
+    if num_samples < 5:
+        raise ValueError(f"compute_mb_gaussian_local needs at least 5 samples, got {num_samples}.")
+    if not np.isfinite(corr).all():
+        raise ValueError("The data have missing values or a variable that is constant.")
+
+    num_vars = len(corr)
     num_given = np.arange(min(num_vars - 1, num_samples - 4))
     return (
         fisher_z_critical_value(num_samples, num_given, 0.5 / num_vars if add_level is None else add_level),
@@ -65,21 +72,15 @@ def local_search_critical_values(
 
 
 def local_search_gaussian(
-    corr: np.ndarray, num_samples: int, critical: tuple[np.ndarray, np.ndarray], start: np.ndarray | None = None
+    corr: np.ndarray, critical: tuple[np.ndarray, np.ndarray], start: np.ndarray | None = None
 ) -> np.ndarray:
-    """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix.
+    """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix and the critical values.
 
     ``start`` is a boolean matrix whose row ``i`` has the variables that are already chosen for variable ``i`` when the
     search starts.
     """
 
-    num_vars = len(corr)
-    if num_samples < 5:
-        raise ValueError(f"compute_mb_gaussian_local needs at least 5 samples, got {num_samples}.")
-    if not np.isfinite(corr).all():
-        raise ValueError("The data have missing values or a variable that is constant.")
-
-    chosen = [[]] * num_vars if start is None else [np.flatnonzero(row).tolist() for row in start]
+    chosen = [[]] * len(corr) if start is None else [np.flatnonzero(row).tolist() for row in start]
     return symmetric_matrix(_core.local_markov_boundaries(corr, *critical, chosen))
 
 

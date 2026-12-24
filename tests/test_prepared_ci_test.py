@@ -112,6 +112,20 @@ def test_first_markov_boundaries_find_more_than_each_method_alone():
     assert local_search > total_conditioning + 0.1
 
 
+def test_total_conditioning_needs_two_samples_per_variable():
+    np.random.seed(2308)
+    is_local_search = []
+    for _ in range(10):
+        data = gen_gaussian_data(gen_er_dag_adj_mat(40, 0.1), 80, return_numpy=True)
+        for num_samples in (79, 80):
+            prepared = prepare_ci_test(ci_tests.fisher_z, data[:num_samples])
+            assert prepared.searches_again == (num_samples == 80)
+            local_search = compute_mb_gaussian_local(data[:num_samples])
+            is_local_search.append(np.array_equal(prepared.find_markov_boundaries(), local_search))
+    assert all(is_local_search[::2])
+    assert not all(is_local_search[1::2])
+
+
 def test_search_starts_from_nothing_if_total_conditioning_is_arbitrary():
     """With the same rows many times, as after resampling, the correlation matrix has no inverse."""
 

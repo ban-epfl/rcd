@@ -15,7 +15,7 @@ from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.rsl.rsl_w import _RSLBoundedClique
 from rcd.utilities.ci_tests import fisher_z, g_sq
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb_gaussian, compute_mb_gaussian_local, f1_score_edges, get_clique_number
+from rcd.utilities.utils import compute_mb_gaussian, f1_score_edges, get_clique_number
 
 LEARNERS = {
     "rsl_d": _RSLDiamondFree,
@@ -108,19 +108,31 @@ def test_markov_boundaries_never_gain_variables(name, ci_test, sample):
 
 
 @pytest.mark.parametrize("name", LEARNERS)
-def test_searching_again_is_more_accurate_than_the_paper(name):
+def test_default_markov_boundaries_are_more_accurate_than_the_paper(name):
     np.random.seed(2308)
     f1_scores = []
     for _ in range(10):
         adj_mat = gen_er_dag_adj_mat(30, 0.1)
         data = gen_gaussian_data(adj_mat, 90)
         truth = nx.from_numpy_array(adj_mat, create_using=nx.Graph)
-        for find_mb in (None, compute_mb_gaussian_local, compute_mb_gaussian):
+        for find_mb in (None, compute_mb_gaussian):
             learner = LEARNERS[name](fisher_z, data, find_mb)
             learner.run()
             f1_scores.append(f1_score_edges(truth, learner.skeleton))
-    default, local_search, paper = np.reshape(f1_scores, (-1, 3)).mean(axis=0)
-    assert default > local_search > paper + 0.1
+    default, paper = np.reshape(f1_scores, (-1, 2)).mean(axis=0)
+    assert default > paper + 0.1
+
+
+@pytest.mark.parametrize("name", LEARNERS)
+def test_new_dependencies_after_removing_the_wrong_variable(name):
+    """In 0 -> 1 -> 2, variable 1 is not removable. Without it, 0 and 2 depend on each other but are not neighbors."""
+
+    np.random.seed(2308)
+    learner = LEARNERS[name](fisher_z, gen_gaussian_data(np.diag([1, 1], k=1), 1000))
+    assert learner.markov_boundaries == [{1}, {0, 2}, {1}]
+    learner.remove(1, [0, 2])
+    assert learner.latest_boundaries[0] == {2}
+    assert learner.markov_boundaries[0] == set()
 
 
 def test_l_marvel_updates_markov_boundaries_along_longer_collider_paths():

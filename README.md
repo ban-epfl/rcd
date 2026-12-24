@@ -184,11 +184,11 @@ All algorithms start from the Markov boundary of every variable. How these are f
 
 When a variable is removed, the Markov boundaries of the variables around it can change. With at least two samples per
 variable, and always for discrete data, RCD then repeats the search for them. Otherwise, and for your own CI tests, it
-updates them with the CI test, as in the paper.
+updates them with the CI test, as in the paper. `rol_hc` does not update them but finds them again for each order.
 
-In the paper, the Markov boundaries come from `compute_mb_gaussian` and are always updated with the CI test. To get
-exactly that, pass `compute_mb_gaussian` as `find_markov_boundary_matrix_fun`. In our simulations with Gaussian data, the
-default was more accurate, above all with fewer than 10 samples per variable.
+In the paper, the Markov boundaries come from `compute_mb_gaussian` and are updated with the CI test. To get that, pass
+`compute_mb_gaussian` as `find_markov_boundary_matrix_fun`. In our simulations with Gaussian data, the default was more
+accurate, above all with fewer than 10 samples per variable.
 
 For example, with binary data:
 

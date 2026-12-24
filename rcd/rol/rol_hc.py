@@ -34,8 +34,8 @@ def learn_and_get_skeleton(
 
     The neighbors are found like in RSL-D, so ROL-HC makes the same assumptions: no latent variables and no diamonds.
     It is a heuristic without a guarantee. Fewer edges are only better if the CI tests rarely miss a dependence. In our
-    simulations with sparse graphs, ROL-HC was slightly more accurate than RSL-D with 50 or more samples per variable,
-    and less accurate with fewer than 10. In denser graphs it can be much less accurate.
+    simulations, ROL-HC was as accurate as RSL-D or slightly better with 50 or more samples per variable, and usually
+    less accurate with fewer.
 
     Parameters
     ----------
