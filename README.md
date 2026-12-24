@@ -208,6 +208,17 @@ better_cpdag = search_orders(cpdag, data)
   very many neighbors. Up to 400 variables, the search is repeated 20 times, so 400 take almost as long as 1,000. More
   samples also take longer: 3,000 such variables with 30,000 samples took up to 45 minutes.
 
+If you let RCD choose the CI test, only search if it chose `fisher_z`:
+
+```python
+from rcd.utilities.ci_tests import choose_ci_test
+
+chosen_test = choose_ci_test(data)
+cpdag = rsl_d.learn_and_get_cpdag(chosen_test, data)
+if chosen_test.name == "fisher_z":
+    cpdag = search_orders(cpdag, data)
+```
+
 The search over orders is an idea of [Teyssier and Koller (2005)](https://arxiv.org/abs/1207.1429). Moving variables to
 their best place in the order is from [BOSS](https://arxiv.org/abs/2310.17679), and the restarts are from
 [FLOP](https://arxiv.org/abs/2510.04970).
