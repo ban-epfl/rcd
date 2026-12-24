@@ -125,6 +125,9 @@ def prepare_ci_test(ci_test: CiTest | PreparedCiTest | str, data: np.ndarray | p
 
     is_partial = isinstance(ci_test, partial) and not ci_test.args
     function, options = (ci_test.func, ci_test.keywords) if is_partial else (ci_test, {})
-    if hasattr(function, "prepare"):
-        return function.prepare(data, **options)
-    return PreparedCiTest(ci_test, data)
+    prepare = getattr(function, "prepare", None)
+    # functools.wraps copies this attribute from the wrapped test, but the new test can do something else
+    is_copied = prepare == getattr(getattr(function, "__wrapped__", None), "prepare", None)
+    if prepare is None or is_copied:
+        return PreparedCiTest(ci_test, data)
+    return prepare(data, **options)

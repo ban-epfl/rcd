@@ -11,6 +11,14 @@
 - `compute_mb_discrete` finds the Markov boundaries of discrete data, also with many variables.
 - `rcd.prepared_ci_test.PreparedCiTest` answers the questions of the algorithms. Your own CI tests work as before. The
   documentation explains how to make them fast, too.
+- `learn_and_get_cpdag` for `rsl_d`, `rsl_w`, `marvel` and `rol_hc`: returns the CPDAG, that is, the skeleton with the
+  edge directions that CI tests can determine. Compared with `learn_and_get_skeleton`, it needs some additional CI
+  tests, all given at most one variable.
+- `rcd.utilities.orientation`, with `dag_to_cpdag` to get the true CPDAG of a known causal graph.
+- `l_marvel.learn_and_get_pag`: returns the PAG, that is, the skeleton with all arrowheads and tails that CI
+  tests can determine when there may be latent variables. It does the same CI tests as `learn_and_get_skeleton`.
+- `rcd.utilities.pag`, with `dag_to_mag` and `mag_to_pag` to get the true PAG of a known causal graph.
+- `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
 - `additive_regression`, a CI test for numbers with any distribution, categories, and any mix of them. It can follow
   curves, and it finds Markov boundaries itself.
 - All algorithms accept `"auto"` as `ci_test`. It chooses between `fisher_z`, `chi_square` and `additive_regression` and
@@ -21,11 +29,13 @@
   `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results. They can be less accurate if the
   data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.
 - `power_divergence` can also be used with a `lambda_` between -1 and 0 when a table has an empty cell.
-- The algorithms raise a `ValueError` if the Markov boundary matrix is not symmetric.
+- `rsl_d`, `rsl_w`, `marvel` and `l_marvel` raise a `ValueError` if the Markov boundary matrix is not symmetric.
 - The recursive learners keep the Markov boundaries as sets, in `markov_boundaries` instead of `markov_boundary_matrix`.
+- `RecursiveLearner.find_neighbors` now contains the neighbor search that MARVEL and L-MARVEL had in common.
 
 ### Removed
 - `update_markov_boundary_matrix` from `rcd.utilities.utils`.
+- `find_neighbors_diamond_free` from `rcd.rsl.rsl_d`. `PreparedCiTest.find_co_parents` replaces it.
 
 ## [0.3.0] - 2026-12-23
 ### Fixed

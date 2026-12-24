@@ -54,7 +54,8 @@ def correlation_matrix(torch, data: np.ndarray) -> np.ndarray:
     corr = torch.zeros((num_vars, num_vars), dtype=torch.float64, device="cuda")
     tiles = torch.arange(num_vars).split(max(1, num_vars // 8))
     for rows in np.array_split(np.arange(num_samples), num_samples // 4096 + 1):
-        centered = torch.from_numpy(data[rows[0] : rows[-1] + 1]).cuda() - means
+        chunk = np.ascontiguousarray(data[rows[0] : rows[-1] + 1], dtype=np.float64)
+        centered = torch.from_numpy(chunk).cuda() - means
         for tile in tiles:
             # only the lower triangle, because the matrix is symmetric
             first, end = tile[0], tile[-1] + 1

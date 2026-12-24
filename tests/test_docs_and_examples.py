@@ -31,7 +31,10 @@ def run_code_blocks(path):
 def test_readme(capsys):
     namespace = run_code_blocks("README.md")
     assert namespace["f1"] == 1
-    assert capsys.readouterr().out.splitlines()[-1] == "[(0, 2), (1, 2)]"
+    output = capsys.readouterr().out.splitlines()
+    assert "0 wrong edges" in output
+    assert "82 of 82 marks are correct" in output
+    assert output[-1] == "[(0, 2), (1, 2)]"
 
 
 def test_own_fast_ci_test():

@@ -2,7 +2,8 @@
 
 All four algorithms follow Algorithm 1 of the paper "Recursive Causal Discovery" (JMLR 2025): find a
 removable variable, learn its neighbors, remove it, and repeat on the remaining variables. They mainly differ in
-how they test removability and how they find neighbors, which is what the subclasses implement.
+how they test removability, which is what the subclasses implement. RSL-D and RSL-W also have a faster way to find
+neighbors.
 """
 
 from __future__ import annotations
@@ -63,18 +64,34 @@ class RecursiveLearner(ABC):
         heapify(self.by_size)
         self.to_check = self.by_size.copy()
 
+        # sep_sets[x][y] is a set that separates x from y, which is in the Markov boundary of x but not a neighbor
+        self.sep_sets: dict[int, dict[int, set[int]]] = {}
+        # when each variable was removed
+        self.position: dict[int, int] = {}
+
     def run(self) -> list[int]:
         """Remove all variables one by one, fill in ``self.skeleton``, and return the removal order."""
 
-        removal_order = []
-        for _ in range(self.num_vars - 1):
+        for position in range(self.num_vars - 1):
             var = self.find_removable()
             neighbors = self.find_neighbors(var)
             self.skeleton.add_edges_from((var, neighbor) for neighbor in neighbors)
             self.remove(var, self.find_affected_vars(var, neighbors))
-            removal_order.append(var)
+            self.position[var] = position
 
-        return removal_order + np.flatnonzero(self.is_remaining).tolist()
+        self.position |= {var: self.num_vars - 1 for var in np.flatnonzero(self.is_remaining).tolist()}
+        return list(self.position)
+
+    def get_sep_set(self, x: int, y: int) -> set[int]:
+        """Return a set that separates two variables that are not neighbors, after ``run``.
+
+        This needs no CI tests. When a variable is removed, its Markov boundary separates it from all variables that
+        are not in there. For those that are in there but are not neighbors, we found a separating set when we learned
+        the neighbors.
+        """
+
+        first, other = sorted((x, y), key=self.position.get)
+        return self.sep_sets[first].get(other, self.markov_boundaries[first])
 
     def find_removable(self) -> int:
         """Return the first removable variable, trying small Markov boundaries first (Algorithm 2).
@@ -99,14 +116,13 @@ class RecursiveLearner(ABC):
         return None
 
     def remove(self, var: int, affected_vars: list[int]) -> None:
-        """Remove ``var`` and update the Markov boundaries (Algorithm 11).
+        """Remove ``var`` and update the Markov boundaries of the remaining variables (Algorithm 11).
 
         ``affected_vars`` are the variables that might leave each other's Markov boundary.
         """
 
         self.is_remaining[var] = False
-        changed = self.markov_boundaries[var]
-        self.markov_boundaries[var] = set()
+        changed = self.markov_boundaries[var].copy()
         for v in changed:
             self.markov_boundaries[v].remove(var)
 
@@ -129,9 +145,30 @@ class RecursiveLearner(ABC):
     def is_removable(self, var: int) -> bool:
         """Return whether ``var`` is removable from the remaining variables."""
 
-    @abstractmethod
     def find_neighbors(self, var: int) -> list[int]:
-        """Return the neighbors of ``var`` among the remaining variables."""
+        """Return the remaining neighbors of ``var``, which are learned with Lemma 27 the first time.
+
+        Y is a neighbor if no subset of the rest of the Markov boundary separates it from ``var``. The lemma leaves
+        out the full set, because Y would otherwise not be in the Markov boundary. We test it as well: with perfect
+        CI tests that changes nothing, and on real data it removes some false edges.
+
+        This works for any graph, also with latent variables. RSL-D and RSL-W use faster methods, which have to fill
+        in ``self.sep_sets[var]`` too.
+        """
+
+        if var not in self.sep_sets:
+            self.sep_sets[var] = {}
+            mb = self.get_markov_boundary(var)
+            for y in mb:
+                if self.skeleton.has_edge(var, y):
+                    continue
+                sep_set = self.find_sep_set(var, y, [v for v in mb if v != y])
+                if sep_set is None:
+                    self.skeleton.add_edge(var, y)
+                else:
+                    self.sep_sets[var][y] = sep_set
+
+        return sorted(v for v in self.skeleton.neighbors(var) if self.is_remaining[v])
 
     def find_affected_vars(self, var: int, neighbors: list[int]) -> list[int]:
         """Return the variables that might leave each other's Markov boundary once ``var`` is removed.
@@ -147,7 +184,7 @@ class RecursiveLearner(ABC):
         return self.prepared_ci_test.is_independent(x, y, cond_set)
 
     def get_markov_boundary(self, var: int) -> list[int]:
-        """Return the Markov boundary of ``var`` among the remaining variables."""
+        """Return the Markov boundary of ``var`` among the remaining variables, or the last one if it was removed."""
 
         return sorted(self.markov_boundaries[var])
 

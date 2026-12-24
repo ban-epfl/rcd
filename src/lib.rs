@@ -7,6 +7,7 @@ mod discrete_boundaries;
 mod gaussian;
 mod linear_algebra;
 mod local_search;
+mod products;
 mod removal_order;
 mod sep_set;
 mod threads;
@@ -21,7 +22,7 @@ mod _core {
     use crate::gaussian::{any_independent, find_co_parents, is_independent};
     #[pymodule_export]
     use crate::linear_algebra::{
-        add_products, inverse_cholesky_factor, scale_to_correlations, strong_partial_correlations,
+        add_products, inverse_cholesky_factor, num_kernels, scale_to_correlations, strong_partial_correlations,
     };
     #[pymodule_export]
     use crate::local_search::local_markov_boundaries;

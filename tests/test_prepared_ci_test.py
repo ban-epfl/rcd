@@ -1,9 +1,10 @@
 """The fast versions of the CI tests must give the same answers as one ordinary test after another."""
 
 import multiprocessing
+import signal
 import sys
 from _thread import interrupt_main
-from functools import partial
+from functools import partial, wraps
 from threading import Timer
 
 import numpy as np
@@ -84,6 +85,33 @@ def test_same_answers(name, make_data, prepared_class):
             assert slow.find_co_parents(x, rest, num_left_out) == fast.find_co_parents(x, rest, num_left_out)
 
 
+def test_pearsonr_with_significance_level_zero():
+    data = gaussian_data(np.random.default_rng(0))
+    assert prepare_ci_test(partial(ci_tests.pearsonr, significance_level=0), data).is_independent(0, 1, [2])
+
+
+def test_wrapped_test_is_used():
+    """``wraps`` copies the attribute ``prepare``, but the fast version does not know what the new function does."""
+
+    @wraps(ci_tests.fisher_z)
+    def stricter_test(*args):
+        return ci_tests.fisher_z(*args, significance_level=1e-12)
+
+    data = gaussian_data(np.random.default_rng(0))
+    for ci_test in (stricter_test, partial(stricter_test), wraps(stricter_test)(lambda *args: stricter_test(*args))):
+        prepared = prepare_ci_test(ci_test, data)
+        assert type(prepared) is PreparedCiTest and prepared.ci_test is ci_test
+
+    stricter_test.prepare = lambda data: "its own fast version"
+    assert prepare_ci_test(stricter_test, data) == "its own fast version"
+
+
+@pytest.mark.parametrize("name", ["fisher_z", "pearsonr", "power_divergence", "additive_regression"])
+def test_wrong_options_are_not_ignored(name):
+    with pytest.raises(TypeError, match="sig_level"):
+        prepare_ci_test(partial(getattr(ci_tests, name), sig_level=0.1), np.eye(5))
+
+
 def test_find_sep_set_with_many_candidates():
     """The branch and bound also has to find the first one of the smallest sets when these are not tiny."""
 
@@ -120,6 +148,18 @@ def test_long_search_can_be_interrupted():
         prepared.find_sep_set(0, 51, list(range(1, 51)), smallest=True)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no timer that sends a signal")
+def test_long_discrete_search_can_be_interrupted():
+    """The first two variables are equal, so that none of the 2^40 sets of candidates separates them."""
+
+    data = np.zeros((100, 42))
+    data[:50, :2] = 1
+    signal.signal(signal.SIGALRM, signal.default_int_handler)
+    signal.setitimer(signal.ITIMER_REAL, 0.5)
+    with pytest.raises(KeyboardInterrupt):
+        prepare_ci_test(ci_tests.chi_square, data).find_sep_set(0, 1, list(range(2, 42)))
+
+
 def test_discrete_variable_with_many_values():
     """The fast version does not support them, so the algorithms use the ordinary test."""
 
@@ -129,13 +169,22 @@ def test_discrete_variable_with_many_values():
         compute_mb_discrete(data)
 
 
-@pytest.mark.parametrize("chunk_size", [linear_algebra.CHUNK_SIZE, 100_000])
-def test_correlation_matrix(chunk_size, monkeypatch):
-    monkeypatch.setattr(linear_algebra, "CHUNK_SIZE", chunk_size)
-    data = np.random.default_rng(0).normal(5, 2, (300, 2500)).astype(np.float32)
+def test_correlation_matrix():
+    data = np.random.default_rng(0).normal(5, 2, (900, 2500)).astype(np.float32)  # this is more than one chunk
     corr = linear_algebra.correlation_matrix(data)
     assert np.allclose(corr, np.corrcoef(data, rowvar=False, dtype=np.float64), rtol=0, atol=1e-13)
     assert np.array_equal(corr, corr.T) and corr.flags.c_contiguous
+
+
+@pytest.mark.parametrize("kernel", range(_core.num_kernels()))
+@pytest.mark.parametrize("num_rows, num_vars", [(1, 1), (5, 7), (400, 25), (800, 500)])
+def test_products(kernel, num_rows, num_vars):
+    """Most processors only use one of the kernels, so the others need a test of their own."""
+
+    rng = np.random.default_rng(0)
+    rows, means, sums = rng.normal(size=(num_rows, num_vars)), rng.normal(size=num_vars), np.ones((num_vars, num_vars))
+    _core.add_products(sums, rows, means, kernel)
+    assert np.allclose(np.triu(sums), np.triu(1 + (rows - means).T @ (rows - means)), rtol=1e-12)
 
 
 def test_gpu_is_only_used_if_it_can_do_the_work(monkeypatch):

@@ -43,6 +43,8 @@ nav:
       - MARVEL: code-reference/marvel.md
       - L-MARVEL: code-reference/l-marvel.md
       - ROL-HC: code-reference/rol-hc.md
+      - Edge directions: code-reference/orientation.md
+      - Edge directions with latent variables: code-reference/pag.md
       - CI tests: code-reference/ci-tests.md
       - Prepared CI tests: code-reference/prepared-ci-tests.md
       - Data generation: code-reference/data-generation.md

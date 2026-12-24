@@ -4,14 +4,13 @@ version = "0.0.0" # not used: the version of the Python package is in pyproject.
 edition = "2024"
 license = "BSD-2-Clause"
 publish = false
-include = ["/src", "/tests", "/CHANGELOG.md"] # what the source distribution has besides the Python package
+include = ["/src", "/tests", "/docs", "/examples", "/CHANGELOG.md"] # what the source distribution has besides the Python package
 
 [lib]
 name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-gemm = { version = "0.19", default-features = false, features = ["std", "x86-v4"] }
 itertools = "0.16"
 multiversion = "0.9"
 numpy = "0.30"

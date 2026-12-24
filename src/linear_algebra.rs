@@ -1,99 +1,27 @@
-//! Products and inverses of large matrices.
+//! Correlation matrices and their inverses.
 //!
-//! The matrices are split into tiles, and each thread takes the next tile when it is done with one. BLAS libraries often
-//! give every thread the same amount of work, and the others wait for the slowest without sleeping. If another program
-//! uses one of the cores, that can take 100 times as long.
+//! The matrices are split into tiles, and each thread takes the next tile when it is done with one.
 
 use std::iter::zip;
 use std::ops::Range;
-use std::ptr::copy_nonoverlapping;
 
-use gemm::{Parallelism, gemm};
 use multiversion::multiversion;
-use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray2, PyReadwriteArray2};
+use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadwriteArray2};
 use pyo3::prelude::*;
 
+use crate::products::{Kernel, MAX_DEPTH, Packed, Part, blocks, kernels};
 use crate::threads;
 
 /// One core does this many multiplications in the time that it takes to start the threads.
 const MULTIPLICATIONS_PER_START: usize = 10_000_000;
 
-/// A part of a matrix. Several threads can use different parts of the same matrix at the same time.
-#[derive(Clone, Copy)]
-struct Part {
-    first: *mut f64,
-    num_rows: usize,
-    num_columns: usize,
-    row_stride: isize,
-    column_stride: isize,
-}
-
-// SAFETY: only unsafe functions read or write values. Their callers make sure that no other thread changes these.
-unsafe impl Send for Part {}
-unsafe impl Sync for Part {}
-
-impl Part {
-    /// All of a matrix that is stored row by row.
-    fn all(values: *mut f64, num_rows: usize, num_columns: usize) -> Part {
-        Part { first: values, num_rows, num_columns, row_stride: num_columns as isize, column_stride: 1 }
-    }
-
-    fn part(self, rows: &Range<usize>, columns: &Range<usize>) -> Part {
-        assert!(rows.end <= self.num_rows && columns.end <= self.num_columns);
-        let offset = rows.start as isize * self.row_stride + columns.start as isize * self.column_stride;
-        // SAFETY: the new part is inside of this one
-        Part { first: unsafe { self.first.offset(offset) }, num_rows: rows.len(), num_columns: columns.len(), ..self }
-    }
-
-    fn transposed(self) -> Part {
-        let Part { first, num_rows, num_columns, row_stride, column_stride } = self;
-        Part {
-            first,
-            num_rows: num_columns,
-            num_columns: num_rows,
-            row_stride: column_stride,
-            column_stride: row_stride,
-        }
-    }
-
-    /// Copies `from`, which has the same shape. Both must be stored row by row.
-    unsafe fn copy(self, from: Part) {
-        assert!((self.num_rows, self.num_columns) == (from.num_rows, from.num_columns));
-        assert!(self.column_stride == 1 && from.column_stride == 1);
-        for i in 0..self.num_rows as isize {
-            let (from, to) =
-                unsafe { (from.first.offset(i * from.row_stride), self.first.offset(i * self.row_stride)) };
-            unsafe { copy_nonoverlapping(from, to, self.num_columns) };
-        }
-    }
-
-    unsafe fn to_vec(self) -> Vec<f64> {
-        let mut values = vec![0.0; self.num_rows * self.num_columns];
-        unsafe { Part::all(values.as_mut_ptr(), self.num_rows, self.num_columns).copy(self) };
-        values
-    }
-
-    /// `self = keep * self + scale * left * right`
-    unsafe fn set_to_product(self, keep: f64, scale: f64, left: Part, right: Part) {
-        assert!(left.num_rows == self.num_rows && right.num_columns == self.num_columns);
-        assert!(left.num_columns == right.num_rows);
-        #[rustfmt::skip]
-        unsafe {
-            gemm(
-                self.num_rows, self.num_columns, left.num_columns,
-                self.first, self.column_stride, self.row_stride, keep != 0.0,
-                left.first, left.column_stride, left.row_stride,
-                right.first, right.column_stride, right.row_stride,
-                keep, scale, false, false, false, Parallelism::None,
-            )
-        };
-    }
-}
+/// The kernels compute up to 8 rows and 24 columns at a time, so this is a multiple of both.
+const TILE_LENGTH: usize = 144;
 
 /// Values that several threads change at the same time.
 struct Shared<T>(*mut T);
 
-// SAFETY: as for `Part`
+// SAFETY: only unsafe functions read or write values. Their callers make sure that no other thread uses these
 unsafe impl<T: Send> Sync for Shared<T> {}
 
 impl<T: Copy> Shared<T> {
@@ -106,10 +34,9 @@ impl<T: Copy> Shared<T> {
     }
 }
 
-/// Tiles that are large enough for fast products, and enough of them to keep all threads busy.
+/// Tiles that are large enough for fast products, and small enough to keep all threads busy.
 fn tiles(size: usize) -> Vec<Range<usize>> {
-    let length = (size / 16).clamp(128, 384);
-    (0..size).step_by(length).map(|start| start..size.min(start + length)).collect()
+    (0..size).step_by(TILE_LENGTH).map(|start| start..size.min(start + TILE_LENGTH)).collect()
 }
 
 /// All pairs of tiles in the upper triangle.
@@ -124,6 +51,14 @@ fn for_each<T: Send>(num_multiplications: usize, items: Vec<T>, work: impl Fn(T)
     } else {
         threads::for_each(items.into_iter(), work)
     }
+}
+
+/// The results of `work` for all items.
+fn map<T: Send, U: Send>(num_multiplications: usize, items: Vec<T>, work: impl Fn(T) -> U + Sync) -> Vec<U> {
+    let mut results: Vec<Option<U>> = items.iter().map(|_| None).collect();
+    let work = |(item, result): (T, &mut Option<U>)| *result = Some(work(item));
+    for_each(num_multiplications, zip(items, &mut results).collect(), work);
+    results.into_iter().flatten().collect()
 }
 
 /// Turns a covariance matrix into the inverse W of its Cholesky factor. W is lower triangular, and W^T W is the inverse
@@ -151,8 +86,8 @@ fn invert_small_factor(values: &mut [f64], size: usize) -> Option<()> {
 }
 
 /// The same for a large matrix, with tiles instead of single values. Only the upper triangle of `covariance` is used, and
-/// the result is only valid in the lower triangle of `out`.
-fn invert_factor(covariance: Part, out: Part) -> Option<()> {
+/// the result is only valid in the lower triangle of `out`, where all values must be zero at the start.
+fn invert_factor(kernel: Kernel, covariance: Part, out: Part) -> Option<()> {
     let size = out.num_rows;
     let tiles = tiles(size);
     // SAFETY: each thread only changes its own tile
@@ -160,42 +95,78 @@ fn invert_factor(covariance: Part, out: Part) -> Option<()> {
 
     for (k, tile) in tiles.iter().enumerate() {
         let length = tile.len();
+        let mut diagonal = vec![0.0; length * length];
         // SAFETY: no thread is running
-        let mut diagonal = unsafe { out.part(tile, tile).to_vec() };
+        unsafe { Part::all(diagonal.as_mut_ptr(), length, length).copy(out.part(tile, tile)) };
         invert_small_factor(&mut diagonal, length)?;
-        let diagonal = Part::all(diagonal.as_mut_ptr(), length, length);
-        unsafe { out.part(tile, tile).copy(diagonal) };
+        unsafe { out.part(tile, tile).copy(Part::all(diagonal.as_mut_ptr(), length, length)) };
+        let mut transposed: Vec<f64> =
+            (0..length).flat_map(|i| diagonal[i..].iter().step_by(length).copied()).collect();
+        let transposed = Part::all(transposed.as_mut_ptr(), length, length);
 
         // the tiles of W to the left, and those of the transposed Cholesky factor to the right
-        for_each(length * length * size, tiles.iter().filter(|&columns| columns != tile).collect(), |columns| unsafe {
-            // SAFETY: each thread only uses its own tiles, and the diagonal, which does not change
-            let mut old = out.part(tile, columns).to_vec();
-            let old = Part::all(old.as_mut_ptr(), length, columns.len());
-            out.part(tile, columns).set_to_product(0.0, 1.0, diagonal, old);
+        let row: Vec<[Packed; 2]> = map(length * length * size, tiles.iter().collect(), |columns| unsafe {
+            // SAFETY: each thread only uses its own tile, and `transposed`, which does not change
+            let out = out.part(tile, columns);
+            if columns != tile {
+                let mut product = vec![0.0; length * columns.len()];
+                let product = Part::all(product.as_mut_ptr(), length, columns.len());
+                kernel.add_product(product, 1.0, transposed, out);
+                out.copy(product);
+            }
+            kernel.pack(out)
         });
 
+        // subtract what the variables in `tile` explain
         let below = (k + 1..tiles.len()).flat_map(|i| (0..=k).chain(i..tiles.len()).map(move |j| (i, j)));
         for_each(length * size * size / 2, below.collect(), |(i, j)| unsafe {
-            // SAFETY: each thread only changes its own tiles, and only reads the rows of `tile`, which do not change
-            let (rows, columns) = (&tiles[i], &tiles[j]);
-            let (left, right) = (out.part(tile, rows).transposed(), out.part(tile, columns));
-            out.part(rows, columns).set_to_product(if j == k { 0.0 } else { 1.0 }, -1.0, left, right);
+            // SAFETY: each thread only changes its own tile
+            kernel.add_packed(out.part(&tiles[i], &tiles[j]), -1.0, &row[i][0], &row[j][1], i == j);
         });
     }
     Some(())
 }
 
-/// Add `rows^T * rows` to the upper triangle of `sums`.
+/// How many kernels for products this processor has. Number 0 is the fastest, and the others are only for tests.
 #[pyfunction]
-pub fn add_products(py: Python, mut sums: PyReadwriteArray2<f64>, rows: PyReadonlyArray2<f64>) -> PyResult<()> {
+pub fn num_kernels() -> usize {
+    kernels().len()
+}
+
+/// Subtract `means` from the columns of `rows`, and add `rows^T * rows` to the upper triangle of `sums`.
+#[pyfunction]
+#[pyo3(signature = (sums, rows, means, kernel = 0))]
+pub fn add_products(
+    py: Python,
+    mut sums: PyReadwriteArray2<f64>,
+    rows: PyReadonlyArray2<f64>,
+    means: PyReadonlyArray1<f64>,
+    kernel: usize,
+) -> PyResult<()> {
     let (num_rows, size) = rows.as_array().dim();
     let sums = Part::all(sums.as_slice_mut()?.as_mut_ptr(), size, size);
-    let rows = Part::all(rows.as_slice()?.as_ptr().cast_mut(), num_rows, size);
-    let all = 0..num_rows;
+    let rows = rows.as_slice()?;
+    let (means, kernel, tiles) = (means.as_slice()?, kernels()[kernel], tiles(size));
     py.detach(|| {
-        for_each(num_rows * size * size / 2, upper_pairs(&tiles(size)), |(i, j)| unsafe {
-            // SAFETY: each thread only changes its own tile of `sums`, and `rows` does not change
-            sums.part(i, j).set_to_product(1.0, 1.0, rows.part(&all, i).transposed(), rows.part(&all, j));
+        let packed: Vec<Vec<[Packed; 2]>> = map(10 * num_rows * size, tiles.iter().collect(), |columns| {
+            let means = &means[columns.clone()];
+            let mut centered = vec![0.0; MAX_DEPTH * columns.len()];
+            let pack = |block: Range<usize>| {
+                for (i, out) in zip(block.clone(), centered.chunks_exact_mut(columns.len())) {
+                    let row = &rows[i * size..][columns.clone()];
+                    zip(out, zip(row, means)).for_each(|(out, (value, mean))| *out = value - mean);
+                }
+                // SAFETY: only this thread uses `centered`
+                unsafe { kernel.pack(Part::all(centered.as_mut_ptr(), block.len(), columns.len())) }
+            };
+            blocks(num_rows).map(pack).collect()
+        });
+        let pairs = (0..tiles.len()).flat_map(|j| (0..=j).map(move |i| (i, j)));
+        for_each(num_rows * size * size / 2, pairs.collect(), |(i, j)| {
+            for ([left, _], [_, right]) in zip(&packed[i], &packed[j]) {
+                // SAFETY: each thread only changes its own tile
+                unsafe { kernel.add_packed(sums.part(&tiles[i], &tiles[j]), 1.0, left, right, i == j) };
+            }
         })
     });
     Ok(())
@@ -240,7 +211,7 @@ pub fn inverse_cholesky_factor<'py>(
     // SAFETY: the array was just created, so nobody else has a reference to it
     let factor = unsafe { result.as_slice_mut()? };
     let is_accurate = py.detach(|| {
-        invert_factor(corr, Part::all(factor.as_mut_ptr(), size, size))?;
+        invert_factor(kernels()[0], corr, Part::all(factor.as_mut_ptr(), size, size))?;
         (0..size).for_each(|k| factor[k * size + k + 1..(k + 1) * size].fill(0.0));
         inflation(factor, size).iter().all(|&value| value < max_inflation).then_some(())
     });
@@ -267,7 +238,7 @@ pub fn strong_partial_correlations<'py>(
     let size = factor.as_array().nrows();
     let factor = factor.as_slice()?;
     let scale: Vec<f64> = inflation(factor, size).iter().map(|value| value.sqrt()).collect();
-    let factor = Part::all(factor.as_ptr().cast_mut(), size, size);
+    let (kernel, factor) = (kernels()[0], Part::all(factor.as_ptr().cast_mut(), size, size));
     let result = PyArray2::<bool>::zeros(py, [size, size], false);
     // SAFETY: the array was just created, so nobody else has a reference to it
     let strong = Shared(unsafe { result.as_slice_mut()? }.as_mut_ptr());
@@ -278,8 +249,8 @@ pub fn strong_partial_correlations<'py>(
             let part = columns.start..size;
             // SAFETY: only this thread uses `precision`, and `factor` does not change
             unsafe {
-                let (left, right) = (factor.part(&part, rows).transposed(), factor.part(&part, columns));
-                Part::all(precision.as_mut_ptr(), rows.len(), columns.len()).set_to_product(0.0, 1.0, left, right);
+                let out = Part::all(precision.as_mut_ptr(), rows.len(), columns.len());
+                kernel.add_product(out, 1.0, factor.part(&part, rows), factor.part(&part, columns));
             }
             for (i, precision) in zip(rows.clone(), precision.chunks_exact(columns.len())) {
                 for (j, value) in zip(columns.clone(), precision) {

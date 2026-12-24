@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ground_truth import GroundTruth, random_graphs
+from ground_truth import GroundTruth, gen_mixed_data, random_graphs
 from rcd import l_marvel, marvel, rol_hc, rsl_d, rsl_w
 from rcd.l_marvel.l_marvel import _LMarvel
 from rcd.marvel.marvel import _Marvel
@@ -15,7 +15,7 @@ from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.rsl.rsl_w import _RSLBoundedClique
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb_gaussian, f1_score_edges
+from rcd.utilities.utils import compute_mb_gaussian, f1_score_edges, get_clique_number
 
 LEARNERS = {
     "rsl_d": _RSLDiamondFree,
@@ -56,6 +56,24 @@ def test_markov_boundaries_stay_correct(name):
         assert_markov_boundaries_stay_correct(LEARNERS[name](truth.ci_test, truth.data, truth.find_mb), truth)
 
 
+@pytest.mark.parametrize("name", LEARNERS)
+def test_separating_sets(name):
+    """After the run there is a valid separating set for all variables that are not neighbors."""
+
+    for truth in random_graphs(30, num_vars=7, edge_prob=0.25, num_latent=2 if name == "l_marvel" else 0):
+        clique_num = get_clique_number(truth.skeleton)
+        if truth.has_diamond() or clique_num > 3:
+            continue
+        for learner in (
+            LEARNERS[name](truth.ci_test, truth.data, truth.find_mb),
+            LEARNERS[name](truth.prepare_fast_ci_test(), truth.data),
+        ):
+            if name == "rsl_w":
+                learner.clique_num = clique_num
+            learner.run()
+            assert all(truth.ci_test(x, y, learner.get_sep_set(x, y)) for x, y in nx.non_edges(learner.skeleton))
+
+
 def test_l_marvel_updates_markov_boundaries_along_longer_collider_paths():
     """In Y -> V <-> X <- Z, removing X takes Y and Z out of each other's Markov boundary.
 
@@ -92,7 +110,9 @@ def test_queues_contain_every_variable_whose_markov_boundary_changed():
 
     np.random.seed(2308)
     for _ in range(30):
-        learner = _Marvel(partial(fisher_z, significance_level=0.05), gen_gaussian_data(gen_er_dag_adj_mat(10, 0.4), 100))
+        learner = _Marvel(
+            partial(fisher_z, significance_level=0.05), gen_gaussian_data(gen_er_dag_adj_mat(10, 0.4), 100)
+        )
         find_removable = learner.find_removable
 
         def checked_find_removable(learner=learner, find_removable=find_removable):
@@ -183,14 +203,8 @@ def test_fewer_samples_than_variables(ci_test):
 
 @pytest.mark.parametrize("name", ALGORITHMS)
 def test_automatic_ci_test(name, capsys):
-    """Learn 0 -> 2 <- 1 and 2 -> 3 from numbers and text."""
-
-    rng = np.random.default_rng(0)
-    x, y, noise, other_noise = rng.normal(size=(4, 1000))
-    z = np.where(x**2 + y + 0.5 * noise > 1, "yes", "no")
-    data = pd.DataFrame({"x": x, "y": y, "z": z, "w": (z == "yes") + 0.5 * other_noise})
-    learned = ALGORITHMS[name]("auto", data)
-    assert {frozenset(edge) for edge in learned.edges} == {frozenset(edge) for edge in [(0, 2), (1, 2), (2, 3)]}
+    learned = ALGORITHMS[name]("auto", gen_mixed_data())
+    assert nx.utils.edges_equal(learned.edges, [(0, 2), (1, 2), (2, 3)])
     assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.05")
 
 

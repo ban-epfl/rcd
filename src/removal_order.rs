@@ -49,7 +49,7 @@ impl HillClimb<'_> {
 
     /// Cost of removing `var` when `num_left` variables are left. `row` is its row of W. Its squares are added to
     /// `sums`, which then is its row of S.
-    fn cost(&mut self, var: usize, row: &[f64], sums: &mut [f64], num_left: usize) -> usize {
+    fn cost(&mut self, var: usize, row: &[f64], sums: &mut [f64], num_left: usize) -> PyResult<usize> {
         let critical = if num_left > 1 { self.boundary_critical[num_left - 2] } else { f64::INFINITY };
         let mut num_strong = 0;
         for (sum, value) in sums.iter_mut().zip(row) {
@@ -58,21 +58,23 @@ impl HillClimb<'_> {
         }
         if num_strong <= 1 {
             // only the variable itself
-            return 0;
+            return Ok(0);
         }
         let strong = (0..row.len()).filter(|&j| row[j] * row[j] > critical * sums[j]);
         let mut mb: Vec<usize> = strong.map(|j| self.variables[j]).filter(|&v| v != var).collect();
         if mb.len() < 2 {
-            return mb.len();
+            return Ok(mb.len());
         }
         mb.sort_unstable();
         mb.insert(0, var);
         if let Some(&cost) = self.known_costs.get(&mb) {
-            return cost;
+            return Ok(cost);
         }
+        // this can take long in total, and the user may have pressed Ctrl-C
+        self.corr.py().check_signals()?;
         let cost = self.count_neighbors(&mb);
         self.known_costs.insert(mb, cost);
-        cost
+        Ok(cost)
     }
 
     /// Number of neighbors of the first variable. The others are its Markov boundary (Proposition 40).
@@ -84,20 +86,21 @@ impl HillClimb<'_> {
         left_out[1..].iter().filter(|left_out| left_out.is_none()).count()
     }
 
-    fn compute_all_costs(&mut self) {
+    fn compute_all_costs(&mut self) -> PyResult<()> {
         let n = self.size();
         let mut sums = vec![0.0; n];
         for k in 0..n {
             let row = self.w[k * n..k * n + k + 1].to_vec();
-            let cost = self.cost(self.variables[k], &row, &mut sums[..=k], k + 1);
+            let cost = self.cost(self.variables[k], &row, &mut sums[..=k], k + 1)?;
             self.costs[k] = cost;
             self.s[k * n..k * n + k + 1].copy_from_slice(&sums[..=k]);
         }
+        Ok(())
     }
 
     /// Swap the variable at position `q` with the first of the `max_swaps` variables after it in the removal order
     /// that lowers the total cost. Returns whether there is one.
-    fn improve(&mut self, q: usize, max_swaps: usize) -> bool {
+    fn improve(&mut self, q: usize, max_swaps: usize) -> PyResult<bool> {
         let n = self.size();
         let row_of = |k: usize| k * n..k * n + q + 1;
         let lowest = q.saturating_sub(max_swaps);
@@ -122,7 +125,7 @@ impl HillClimb<'_> {
                 sums[..p].copy_from_slice(&self.s[row_of(p - 1)][..p]);
             }
             let mut new_rows = vec![moved.clone()];
-            let mut new_costs = vec![self.cost(self.variables[q], &moved, &mut sums, p + 1)];
+            let mut new_costs = vec![self.cost(self.variables[q], &moved, &mut sums, p + 1)?];
             let mut new_cost = new_costs[0];
 
             let mut last = given_moved[q - 1 - p].clone();
@@ -137,7 +140,7 @@ impl HillClimb<'_> {
                 } else {
                     (self.variables[p], std::mem::take(&mut last))
                 };
-                let cost = self.cost(var, &row, &mut sums, i + 1);
+                let cost = self.cost(var, &row, &mut sums, i + 1)?;
                 new_cost += cost;
                 new_costs.push(cost);
                 new_rows.push(row);
@@ -145,10 +148,10 @@ impl HillClimb<'_> {
             if new_cost < old_cost {
                 self.swap(p, q, &new_rows);
                 self.costs[p..=q].copy_from_slice(&new_costs);
-                return true;
+                return Ok(true);
             }
         }
-        false
+        Ok(false)
     }
 
     fn swap(&mut self, p: usize, q: usize, new_rows: &[Vec<f64>]) {
@@ -198,12 +201,12 @@ pub fn improve_removal_order(
         costs: vec![0; n],
         known_costs: HashMap::new(),
     };
-    climb.compute_all_costs();
+    climb.compute_all_costs()?;
 
     let mut num_swaps = 0;
     let mut q = n.saturating_sub(1);
     while q > 0 && num_swaps < max_iters {
-        if climb.improve(q, max_swaps) {
+        if climb.improve(q, max_swaps)? {
             num_swaps += 1;
             // for variables that are removed even earlier, no swap helped before, and nothing changed since
             q = (q + max_swaps).min(n - 1);

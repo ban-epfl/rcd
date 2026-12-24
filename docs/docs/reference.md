@@ -1,6 +1,7 @@
 # Code reference
 
-Every algorithm is a module with one public function, `learn_and_get_skeleton`:
+Every algorithm is a module with the public functions `learn_and_get_skeleton` and `learn_and_get_cpdag`, or
+`learn_and_get_pag` for L-MARVEL:
 
 - [RSL-D](code-reference/rsl-d.md), for graphs without diamonds
 - [RSL-W](code-reference/rsl-w.md), for graphs with a bounded clique number
@@ -10,10 +11,13 @@ Every algorithm is a module with one public function, `learn_and_get_skeleton`:
 
 The functions they work with:
 
+- [Edge directions](code-reference/orientation.md), from a skeleton to a CPDAG
+- [Edge directions with latent variables](code-reference/pag.md), from a skeleton to a PAG
 - [CI tests](code-reference/ci-tests.md), for numeric and categorical data, and the automatic choice between them
 - [Prepared CI tests](code-reference/prepared-ci-tests.md), which make the algorithms fast, and can do that for your own tests
 - [Data generation](code-reference/data-generation.md), random graphs and synthetic data
 - [Utilities](code-reference/utilities.md), Markov boundaries and evaluation
 
 RSL-D, RSL-W, MARVEL and L-MARVEL share the same recursion, the [recursive learner](code-reference/recursive-learner.md).
-A new recursive algorithm only has to define when a variable is removable and how to find its neighbors.
+A new recursive algorithm only has to define when a variable is removable, and optionally a faster way to find its
+neighbors.

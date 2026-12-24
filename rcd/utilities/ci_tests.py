@@ -34,6 +34,24 @@ def is_d_separated(graph: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
     return nx.is_d_separator(graph, {x}, {y}, set(z))
 
 
+def is_m_separated(mag: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
+    """Return whether ``x`` and ``y`` are m-separated by ``z`` in a MAG.
+
+    This is d-separation for graphs with ``<->`` edges. The MAG has to be in the format of ``rcd.utilities.pag``. A PAG
+    does not work, because its circles leave open which variables are colliders.
+    """
+
+    if any(mark == "o" for _, _, mark in mag.edges(data="mark")):
+        raise ValueError("m-separation is defined for MAGs, but this graph has circles.")
+
+    # a <-> b has the same meaning as a latent common cause of a and b
+    dag = nx.empty_graph(mag.nodes, create_using=nx.DiGraph)
+    for a, b in mag.edges:
+        if mag[a][b]["mark"] == ">":
+            dag.add_edge(a if mag[b][a]["mark"] == "-" else frozenset((a, b)), b)
+    return is_d_separated(dag, x, y, z)
+
+
 def get_perfect_ci_test(adj_mat: np.ndarray) -> CiTest:
     """Return a CI test that never makes mistakes, because it reads the answer from the true causal graph.
 
@@ -68,11 +86,12 @@ def fisher_z(
 
 
 def _prepare_fisher_z(
-    data: np.ndarray | pd.DataFrame, local_search: bool = False, **options
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01, local_search: bool = False
 ) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
-    critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), options.get("significance_level", 0.01))
-    return PreparedPartialCorrelationTest(partial(fisher_z, **options), data, critical, local_search)
+    critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), significance_level)
+    test = partial(fisher_z, significance_level=significance_level)
+    return PreparedPartialCorrelationTest(test, data, critical, local_search)
 
 
 fisher_z.prepare = _prepare_fisher_z
@@ -102,13 +121,17 @@ def pearsonr(
     return bool(p_value >= significance_level)
 
 
-def _prepare_pearsonr(data: np.ndarray | pd.DataFrame, **options) -> PreparedPartialCorrelationTest:
+def _prepare_pearsonr(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.05
+) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
     dof = len(data) - np.arange(data.shape[1]) - 2
-    largest_t = stats.t.isf(options.get("significance_level", 0.05) / 2, np.maximum(dof, 1))
+    largest_t = stats.t.isf(significance_level / 2, np.maximum(dof, 1))
+    # this is t / sqrt(t^2 + dof), also for an infinite t
+    critical = np.sin(np.arctan2(largest_t, np.sqrt(np.maximum(dof, 1))))
     # without degrees of freedom there is no p-value, and nothing counts as independent
-    critical = np.where(dof > 0, largest_t / np.hypot(largest_t, np.sqrt(np.maximum(dof, 1))), -1)
-    return PreparedPartialCorrelationTest(partial(pearsonr, **options), data, critical)
+    critical = np.where(dof > 0, critical, -1)
+    return PreparedPartialCorrelationTest(partial(pearsonr, significance_level=significance_level), data, critical)
 
 
 pearsonr.prepare = _prepare_pearsonr
@@ -175,12 +198,12 @@ def power_divergence(
     return bool(p_value >= significance_level)
 
 
-def _prepare_power_divergence(data: np.ndarray | pd.DataFrame, **options) -> PreparedCiTest:
-    test = partial(power_divergence, **options)
-    lambda_ = options.get("lambda_", "cressie-read")
-    lambda_ = _LAMBDAS.get(lambda_, lambda_)
+def _prepare_power_divergence(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.05, *, lambda_: float | str = "cressie-read"
+) -> PreparedCiTest:
+    test = partial(power_divergence, significance_level=significance_level, lambda_=lambda_)
     try:
-        return PreparedPowerDivergenceTest(test, data, lambda_, options.get("significance_level", 0.05))
+        return PreparedPowerDivergenceTest(test, data, _LAMBDAS.get(lambda_, lambda_), significance_level)
     except ValueError:  # a variable has too many different values
         return PreparedCiTest(test, data)
 
@@ -240,9 +263,11 @@ def additive_regression(
     return prepared.is_independent(x, y, z)
 
 
-def _prepare_additive_regression(data: np.ndarray | pd.DataFrame, **options) -> PreparedAdditiveRegression:
-    level = options.get("significance_level", 0.01)
-    return PreparedAdditiveRegression(partial(additive_regression, **options), data, level)
+def _prepare_additive_regression(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01
+) -> PreparedAdditiveRegression:
+    test = partial(additive_regression, significance_level=significance_level)
+    return PreparedAdditiveRegression(test, data, significance_level)
 
 
 additive_regression.prepare = _prepare_additive_regression
@@ -272,7 +297,7 @@ class ChosenCiTest:
         if self.function is fisher_z:
             # with more samples than this, total conditioning is slightly more accurate
             local_search = len(data) < 20 * data.shape[1]
-            return fisher_z.prepare(data, local_search=local_search, significance_level=self.significance_level)
+            return fisher_z.prepare(data, self.significance_level, local_search)
         return prepare_ci_test(partial(self.function, significance_level=self.significance_level), data)
 
     def _convert(self, data: np.ndarray | pd.DataFrame) -> np.ndarray | pd.DataFrame:
