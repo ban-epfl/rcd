@@ -10,8 +10,8 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
-from rcd.prepared_ci_test import PreparedCiTest
 from rcd.recursive_learner import RecursiveLearner
+from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
@@ -46,6 +46,29 @@ def learn_and_get_skeleton(
     return rsl_d.skeleton
 
 
+def learn_and_get_cpdag(
+    ci_test: CiTest,
+    data: np.ndarray | pd.DataFrame,
+    find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+) -> nx.DiGraph:
+    """Learn the CPDAG of a causal graph with RSL-D, which is the skeleton with edge directions where possible.
+
+    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
+    additional CI tests, all given at most one variable. If the graph has diamonds, there can be extra
+    edges, and then also wrong directions.
+
+    Returns
+    -------
+    nx.DiGraph
+        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
+        in each direction. See ``rcd.utilities.orientation``.
+    """
+
+    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
+    rsl_d.run()
+    return orient_skeleton(rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test)
+
+
 class _RSLDiamondFree(RecursiveLearner):
     """RSL-D. The recursion itself is in ``RecursiveLearner``."""
 
@@ -55,9 +78,15 @@ class _RSLDiamondFree(RecursiveLearner):
         return not self.prepared_ci_test.any_independent(self.get_markov_boundary(var), given=[var])
 
     def find_neighbors(self, var: int) -> list[int]:
-        """Return the neighbors of a removable variable."""
+        """Split the Markov boundary of a removable variable into neighbors and co-parents (Proposition 40).
 
-        return find_neighbors_diamond_free(self.prepared_ci_test, var, self.get_markov_boundary(var))
+        Y is a co-parent if removing some Z from the conditioning set makes it independent of ``var``. Z is then their
+        only common child.
+        """
+
+        mb = self.get_markov_boundary(var)
+        self.sep_sets[var] = self.prepared_ci_test.find_co_parents(var, mb, num_left_out=1)
+        return [y for y in mb if y not in self.sep_sets[var]]
 
     def find_affected_vars(self, var: int, neighbors: list[int]) -> list[int]:
         """Return the variables that might leave each other's Markov boundary once ``var`` is removed.
@@ -68,14 +97,3 @@ class _RSLDiamondFree(RecursiveLearner):
 
         has_co_parents = len(self.get_markov_boundary(var)) > len(neighbors)
         return [] if has_co_parents else neighbors
-
-
-def find_neighbors_diamond_free(ci_test: PreparedCiTest, var: int, mb: list[int]) -> list[int]:
-    """Split the Markov boundary ``mb`` of ``var`` into neighbors and co-parents (Proposition 40).
-
-    Y is a co-parent if removing some Z from the conditioning set makes it independent of ``var``. Z is then their
-    only common child.
-    """
-
-    co_parents = ci_test.find_co_parents(var, mb, num_left_out=1)
-    return [y for y in mb if y not in co_parents]

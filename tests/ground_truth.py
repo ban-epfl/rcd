@@ -9,6 +9,7 @@ from itertools import combinations
 import networkx as nx
 import numpy as np
 
+from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.utilities.ci_tests import get_perfect_ci_test
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat
 from rcd.utilities.utils import compute_mb
@@ -32,6 +33,26 @@ class GroundTruth:
         """Perfect CI test that remembers its answers, since the algorithms ask many questions more than once."""
 
         return self.is_independent(min(x, y), max(x, y), frozenset(cond_set))
+
+    def prepare_fast_ci_test(self) -> PreparedPartialCorrelationTest:
+        """Return the fast version of a perfect CI test, to check the compiled code.
+
+        It uses data in which the correlations are exactly the true ones, for a random linear model.
+        """
+
+        shape = self.adj_mat.shape
+        weights = self.adj_mat * np.random.uniform(0.5, 1, shape) * np.random.choice([-1, 1], shape)
+        noise = np.random.normal(size=(2 * len(weights) + 1, len(weights) + 1))
+        noise[:, 0] = 1
+        noise = np.linalg.qr(noise).Q[:, 1:]  # now all correlations and means are zero
+        data = noise @ np.linalg.inv(np.eye(len(weights)) - weights)
+
+        prepared = PreparedPartialCorrelationTest(
+            self.ci_test, data[:, : self.num_observed], critical=np.full(self.num_observed, 1e-6)
+        )
+        # the tests for the Markov boundaries find any dependence if there are this many samples
+        prepared.data = np.broadcast_to(self.data, (10**12, self.num_observed))
+        return prepared
 
     def find_mb(self, data: np.ndarray) -> np.ndarray:
         """Compute the true Markov boundaries among the columns of ``data``."""
@@ -74,6 +95,30 @@ class GroundTruth:
             for a in self.dag.predecessors(d)
             for b, c in combinations(self.dag.predecessors(d), 2)
         )
+
+
+def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
+    """Return the CPDAG of ``dag``, by going through all equivalent DAGs.
+
+    Two DAGs are equivalent if and only if reversing covered edges, one at a time, turns one into the other
+    (Chickering, 1995). An edge a -> b is covered if b has the same parents as a, plus a itself. Unlike the code we
+    test, this does not use v-structures, separating sets or Meek rules.
+    """
+
+    equivalent_dags = {frozenset(dag.edges)}
+    to_visit = list(equivalent_dags)
+    while to_visit:
+        edges = to_visit.pop()
+        parents = {v: {a for a, b in edges if b == v} for v in dag}
+        for a, b in edges:
+            reversed_dag = edges - {(a, b)} | {(b, a)}
+            if parents[b] == parents[a] | {a} and reversed_dag not in equivalent_dags:
+                equivalent_dags.add(reversed_dag)
+                to_visit.append(reversed_dag)
+
+    cpdag = nx.empty_graph(dag.nodes, create_using=nx.DiGraph)
+    cpdag.add_edges_from(edge for edges in equivalent_dags for edge in edges)
+    return cpdag
 
 
 def random_graphs(num_graphs: int, num_vars: int, edge_prob: float, num_latent: int = 0) -> Iterator[GroundTruth]:

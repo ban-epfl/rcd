@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from rcd.recursive_learner import RecursiveLearner
+from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
@@ -49,6 +50,29 @@ def learn_and_get_skeleton(
     return rsl_w.skeleton
 
 
+def learn_and_get_cpdag(
+    ci_test: CiTest,
+    data: np.ndarray | pd.DataFrame,
+    clique_num: int,
+    find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+) -> nx.DiGraph:
+    """Learn the CPDAG of a causal graph with RSL-W, which is the skeleton with edge directions where possible.
+
+    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
+    additional CI tests, all given at most one variable.
+
+    Returns
+    -------
+    nx.DiGraph
+        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
+        in each direction. See ``rcd.utilities.orientation``.
+    """
+
+    rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
+    rsl_w.run()
+    return orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set, rsl_w.ci_test)
+
+
 class _RSLBoundedClique(RecursiveLearner):
     """RSL-W. The recursion itself is in ``RecursiveLearner``."""
 
@@ -82,5 +106,5 @@ class _RSLBoundedClique(RecursiveLearner):
         """
 
         mb = self.get_markov_boundary(var)
-        co_parents = self.prepared_ci_test.find_co_parents(var, mb, num_left_out=self.clique_num - 1)
-        return [y for y in mb if y not in co_parents]
+        self.sep_sets[var] = self.prepared_ci_test.find_co_parents(var, mb, num_left_out=self.clique_num - 1)
+        return [y for y in mb if y not in self.sep_sets[var]]

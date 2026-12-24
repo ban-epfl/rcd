@@ -6,14 +6,15 @@ numbers refer to that paper.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import networkx as nx
 import numpy as np
 import pandas as pd
 
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
-from rcd.rsl.rsl_d import _RSLDiamondFree, find_neighbors_diamond_free
+from rcd.rsl.rsl_d import _RSLDiamondFree
+from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
@@ -58,29 +59,79 @@ def learn_and_get_skeleton(
         The learned skeleton. Node ``i`` is the variable in column ``i``.
     """
 
-    prepared_ci_test = prepare_ci_test(ci_test, data)
+    ci_test = prepare_ci_test(ci_test, data)
+    skeleton, _ = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
+    return skeleton
+
+
+def learn_and_get_cpdag(
+    ci_test: CiTest,
+    data: np.ndarray | pd.DataFrame,
+    max_iters: int,
+    max_swaps: int,
+    initial_r_order: Sequence[int] | None = None,
+    find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+) -> nx.DiGraph:
+    """Learn the CPDAG of a causal graph with ROL-HC, which is the skeleton with edge directions where possible.
+
+    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
+    additional CI tests, all given at most one variable. If the graph has diamonds, there can be extra
+    edges, and then also wrong directions.
+
+    Returns
+    -------
+    nx.DiGraph
+        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
+        in each direction. See ``rcd.utilities.orientation``.
+    """
+
+    ci_test = prepare_ci_test(ci_test, data)
+    skeleton, get_sep_set = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
+    return orient_skeleton(skeleton, get_sep_set, ci_test.is_independent)
+
+
+def _learn(
+    ci_test: PreparedCiTest,
+    max_iters: int,
+    max_swaps: int,
+    initial_r_order: Sequence[int] | None,
+    find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None,
+) -> tuple[nx.Graph, Callable[[int, int], set[int]]]:
+    """Return the skeleton, and a function that returns a separating set for two variables that are not neighbors."""
+
     if initial_r_order is None:
-        initial_r_order = _RSLDiamondFree(prepared_ci_test, data, find_markov_boundary_matrix_fun).run()
+        initial_r_order = _RSLDiamondFree(ci_test, ci_test.data, find_markov_boundary_matrix_fun).run()
     r_order = np.asarray(initial_r_order).tolist()
-    if sorted(r_order) != list(range(data.shape[1])):
+    if sorted(r_order) != list(range(ci_test.data.shape[1])):
         raise ValueError("initial_r_order must contain every column index exactly once.")
 
+    better_order = None
     if find_markov_boundary_matrix_fun is None:
-        better_order = prepared_ci_test.improve_removal_order(r_order, max_iters, max_swaps)
-        if better_order is not None:
-            return learn_skeleton(prepared_ci_test, better_order)
+        better_order = ci_test.improve_removal_order(r_order, max_iters, max_swaps)
+    if better_order is not None:
+        r_order = better_order
+        boundaries = ci_test.find_markov_boundaries_along(r_order)
+        sep_sets = [ci_test.find_co_parents(var, mb, num_left_out=1) for var, mb in zip(r_order, boundaries)]
+    else:
+        rol_hc = _ROLHillClimb(ci_test, find_markov_boundary_matrix_fun)
+        r_order = rol_hc.improve_order(r_order, max_iters, max_swaps)
+        boundaries, sep_sets = zip(*(rol_hc.find_co_parents(var, r_order[t:]) for t, var in enumerate(r_order)))
 
-    rol_hc = _ROLHillClimb(prepared_ci_test, find_markov_boundary_matrix_fun)
-    return rol_hc.learn_skeleton(rol_hc.improve_order(r_order, max_iters, max_swaps))
-
-
-def learn_skeleton(ci_test: PreparedCiTest, r_order: list[int]) -> nx.Graph:
-    """Learn the skeleton that belongs to an order (Algorithm 3)."""
-
+    # Algorithm 3
     skeleton = nx.empty_graph(len(r_order))
-    for var, mb in zip(r_order, ci_test.find_markov_boundaries_along(r_order), strict=True):
-        skeleton.add_edges_from((var, neighbor) for neighbor in find_neighbors_diamond_free(ci_test, var, mb))
-    return skeleton
+    for t, var in enumerate(r_order):
+        skeleton.add_edges_from((var, y) for y in boundaries[t] if y not in sep_sets[t])
+
+    position = {var: t for t, var in enumerate(r_order)}
+
+    def get_sep_set(x: int, y: int) -> set[int]:
+        """This works like ``RecursiveLearner.get_sep_set``."""
+
+        first, other = sorted((x, y), key=position.get)
+        t = position[first]
+        return sep_sets[t].get(other, set(boundaries[t]))
+
+    return skeleton, get_sep_set
 
 
 class _ROLHillClimb:
@@ -98,8 +149,9 @@ class _ROLHillClimb:
                 ci_test.data[:, variables]
             )
 
-        # neighbors that were already computed, since the hill climbing looks at the same situations many times
-        self.known_neighbors: dict[tuple[int, tuple[int, ...]], list[int]] = {}
+        # Markov boundaries and co-parents that were already computed, since the hill climbing looks at the same
+        # situations many times
+        self.known_co_parents: dict[tuple[int, tuple[int, ...]], tuple[list[int], dict[int, set[int]]]] = {}
 
     def improve_order(self, r_order: list[int], max_iters: int, max_swaps: int) -> list[int]:
         """Hill climbing of Algorithm 10. Returns an order whose cost is at most that of ``r_order``."""
@@ -131,32 +183,26 @@ class _ROLHillClimb:
         Swapping the variables at ``a`` and ``b`` only changes the costs at these positions, both ends included.
         """
 
-        return [len(self.find_neighbors(r_order[t], r_order[t:])) for t in range(a, b + 1)]
+        co_parents = [self.find_co_parents(r_order[t], r_order[t:]) for t in range(a, b + 1)]
+        return [len(mb) - len(sep_sets) for mb, sep_sets in co_parents]
 
-    def learn_skeleton(self, r_order: list[int]) -> nx.Graph:
-        """Learn the skeleton that belongs to an order (Algorithm 3)."""
+    def find_co_parents(self, var: int, remaining: list[int]) -> tuple[list[int], dict[int, set[int]]]:
+        """Return the Markov boundary of ``var`` among ``remaining``, and a separating set for each co-parent in it.
 
-        skeleton = nx.empty_graph(len(r_order))
-        for t, var in enumerate(r_order):
-            skeleton.add_edges_from((var, neighbor) for neighbor in self.find_neighbors(var, r_order[t:]))
-        return skeleton
-
-    def find_neighbors(self, var: int, remaining: list[int]) -> list[int]:
-        """Return the neighbors of ``var`` when only the variables in ``remaining`` are left (Proposition 40).
-
-        The Markov boundary is computed from scratch. Updating it after each removal, like the other algorithms do,
-        is only valid when the removed variables are removable, and here the order is arbitrary.
+        The other variables in the Markov boundary are the neighbors (Proposition 40). The Markov boundary is computed
+        from scratch. Updating it after each removal, like the other algorithms do, is only valid when the removed
+        variables are removable, and here the order is arbitrary.
         """
 
         remaining = sorted(remaining)
         key = (var, tuple(remaining))
         if len(remaining) == 1:
-            return []
-        if key not in self.known_neighbors:
+            return [], {}
+        if key not in self.known_co_parents:
             is_in_boundary = self.find_markov_boundary_matrix(remaining)[remaining.index(var)]
             mb = [remaining[i] for i in np.flatnonzero(is_in_boundary) if remaining[i] != var]
-            self.known_neighbors[key] = find_neighbors_diamond_free(self.ci_test, var, mb)
-        return self.known_neighbors[key]
+            self.known_co_parents[key] = mb, self.ci_test.find_co_parents(var, mb, num_left_out=1)
+        return self.known_co_parents[key]
 
 
 def swap(order: list[int], a: int, b: int) -> list[int]:

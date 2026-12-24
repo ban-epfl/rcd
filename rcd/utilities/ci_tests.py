@@ -28,6 +28,24 @@ def is_d_separated(graph: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
     return nx.is_d_separator(graph, {x}, {y}, set(z))
 
 
+def is_m_separated(mag: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
+    """Return whether ``x`` and ``y`` are m-separated by ``z`` in a MAG.
+
+    This is d-separation for graphs with ``<->`` edges. The MAG has to be in the format of ``rcd.utilities.pag``. A PAG
+    does not work, because its circles leave open which variables are colliders.
+    """
+
+    if any(mark == "o" for _, _, mark in mag.edges(data="mark")):
+        raise ValueError("m-separation is defined for MAGs, but this graph has circles.")
+
+    # a <-> b has the same meaning as a latent common cause of a and b
+    dag = nx.empty_graph(mag.nodes, create_using=nx.DiGraph)
+    for a, b in mag.edges:
+        if mag[a][b]["mark"] == ">":
+            dag.add_edge(a if mag[b][a]["mark"] == "-" else frozenset((a, b)), b)
+    return is_d_separated(dag, x, y, z)
+
+
 def get_perfect_ci_test(adj_mat: np.ndarray) -> CiTest:
     """Return a CI test that never makes mistakes, because it reads the answer from the true causal graph.
 

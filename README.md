@@ -1,7 +1,8 @@
 # Recursive Causal Discovery (RCD)
 
-RCD is a Python package that learns the skeleton of a causal graph from observational data, that is, which variables
-are connected by an edge. It implements the algorithms of our paper
+RCD is a Python package that learns a causal graph from observational data: which variables are connected by an edge
+(the skeleton), and the directions of the edges as far as CI tests can determine them (the CPDAG, or the PAG if there
+are latent variables). It implements the algorithms of our paper
 [*Recursive Causal Discovery*](https://www.jmlr.org/papers/v26/24-0384.html) (JMLR 2025).
 
 The algorithms find a variable that can be removed without changing the rest of the graph, learn its neighbors, remove
@@ -58,16 +59,87 @@ named_skeleton = nx.relabel_nodes(skeleton, dict(enumerate(data.columns)))
 adjacency_matrix = nx.to_numpy_array(skeleton)
 ```
 
+## Edge directions
+
+`learn_and_get_cpdag` takes the same arguments as `learn_and_get_skeleton`, but also returns the directions of the
+edges. It needs some additional CI tests, all given at most one variable:
+
+```python
+from rcd.utilities.orientation import dag_to_cpdag
+
+cpdag = rsl_d.learn_and_get_cpdag(ci_test, data)
+
+directed_edges = [(a, b) for a, b in cpdag.edges if not cpdag.has_edge(b, a)]
+undirected_edges = cpdag.to_undirected(reciprocal=True).edges
+skeleton = cpdag.to_undirected()
+
+# compare it with the true one: how many edges are missing, extra, or have the wrong direction?
+true_cpdag = dag_to_cpdag(nx.from_numpy_array(adj_mat, create_using=nx.DiGraph))
+wrong_edges = nx.to_numpy_array(cpdag) != nx.to_numpy_array(true_cpdag)
+print(np.triu(wrong_edges | wrong_edges.T).sum(), "wrong edges")
+```
+
+Several causal graphs can have exactly the same independencies, for example `X -> Y -> Z` and `X <- Y <- Z`, and no CI
+test can tell them apart. The CPDAG (completed partially directed acyclic graph) represents all of them. An edge is
+directed if it has the same direction in all of these graphs, and undirected if it does not. The result is a networkx
+`DiGraph`, in which an undirected edge is stored as two edges, one in each direction.
+
+On real data the CI tests make mistakes, and their results can contradict each other. You still get a CPDAG that belongs
+to at least one causal graph, but not all of its edges then agree with all tests.
+
+## Latent variables
+
+If some common causes of your variables are not in the data, use `l_marvel`. A CPDAG cannot represent latent variables,
+so it has `learn_and_get_pag` instead of `learn_and_get_cpdag`:
+
+```python
+from rcd import l_marvel
+from rcd.utilities.pag import dag_to_mag, mag_to_pag
+
+# the algorithm only gets to see the first 50 variables
+observed = range(50)
+pag = l_marvel.learn_and_get_pag(ci_test, data.iloc[:, observed])
+skeleton = pag.to_undirected()
+
+for a, b in skeleton.edges:
+    mark_a, mark_b = pag[b][a]["mark"], pag[a][b]["mark"]
+    print(f"{a} {mark_a.replace('>', '<')}-{mark_b} {b}")  # for example 3 o-> 41
+
+# compare it with the true one
+true_dag = nx.from_numpy_array(adj_mat, create_using=nx.DiGraph)
+true_pag = mag_to_pag(dag_to_mag(true_dag, observed))
+correct_marks = set(pag.edges(data="mark")) & set(true_pag.edges(data="mark"))
+print(f"{len(correct_marks)} of {true_pag.number_of_edges()} marks are correct")
+```
+
+In a PAG (partial ancestral graph), each end of an edge has a mark. An arrowhead at `b` means that `b` is not a cause of
+`a`, a tail at `a` means that `a` is a cause of `b`, and a circle means that CI tests cannot tell:
+
+| Edge | Meaning |
+| --- | --- |
+| `a --> b` | `a` is a cause of `b`, directly or through other variables. They may also have a latent common cause. |
+| `a <-> b` | Neither is a cause of the other. They have a latent common cause. |
+| `a o-> b` | `b` is not a cause of `a`. We cannot tell if it is `a --> b` or `a <-> b`. |
+| `a o-o b` | We cannot tell which of the above it is, in either direction. |
+
+The result is a networkx `DiGraph` with the two edges `(a, b)` and `(b, a)` for every two neighbors, and
+`pag[a][b]["mark"]` is the mark at the end of `b`: `">"`, `"-"` or `"o"`. Networkx itself ignores the marks, so do not use
+functions about directions or paths, such as `nx.ancestors`, on a PAG.
+
+This does the same CI tests as `learn_and_get_skeleton`. If their results contradict each other, you still get a PAG that
+belongs to at least one causal graph with latent variables.
+
 ## Algorithms
 
-Every algorithm is a module with one function, `learn_and_get_skeleton(ci_test, data, ...)`.
+Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, data, ...)` and
+`learn_and_get_cpdag(ci_test, data, ...)`, or `learn_and_get_pag(ci_test, data, ...)` for `l_marvel`.
 
 | Module | Assumptions | Notes |
 | --- | --- | --- |
-| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges. |
+| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges, and then also wrong directions. |
 | `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
 | `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
-| `l_marvel` | latent variables are allowed | Learns the skeleton of the maximal ancestral graph (MAG) over the observed variables. Needs even more CI tests than `marvel`. |
+| `l_marvel` | latent variables are allowed | Learns the maximal ancestral graph (MAG) over the observed variables, as far as CI tests can determine it. Needs even more CI tests than `marvel`. |
 | `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations with sparse graphs, it was slightly more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with fewer than 10. In denser graphs it can be much less accurate. It is slower, and very slow with fewer samples than variables. |
 
 All algorithms also assume that the causal graph has no cycles, that there is no selection bias, and that the data are
@@ -141,8 +213,9 @@ print(skeleton.edges)  # [(0, 2), (1, 2)]
 
 ## Examples
 
-The [`examples`](https://github.com/ban-epfl/rcd/tree/main/examples) folder has a script for each algorithm. Clone the
-repository and run, for example, `python examples/rsl/rsl_d_demo.py`. The RSL-W example also needs matplotlib.
+The [`examples`](https://github.com/ban-epfl/rcd/tree/main/examples) folder has a script for each algorithm, and
+one for edge directions. Clone the repository and run, for example, `python examples/rsl/rsl_d_demo.py`. The RSL-W
+example also needs matplotlib.
 
 ## Contributing
 
@@ -155,9 +228,6 @@ poetry run pytest
 ```
 
 After a change in `src`, run `poetry install` again to compile it.
-
-RCD currently returns the skeleton without edge directions. We plan to add orientation with Meek rules, and CPDAGs as
-output.
 
 ## Citation
 

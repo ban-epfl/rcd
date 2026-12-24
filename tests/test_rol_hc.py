@@ -17,6 +17,12 @@ def chain():
     return GroundTruth(np.array([[0, 1, 0], [0, 0, 1], [0, 0, 0]]))
 
 
+def learn_along(order, truth, find_mb=None):
+    """Learn the skeleton that belongs to an order, without looking for a better one."""
+
+    return rol_hc.learn_and_get_skeleton(truth.ci_test, truth.data, 0, 0, order, find_mb or truth.find_mb)
+
+
 def test_exact_on_diamond_free_graphs():
     graphs = [truth for truth in random_graphs(25, num_vars=7, edge_prob=0.3) if not truth.has_diamond()]
     assert len(graphs) > 10
@@ -32,9 +38,9 @@ def test_skeleton_depends_on_the_order():
     """Algorithm 3: removing the middle of a chain first connects its two ends."""
 
     truth = chain()
+    assert nx.utils.graphs_equal(learn_along([0, 1, 2], truth), nx.path_graph(3))
+    assert nx.utils.graphs_equal(learn_along([1, 0, 2], truth), nx.complete_graph(3))
     rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
-    assert nx.utils.graphs_equal(rol.learn_skeleton([0, 1, 2]), nx.path_graph(3))
-    assert nx.utils.graphs_equal(rol.learn_skeleton([1, 0, 2]), nx.complete_graph(3))
     assert rol.compute_costs([0, 1, 2], 0, 2) == [1, 1, 0]
     assert rol.compute_costs([1, 0, 2], 0, 2) == [2, 1, 0]
 
@@ -63,7 +69,7 @@ def test_swap_only_changes_the_costs_between_the_swapped_positions():
         rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
         order = np.random.permutation(6).tolist()
         costs = rol.compute_costs(order, 0, 5)
-        assert sum(costs) == rol.learn_skeleton(order).number_of_edges()
+        assert sum(costs) == learn_along(order, truth).number_of_edges()
 
         for a, b in [(0, 1), (1, 4), (2, 5)]:
             new_costs = costs[:a] + rol.compute_costs(swap(order, a, b), a, b) + costs[b + 1 :]
@@ -75,8 +81,8 @@ def test_never_increases_the_number_of_edges():
     for truth in random_graphs(10, num_vars=7, edge_prob=0.4):
         rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
         order = np.random.permutation(7).tolist()
-        before = rol.learn_skeleton(order)
-        after = rol.learn_skeleton(rol.improve_order(order, max_iters=10, max_swaps=4))
+        before = learn_along(order, truth)
+        after = learn_along(rol.improve_order(order, max_iters=10, max_swaps=4), truth)
         assert after.number_of_edges() <= before.number_of_edges()
         assert all(after.has_edge(*edge) for edge in truth.skeleton.edges)
         num_improved += after.number_of_edges() < before.number_of_edges()
@@ -96,10 +102,8 @@ def test_with_gaussian_data():
 
 def test_diagonal_of_the_markov_boundary_matrix_is_ignored():
     truth = chain()
-    rol = _ROLHillClimb(
-        prepare_ci_test(truth.ci_test, truth.data), lambda data: truth.find_mb(data) | np.eye(data.shape[1], dtype=bool)
-    )
-    assert nx.utils.graphs_equal(rol.learn_skeleton([0, 1, 2]), nx.path_graph(3))
+    learned = learn_along([0, 1, 2], truth, lambda data: truth.find_mb(data) | np.eye(data.shape[1], dtype=bool))
+    assert nx.utils.graphs_equal(learned, nx.path_graph(3))
 
 
 def test_rejects_an_order_that_is_not_a_permutation():
