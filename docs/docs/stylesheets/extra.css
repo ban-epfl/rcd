@@ -228,8 +228,23 @@
   box-shadow: 0 2px 0 var(--hot);
 }
 
-.md-search__form {
+.md-search__button,
+.md-search__button:is(:focus, :hover) {
   background: var(--tint);
+  color: var(--muted);
+}
+
+.md-search__button::before {
+  background: var(--ink);
+}
+
+.md-search__button::after {
+  background: none;
+}
+
+/* The place for a link to the repository, which is a tab here */
+.md-header__source {
+  display: none;
 }
 
 .md-nav__link--active,

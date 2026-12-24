@@ -70,6 +70,14 @@ def learn(part):
     assert names["time_order"] == [["age"], ["exercise"]]
 
 
+def test_pages_in_navigation():
+    """The build of the docs does not complain about a page that does not exist."""
+
+    navigation = (ROOT / "docs/mkdocs.yml").read_text(encoding="utf-8").split("\nnav:")[1]
+    pages = re.findall(r"[\w/-]+\.md", navigation)
+    assert sorted(pages) == sorted(path.relative_to(DOCS).as_posix() for path in DOCS.rglob("*.md"))
+
+
 def test_links_from_readme_to_guides():
     text = README.read_text(encoding="utf-8")
     links = re.findall(r"https://rcdpackage\.com/(guide/[\w-]+)/(?:#([\w-]+))?\)", text)

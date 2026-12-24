@@ -1,8 +1,13 @@
+# Build the site from the root of the repository: `zensical build --strict --config-file docs/mkdocs.yml`
 site_name: RCD
 site_url: https://rcdpackage.com/
+copyright: Made by <a href="https://sepehrelahi.com/">Sepehr Elahi</a>
+
+extra:
+  generator: false
 
 theme:
-  name: material
+  variant: classic
   custom_dir: overrides
   font:
     text: Schibsted Grotesk
@@ -42,12 +47,11 @@ markdown_extensions:
   - pymdownx.tilde
   # the pages include the figures, which figures.py draws
   - pymdownx.snippets:
-      base_path: !relative $config_dir/..
+      base_path: .
       check_paths: true
 
 plugins:
   - search
-  - section-index
   - mkdocstrings:
       handlers:
         python:
@@ -61,10 +65,6 @@ plugins:
             separate_signature: true
             show_signature_annotations: true
 
-validation:
-  links:
-    anchors: warn
-
 nav:
   - Home: index.md
   - Guides:
@@ -76,7 +76,7 @@ nav:
       - Background knowledge and edge stability: guide/knowledge-and-stability.md
       - Large problems and advanced use: guide/advanced.md
   - Code reference:
-      - reference.md
+      - Overview: reference.md
       - RSL-D: code-reference/rsl-d.md
       - RSL-W: code-reference/rsl-w.md
       - MARVEL: code-reference/marvel.md

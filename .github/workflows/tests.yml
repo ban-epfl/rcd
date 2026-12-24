@@ -34,4 +34,4 @@ jobs:
           python-version: "3.14"
           cache: poetry
       - run: poetry install
-      - run: poetry run mkdocs build --strict --config-file docs/mkdocs.yml
+      - run: poetry run zensical build --strict --config-file docs/mkdocs.yml
