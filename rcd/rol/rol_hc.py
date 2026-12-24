@@ -65,10 +65,10 @@ def learn_and_get_skeleton(
         The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
-    ci_test = prepare_ci_test(ci_test, data)
     background_knowledge = background_knowledge.with_column_indices(data)
+    ci_test = prepare_ci_test(ci_test, data)
     skeleton, _ = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
-    background_knowledge.correct_edges(skeleton, has_latent_variables=False)
+    background_knowledge.correct_edges(skeleton)
     return name_nodes(skeleton, data)
 
 
@@ -94,10 +94,10 @@ def learn_and_get_cpdag(
         undirected edge is stored as two edges, one in each direction. See ``rcd.utilities.orientation``.
     """
 
-    ci_test = prepare_ci_test(ci_test, data)
     background_knowledge = background_knowledge.with_column_indices(data)
+    ci_test = prepare_ci_test(ci_test, data)
     skeleton, get_sep_set = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
-    background_knowledge.correct_edges(skeleton, has_latent_variables=False)
+    background_knowledge.correct_edges(skeleton)
     return name_nodes(orient_skeleton(skeleton, get_sep_set, ci_test.is_independent, background_knowledge), data)
 
 

@@ -132,7 +132,7 @@ belongs to at least one causal graph with latent variables.
 ## What you already know
 
 If you know the order in time of your variables, or that some edges must or cannot exist, pass this as
-`background_knowledge`. All algorithms take it:
+`background_knowledge`:
 
 ```python
 import pandas as pd
@@ -160,10 +160,10 @@ exercise, and the data show that they are related.
 | `required` | Pairs `(a, b)` for which the edge `a -> b` exists. |
 | `forbidden` | Pairs `(a, b)` for which the edge `a -> b` does not exist. The edge `b -> a` is still possible, unless you forbid it too. |
 
-The edges are still learned from the data. Required ones are then added, and those that are forbidden in both
-directions are removed. The main gain is in the directions. We simulated 30 variables with 5,000 samples and used
-`rsl_d`: of the true edges that it found, 72% got the right direction without knowledge, and 97% when we gave the order
-in time as three groups.
+The edges are still learned from the data. Required ones are then added, and those that do not fit your knowledge
+are removed, for example if you forbid both directions. The main gain is in the directions. We simulated 30 variables
+with 5,000 samples and used `rsl_d`: of the true edges that it found, 72% got the right direction without knowledge, and
+97% when we gave the order in time as three groups.
 
 If every variable is in a group, there are also fewer false edges, because the algorithms then remove the variables of
 the last group first. Only `rol_hc` does not use this. With 50 variables, 100 true edges and 500 samples, `rsl_d` found
@@ -172,26 +172,11 @@ the last group first. Only `rol_hc` does not use this. With 50 variables, 100 tr
 The algorithms trust your knowledge more than the data, so only pass what you are sure of. When 3 of the 30 variables
 were in a wrong group, 6% of these edges got a wrong direction, instead of 1% without any knowledge.
 
-With `l_marvel`, `a -> b` means that `a` is a cause of `b`, directly or through other variables, which may not be in the
-data. So only forbid it if `a` has no effect on `b` at all. Even if you forbid both directions, the two variables can
-have a latent common cause, and then they keep their edge:
+All algorithms take background knowledge, but `l_marvel` only takes `tiers`. With latent variables, an edge can also
+stand for an indirect effect, so it is not clear what a required or forbidden edge would mean.
 
-```python
-# hot days increase both ice cream sales and drowning accidents, but the temperature is not in the data
-temperature = np.random.normal(size=5000)
-summer = pd.DataFrame(
-    {
-        "ice_cream": temperature + np.random.normal(size=5000),
-        "drowning": temperature + np.random.normal(size=5000),
-    }
-)
-knowledge = BackgroundKnowledge(forbidden=[("ice_cream", "drowning"), ("drowning", "ice_cream")])
-pag = l_marvel.learn_and_get_pag(ci_test, summer, background_knowledge=knowledge)
-print(pag.edges(data="mark"))  # ">" at both ends: ice_cream <-> drowning
-```
-
-If only some of the variables are in `tiers`, an edge can sometimes stay undirected although its direction follows from
-your knowledge. With `l_marvel` this can also happen with `required` and `forbidden`.
+If only some of the variables are in `tiers`, an edge can sometimes stay undirected, or keep a circle, although its
+direction follows from your knowledge.
 
 ## Algorithms
 

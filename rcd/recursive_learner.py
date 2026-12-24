@@ -39,9 +39,6 @@ class RecursiveLearner(ABC):
         last one first.
     """
 
-    has_latent_variables = False
-    """Whether the algorithm allows latent variables. Two neighbors can then have a latent common cause."""
-
     def __init__(
         self,
         ci_test: CiTest | str,
@@ -49,10 +46,10 @@ class RecursiveLearner(ABC):
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
         background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
     ) -> None:
+        self.background_knowledge = background_knowledge.with_column_indices(data)
         self.prepared_ci_test = prepare_ci_test(ci_test, data)
         self.data = self.prepared_ci_test.data
         self.num_vars = self.data.shape[1]
-        self.background_knowledge = background_knowledge.with_column_indices(data)
 
         if find_markov_boundary_matrix_fun is None:
             markov_boundary_matrix = self.prepared_ci_test.find_markov_boundaries()
@@ -109,7 +106,7 @@ class RecursiveLearner(ABC):
             self.position[var] = position
 
         self.position |= {var: self.num_vars - 1 for var in np.flatnonzero(self.is_remaining).tolist()}
-        self.background_knowledge.correct_edges(self.skeleton, self.has_latent_variables)
+        self.background_knowledge.correct_edges(self.skeleton)
         return list(self.position)
 
     def get_sep_set(self, x: int, y: int) -> set[int]:

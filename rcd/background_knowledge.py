@@ -29,6 +29,9 @@ class BackgroundKnowledge:
     forbidden : iterable of pairs, optional
         Each pair ``(a, b)`` is an edge ``a -> b`` that does not exist. The edge ``b -> a`` can still exist, unless you
         forbid it too.
+
+    L-MARVEL only takes ``tiers``. With latent variables, an edge can also stand for an indirect effect, so it is not
+    clear what a required or forbidden edge would mean.
     """
 
     def __init__(
@@ -48,7 +51,7 @@ class BackgroundKnowledge:
             raise ValueError(f"These edges are both required and forbidden: {self.required & self.forbidden}")
 
         # required edges and the order of the tiers must not form a cycle
-        order = nx.DiGraph(self.required)
+        self.order = order = nx.DiGraph(self.required)
         for number, tier in enumerate(self.tiers):
             order.add_edges_from((("end of tier", number - 1), var) for var in tier)
             order.add_edges_from((var, ("end of tier", number)) for var in tier)
@@ -62,16 +65,25 @@ class BackgroundKnowledge:
         is_later = self.tier_of.get(a, -math.inf) > self.tier_of.get(b, math.inf)
         return is_later or (a, b) in self.forbidden or (b, a) in self.required
 
-    def correct_edges(self, skeleton: nx.Graph, has_latent_variables: bool) -> None:
-        """Add the required edges to ``skeleton``, and remove those that are forbidden in both directions.
+    def check_only_tiers(self) -> None:
+        """Raise a ``ValueError`` if there are required or forbidden edges."""
 
-        With latent variables, a pair that is forbidden in both directions keeps its edge, because it can have a latent
-        common cause.
-        """
+        if self.required or self.forbidden:
+            raise ValueError("With latent variables, only tiers can be used, and no required or forbidden edges.")
+
+    def correct_edges(self, skeleton: nx.Graph) -> None:
+        """Add the required edges to ``skeleton``, and remove edges for which no direction agrees with the knowledge."""
 
         skeleton.add_edges_from(self.required)
-        if not has_latent_variables:
-            skeleton.remove_edges_from([(a, b) for a, b in skeleton.edges if self.forbids(a, b) and self.forbids(b, a)])
+        skeleton.remove_edges_from([(a, b) for a, b in skeleton.edges if self.forbids(a, b) and self.forbids(b, a)])
+
+        # If the edges with only one possible direction form a cycle, the data must be wrong about one that they added.
+        order = self.order.copy()
+        order.add_edges_from((a, b) for a, b in nx.DiGraph(skeleton).edges if self.forbids(b, a))
+        while not nx.is_directed_acyclic_graph(order):
+            wrong_edge = next((a, b) for a, b in nx.find_cycle(order) if not self.order.has_edge(a, b))
+            order.remove_edge(*wrong_edge)
+            skeleton.remove_edge(*wrong_edge)
 
     def get_complete_tiers(self, variables: Iterable[Hashable]) -> list[set[Hashable]]:
         """Return the tiers without the empty ones, or a single one if some of ``variables`` are in no tier."""
