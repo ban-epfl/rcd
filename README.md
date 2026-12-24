@@ -59,6 +59,96 @@ DataFrame without names, node `i` is the variable in column `i`. To get an adjac
 adjacency_matrix = nx.to_pandas_adjacency(skeleton)
 ```
 
+## CI tests
+
+All algorithms ask the same kind of question many times: are X and Y independent given Z? The CI test answers it from
+the data, so it has to suit the data. If you don't know which one does, use `"auto"`:
+
+```python
+skeleton = rsl_d.learn_and_get_skeleton("auto", data)
+```
+
+This also works for [edge directions](#edge-directions) and [latent variables](#latent-variables). It prints which test it
+chose and why. For the data above it is `fisher_z`, "because all variables are numbers, and straight lines describe their
+relations". The rule is:
+
+1. If all variables have few different values, use `chi_square`. Numbers can have at most 6, and there have to be at
+   least `5 * m**2` rows if a variable has `m` different values on average. For 10 categories, that is 500 rows.
+2. If some variables are categorical, or if a straight line does not describe the relation between two variables, use
+   `additive_regression`.
+3. Otherwise use `fisher_z`.
+
+A variable is categorical if it does not consist of numbers, or if it has only two values. Other numbers count as
+amounts. If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as text.
+
+The significance level is 0.01. The choice only depends on the data and is always the same for the same data. To see it
+without learning a graph, or to set the significance level yourself, use
+`choose_ci_test(data, significance_level=0.05)`. Its result is a CI test that you can pass to the algorithms.
+
+### Which test for my data?
+
+The tests are in `rcd.utilities.ci_tests`:
+
+| Data | Test | Notes |
+| --- | --- | --- |
+| Numbers with linear relations | `fisher_z` or `pearsonr` | They can miss relations like a U-shape, or relations that a few extreme values hide. If the effects of Z are curved, they find dependencies that do not exist. |
+| Categories, with enough rows (see above) | `chi_square` or `g_sq` | They compare X and Y within every combination of values of Z, so they need several samples for each. Otherwise they are not reliable. |
+| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Much slower than the others: with 1,000 samples and one core, `rsl_d` took 1 s for 30 variables, 5 to 9 s for 100 and 30 to 75 s for 300, and with `fisher_z` less than 0.1 s. Graphs with many edges take longer. Memory grows with the square of the number of variables, to a few GB for 1,000. |
+| The true causal graph, to check an algorithm | `get_perfect_ci_test(adj_mat)` | Reads the answers from the graph and makes no mistakes. |
+
+No CI test works for all data ([Shah and Peters, 2020](https://doi.org/10.1214/19-AOS1857)), so `"auto"` can be wrong
+too. Look at your variables first:
+
+- `additive_regression` looks for changes of the average. It can miss a variable that only changes the spread of
+  another, or that only has an effect in combination with others. It can also miss that something rare, such as an
+  illness, is more common at both very low and very high values of a number. Rare means in less than about 10% of 1,000
+  rows, or 3% of 10,000.
+- It finds dependencies that do not exist if the effects of Z do not add up. For example, Z contains the price and the
+  number of items, and X and Y both depend on their product. Or Z contains age and sex, and the effect of age on X and Y
+  differs between men and women. The same can happen if the effect of a number in Z jumps at one value, such as
+  the effect of age at 18, if Z changes the spread of both X and Y, if many values of X or Y are cut off at a lowest or
+  highest value, or if X or Y is a yes/no variable with two strong causes in Z.
+- If you know that the relations are linear, use `fisher_z`, also for skewed numbers, rating scales, and causes that are
+  0 or 1. `"auto"` often chooses another test for these. In our simulations with 1,000 to 5,000 samples, its F1 score was
+  then 0.02 to 0.07 lower on average, and the share of correct edge directions was up to 0.2 lower.
+- No test is reliable for two values that are so rare that you would expect them in the same row only about once or
+  less, such as two values that each occur in 10 of 100 rows. A few coincidences, or a single one for even rarer values,
+  then look like a strong dependence.
+- Rows have to be independent samples. For time series or repeated measurements, no test in this package is valid.
+- Rows with missing values have to be removed or filled in first, unless you use `fisher_z` or `pearsonr`, see
+  [Missing values](#missing-values).
+
+You can also write your own: any function `ci_test(x, y, cond_set, data)` that returns `True` if columns `x` and `y` of
+the NumPy array `data` are independent given the columns in the list `cond_set`.
+
+## Algorithms
+
+Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, data, ...)` and
+`learn_and_get_cpdag(ci_test, data, ...)`, or `learn_and_get_pag(ci_test, data, ...)` for `l_marvel`.
+
+| Module | Assumptions | Notes |
+| --- | --- | --- |
+| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges, and then also wrong directions. |
+| `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
+| `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
+| `l_marvel` | latent variables are allowed | Learns the maximal ancestral graph (MAG) over the observed variables, as far as CI tests can determine it. Needs even more CI tests than `marvel`. |
+| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations, it was as accurate as `rsl_d` or slightly better with 50 or more samples per variable, and usually less accurate with fewer. It is slower, above all with fewer samples than variables. |
+
+All algorithms also assume that the causal graph has no cycles, that there is no selection bias, and that the data are
+faithful to the graph (every independence in the data follows from the graph). A diamond consists of two non-adjacent
+parents of the same variable, and a third parent that is adjacent to both. Table 1 of the paper lists the assumptions,
+guarantees and complexity of each algorithm. For ROL-HC it lists no assumptions, but this implementation finds neighbors
+like RSL-D.
+
+Besides `ci_test` and `data`, `rsl_w` needs `clique_num`, and `rol_hc` needs `max_iters` (how many swaps to make) and
+`max_swaps` (how far apart in the order the two variables of a swap can be). For example, to use RSL-W instead of RSL-D:
+
+```python
+from rcd import rsl_w
+
+skeleton = rsl_w.learn_and_get_skeleton(ci_test, data, clique_num=3)
+```
+
 ## Edge directions
 
 `learn_and_get_cpdag` takes the same arguments as `learn_and_get_skeleton`, but also returns the directions of the
@@ -237,95 +327,6 @@ the edges that one run on all the data found, but fewer than half of the resampl
   all the data instead, and pass `choose_ci_test(data)` from `rcd.utilities.ci_tests` as `ci_test`.
 - **Use more cores** with `link_stability(learn, data, num_processes=8)`. In a script, this has to be inside
   `if __name__ == "__main__":`.
-
-## Algorithms
-
-Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, data, ...)` and
-`learn_and_get_cpdag(ci_test, data, ...)`, or `learn_and_get_pag(ci_test, data, ...)` for `l_marvel`.
-
-| Module | Assumptions | Notes |
-| --- | --- | --- |
-| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges, and then also wrong directions. |
-| `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
-| `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
-| `l_marvel` | latent variables are allowed | Learns the maximal ancestral graph (MAG) over the observed variables, as far as CI tests can determine it. Needs even more CI tests than `marvel`. |
-| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations, it was as accurate as `rsl_d` or slightly better with 50 or more samples per variable, and usually less accurate with fewer. It is slower, above all with fewer samples than variables. |
-
-All algorithms also assume that the causal graph has no cycles, that there is no selection bias, and that the data are
-faithful to the graph (every independence in the data follows from the graph). A diamond consists of two non-adjacent
-parents of the same variable, and a third parent that is adjacent to both. Table 1 of the paper lists the assumptions,
-guarantees and complexity of each algorithm. For ROL-HC it lists no assumptions, but this implementation finds neighbors
-like RSL-D.
-
-Besides `ci_test` and `data`, `rsl_w` needs `clique_num`, and `rol_hc` needs `max_iters` (how many swaps to make) and
-`max_swaps` (how far apart in the order the two variables of a swap can be). For example, to use RSL-W instead of RSL-D:
-
-```python
-from rcd import rsl_w
-
-skeleton = rsl_w.learn_and_get_skeleton(ci_test, data, clique_num=3)
-```
-
-## CI tests
-
-All algorithms ask the same kind of question many times: are X and Y independent given Z? The CI test answers it from
-the data, so it has to suit the data. If you don't know which one does, use `"auto"`:
-
-```python
-skeleton = rsl_d.learn_and_get_skeleton("auto", data)
-```
-
-This also works with `learn_and_get_cpdag` and `learn_and_get_pag`. It prints which test it chose and why. For the data
-above it is `fisher_z`, "because all variables are numbers, and straight lines describe their relations". The rule is:
-
-1. If all variables have few different values, use `chi_square`. Numbers can have at most 6, and there have to be at
-   least `5 * m**2` rows if a variable has `m` different values on average. For 10 categories, that is 500 rows.
-2. If some variables are categorical, or if a straight line does not describe the relation between two variables, use
-   `additive_regression`.
-3. Otherwise use `fisher_z`.
-
-A variable is categorical if it does not consist of numbers, or if it has only two values. Other numbers count as
-amounts. If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as text.
-
-The significance level is 0.01. The choice only depends on the data and is always the same for the same data. To see it
-without learning a graph, or to set the significance level yourself, use
-`choose_ci_test(data, significance_level=0.05)`. Its result is a CI test that you can pass to the algorithms.
-
-### Which test for my data?
-
-The tests are in `rcd.utilities.ci_tests`:
-
-| Data | Test | Notes |
-| --- | --- | --- |
-| Numbers with linear relations | `fisher_z` or `pearsonr` | They can miss relations like a U-shape, or relations that a few extreme values hide. If the effects of Z are curved, they find dependencies that do not exist. |
-| Categories, with enough rows (see above) | `chi_square` or `g_sq` | They compare X and Y within every combination of values of Z, so they need several samples for each. Otherwise they are not reliable. |
-| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Much slower than the others: with 1,000 samples and one core, `rsl_d` took 1 s for 30 variables, 5 to 9 s for 100 and 30 to 75 s for 300, and with `fisher_z` less than 0.1 s. Graphs with many edges take longer. Memory grows with the square of the number of variables, to a few GB for 1,000. |
-| The true causal graph, to check an algorithm | `get_perfect_ci_test(adj_mat)` | Reads the answers from the graph and makes no mistakes. |
-
-No CI test works for all data ([Shah and Peters, 2020](https://doi.org/10.1214/19-AOS1857)), so `"auto"` can be wrong
-too. Look at your variables first:
-
-- `additive_regression` looks for changes of the average. It can miss a variable that only changes the spread of
-  another, or that only has an effect in combination with others. It can also miss that something rare, such as an
-  illness, is more common at both very low and very high values of a number. Rare means in less than about 10% of 1,000
-  rows, or 3% of 10,000.
-- It finds dependencies that do not exist if the effects of Z do not add up. For example, Z contains the price and the
-  number of items, and X and Y both depend on their product. Or Z contains age and sex, and the effect of age on X and Y
-  differs between men and women. The same can happen if the effect of a number in Z jumps at one value, such as
-  the effect of age at 18, if Z changes the spread of both X and Y, if many values of X or Y are cut off at a lowest or
-  highest value, or if X or Y is a yes/no variable with two strong causes in Z.
-- If you know that the relations are linear, use `fisher_z`, also for skewed numbers, rating scales, and causes that are
-  0 or 1. `"auto"` often chooses another test for these. In our simulations with 1,000 to 5,000 samples, its F1 score was
-  then 0.02 to 0.07 lower on average, and the share of correct edge directions was up to 0.2 lower.
-- No test is reliable for two values that are so rare that you would expect them in the same row only about once or
-  less, such as two values that each occur in 10 of 100 rows. A few coincidences, or a single one for even rarer values,
-  then look like a strong dependence.
-- Rows have to be independent samples. For time series or repeated measurements, no test in this package is valid.
-- Rows with missing values have to be removed or filled in first, unless you use `fisher_z` or `pearsonr`, see
-  [Missing values](#missing-values).
-
-You can also write your own: any function `ci_test(x, y, cond_set, data)` that returns `True` if columns `x` and `y` of
-the NumPy array `data` are independent given the columns in the list `cond_set`.
 
 ## Missing values
 
