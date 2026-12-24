@@ -17,7 +17,7 @@ mod _core {
     #[pymodule_export]
     use crate::discrete::PowerDivergenceTest;
     #[pymodule_export]
-    use crate::discrete_boundaries::discrete_markov_boundaries;
+    use crate::discrete_boundaries::DiscreteBoundarySearch;
     #[pymodule_export]
     use crate::gaussian::{any_independent, find_co_parents, is_independent};
     #[pymodule_export]
@@ -25,7 +25,7 @@ mod _core {
         add_products, inverse_cholesky_factor, num_kernels, scale_to_correlations, strong_partial_correlations,
     };
     #[pymodule_export]
-    use crate::local_search::local_markov_boundaries;
+    use crate::local_search::{local_markov_boundaries, local_markov_boundary};
     #[pymodule_export]
     use crate::removal_order::{improve_removal_order, markov_boundaries_along};
     #[pymodule_export]

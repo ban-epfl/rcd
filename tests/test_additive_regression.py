@@ -276,9 +276,9 @@ def test_markov_boundaries():
     c = np.where(a**2 + b + noise > 1, "yes", "no")
     data = pd.DataFrame({"a": a, "b": b, "c": c, "d": (c == "yes") + other_noise, "e": e})
     prepared = additive_regression.prepare(data)
-    markov_boundaries = nx.from_numpy_array(prepared.find_markov_boundaries(range(5)), create_using=nx.Graph)
+    markov_boundaries = nx.from_numpy_array(prepared.find_markov_boundaries(), create_using=nx.Graph)
     assert set(markov_boundaries.edges) == {(0, 1), (0, 2), (1, 2), (2, 3)}
-    assert np.array_equal(prepared.find_markov_boundaries([0, 1, 3]), [[0, 0, 1], [0, 0, 1], [1, 1, 0]])
+    assert prepared.find_markov_boundary(0, [1, 3]) == prepared.find_markov_boundary(1, [0, 3]) == [3]
 
 
 def test_markov_boundary_search_removes_variables():
@@ -288,7 +288,7 @@ def test_markov_boundary_search_removes_variables():
     a, b, noise, other_noise = rng.normal(size=(4, 2000))
     prepared = additive_regression.prepare(np.column_stack([a, b, a + b + noise, a + b + 0.5 * other_noise]))
     assert np.argmin(prepared.log_p_values(2, [0, 1, 3], [])) == 2
-    markov_boundaries = nx.from_numpy_array(prepared.find_markov_boundaries(range(4)), create_using=nx.Graph)
+    markov_boundaries = nx.from_numpy_array(prepared.find_markov_boundaries(), create_using=nx.Graph)
     assert set(markov_boundaries.edges) == {(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)}
 
 

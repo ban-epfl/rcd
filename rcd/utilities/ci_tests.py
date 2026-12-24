@@ -86,12 +86,12 @@ def fisher_z(
 
 
 def _prepare_fisher_z(
-    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01, local_search: bool = False
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01
 ) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
     critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), significance_level)
     test = partial(fisher_z, significance_level=significance_level)
-    return PreparedPartialCorrelationTest(test, data, critical, local_search)
+    return PreparedPartialCorrelationTest(test, data, critical)
 
 
 fisher_z.prepare = _prepare_fisher_z
@@ -165,7 +165,7 @@ def power_divergence(
     The test needs enough samples per table. With many small tables it finds dependencies that do not exist.
 
     If a variable has more than 256 different values, the algorithms are much slower with this test, and by default they
-    find the Markov boundaries with ``compute_mb_gaussian`` instead of ``compute_mb_discrete``.
+    find the Markov boundaries as for Gaussian data, instead of with ``compute_mb_discrete``.
 
     ``lambda_`` selects the statistic, see ``scipy.stats.power_divergence``. The common choices are available as
     ``chi_square``, ``g_sq``, ``freeman_tuckey``, ``modified_log_likelihood``, ``neyman`` and ``cressie_read``.
@@ -294,19 +294,14 @@ class ChosenCiTest:
     def prepare(self, data: np.ndarray | pd.DataFrame) -> PreparedCiTest:
         """Return the fast version of the test for ``data``."""
 
-        data = self._convert(data)
-        if self.function is fisher_z:
-            # with more samples than this, total conditioning is slightly more accurate
-            local_search = len(data) < 20 * data.shape[1]
-            return fisher_z.prepare(data, self.significance_level, local_search)
-        return prepare_ci_test(partial(self.function, significance_level=self.significance_level), data)
+        return prepare_ci_test(partial(self.function, significance_level=self.significance_level), self._convert(data))
 
     def _convert(self, data: np.ndarray | pd.DataFrame) -> np.ndarray | pd.DataFrame:
         # only additive_regression accepts columns of any type
         return data if self.function is additive_regression else np.column_stack(read_columns(data))
 
 
-def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | None = None) -> ChosenCiTest:
+def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float = 0.01) -> ChosenCiTest:
     """Choose a CI test that suits the data. The learning algorithms do this if their ``ci_test`` is ``"auto"``.
 
     The choice only depends on the variables and on how pairs of them are related. A variable counts as categorical if
@@ -323,14 +318,12 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | 
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     significance_level : float, optional
-        Significance level of the chosen test. Defaults to ``2 / num_vars**2``, but at most 0.05. It is lower for more
-        variables, because learning a larger graph takes more tests. The search for Markov boundaries has its own level.
+        Significance level of the chosen test. In our simulations, a level that decreases with the number of variables
+        missed more edges and gave fewer correct directions. The search for Markov boundaries has its own level.
     """
 
     columns, names = read_columns(data), list(pd.DataFrame(data).columns)
     num_samples, num_vars = len(columns[0]), len(columns)
-    if significance_level is None:
-        significance_level = min(0.05, 2 / num_vars**2)
 
     are_numbers = np.array([is_number(column) for column in columns])
     num_values = np.array([len(np.unique(column)) for column in columns])

@@ -21,6 +21,7 @@ from scipy.sparse import csr_array
 from scipy.special import betaln, fdtrc, ndtri
 from scipy.stats import rankdata
 
+from rcd.markov_boundaries import symmetric_matrix
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -39,6 +40,8 @@ CURVE_LEVEL = 0.01
 
 class PreparedAdditiveRegression(PreparedCiTest):
     """The test ``additive_regression``, prepared for a data set."""
+
+    searches_again = True
 
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, significance_level: float = 0.01) -> None:
         super().__init__(ci_test, data)
@@ -143,26 +146,26 @@ class PreparedAdditiveRegression(PreparedCiTest):
         corr = self.corr[np.ix_(used, used)] - sums.T @ sums
         return corr, _number_columns([len(block) for block in blocks])
 
-    def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
-        """Search for each Markov boundary by the rules of ``compute_mb_gaussian_local``, but with this test."""
+    def find_markov_boundaries(self) -> np.ndarray:
+        variables = range(len(self.blocks))
+        return symmetric_matrix([self.find_markov_boundary(x, [v for v in variables if v != x]) for x in variables])
 
-        matrix = np.array([np.isin(variables, self._search_markov_boundary(x, variables)) for x in variables])
-        return matrix | matrix.T
+    def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
+        """Search for a Markov boundary by the rules of ``compute_mb_gaussian_local``, but with this test."""
 
-    def _search_markov_boundary(self, x: int, variables: Sequence[int]) -> list[int]:
         num_vars = len(self.blocks)
         log_add_level, log_keep_level = np.log(0.5 / num_vars), np.log(1 / num_vars**2)
 
         boundary = []
         for _ in range(MAX_ROUNDS):
             previous = set(boundary)
-            while candidates := [v for v in variables if v != x and v not in boundary]:
-                log_p_values = self.log_p_values(x, candidates, boundary)
+            while others := [v for v in candidates if v not in boundary]:
+                log_p_values = self.log_p_values(var, others, boundary)
                 if log_p_values.min() >= log_add_level:
                     break
-                boundary.append(candidates[np.argmin(log_p_values)])
+                boundary.append(others[np.argmin(log_p_values)])
             while boundary:
-                log_p_values = [self.log_p_values(x, [v], [w for w in boundary if w != v])[0] for v in boundary]
+                log_p_values = [self.log_p_values(var, [v], [w for w in boundary if w != v])[0] for v in boundary]
                 if max(log_p_values) < log_keep_level:
                     break
                 boundary.pop(np.argmax(log_p_values))

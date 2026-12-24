@@ -34,8 +34,8 @@ def learn_and_get_skeleton(
 
     The neighbors are found like in RSL-D, so ROL-HC makes the same assumptions: no latent variables and no diamonds.
     It is a heuristic without a guarantee. Fewer edges are only better if the CI tests rarely miss a dependence. In our
-    simulations with sparse graphs, ROL-HC was slightly more accurate than RSL-D with 50 or more samples per variable,
-    and less accurate with fewer than 10. In denser graphs it can be much less accurate.
+    simulations, ROL-HC was as accurate as RSL-D or slightly better with 50 or more samples per variable, and usually
+    less accurate with fewer.
 
     Parameters
     ----------
@@ -52,7 +52,8 @@ def learn_and_get_skeleton(
         Order to start from, as a permutation of the column indices. Defaults to the removal order of RSL-D.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
-        ROL-HC also calls it with only some of the columns, so it has to work from the data it is given.
+        ROL-HC also calls it with only some of the columns, so it has to work from the data it is given. This is much
+        slower than the default.
 
     Returns
     -------
@@ -144,11 +145,7 @@ class _ROLHillClimb:
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:
         self.ci_test = ci_test
-        self.find_markov_boundary_matrix = ci_test.find_markov_boundaries
-        if find_markov_boundary_matrix_fun is not None:
-            self.find_markov_boundary_matrix = lambda variables: find_markov_boundary_matrix_fun(
-                ci_test.data[:, variables]
-            )
+        self.find_markov_boundary_matrix_fun = find_markov_boundary_matrix_fun
 
         # Markov boundaries and co-parents that were already computed, since the hill climbing looks at the same
         # situations many times
@@ -200,8 +197,12 @@ class _ROLHillClimb:
         if len(remaining) == 1:
             return [], {}
         if key not in self.known_co_parents:
-            is_in_boundary = self.find_markov_boundary_matrix(remaining)[remaining.index(var)]
-            mb = [remaining[i] for i in np.flatnonzero(is_in_boundary) if remaining[i] != var]
+            if self.find_markov_boundary_matrix_fun is None:
+                mb = self.ci_test.find_markov_boundary(var, [v for v in remaining if v != var])
+            else:
+                matrix = self.find_markov_boundary_matrix_fun(self.ci_test.data[:, remaining])
+                mb = [v for v, is_in_boundary in zip(remaining, matrix[remaining.index(var)]) if is_in_boundary]
+            mb = sorted(v for v in mb if v != var)
             self.known_co_parents[key] = mb, self.ci_test.find_co_parents(var, mb, num_left_out=1)
         return self.known_co_parents[key]
 

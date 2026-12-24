@@ -3,16 +3,24 @@
 //! For each variable, the target: add the variable with the largest partial correlation given those already chosen,
 //! as long as it is significant. Then remove members that are not significant given the others, and start again.
 //! All partial correlations are updated when a variable is added, so a step costs O(n * number chosen).
+//!
+//! The search can start with some variables already chosen. With enough samples, these are the ones that total
+//! conditioning finds. The search alone would miss variables that only matter together with others.
+//!
+//! With many samples, it is limited to pairs with a variable of high variance inflation, see `markov_boundaries.py`.
 
 use multiversion::multiversion;
 use numpy::ndarray::ArrayView2;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 
-use crate::gaussian::{Block, MIN_VARIANCE};
+use crate::gaussian::Block;
 use crate::threads;
 
 const MAX_ROUNDS: usize = 5;
+/// Smallest part of a variable's variance that the other variables may leave unexplained. This is lower than for the CI
+/// tests, because the search has no slower version to fall back to. `MAX_INFLATION` in `linear_algebra.py` is the same.
+const MIN_VARIANCE: f64 = 1e-12;
 /// Work is done in pieces of this many variables, which fit in the fastest cache.
 const CHUNK: usize = 1024;
 /// Enough searches to be worth starting a thread.
@@ -33,11 +41,11 @@ struct Conditional {
 }
 
 impl Conditional {
-    fn new(corr: &[f64], target: usize) -> Self {
-        let n = corr.len().isqrt();
+    fn new(corr: ArrayView2<f64>, target: usize) -> Self {
+        let n = corr.nrows();
         let mut variance = vec![1.0; n];
         variance[target] = 0.0;
-        let covariance = corr[target * n..(target + 1) * n].to_vec();
+        let covariance = corr.row(target).to_vec();
         let mut given_nothing = Conditional {
             covariance,
             variance,
@@ -49,10 +57,9 @@ impl Conditional {
         given_nothing
     }
 
-    fn choose(&mut self, corr: &[f64], chosen: usize) {
-        let n = self.variance.len();
+    fn choose(&mut self, corr: ArrayView2<f64>, chosen: usize) {
         let scale = 1.0 / self.variance[chosen].sqrt();
-        let mut direction = corr[chosen * n..(chosen + 1) * n].to_vec();
+        let mut direction = corr.row(chosen).to_vec();
         subtract_and_scale(&mut direction, &self.directions, chosen, scale);
 
         let weight = self.covariance[chosen] * scale;
@@ -60,6 +67,16 @@ impl Conditional {
         self.variance[chosen] = 0.0;
         self.update(&direction, weight);
         self.directions.push(direction);
+    }
+
+    /// Only these variables can still be chosen.
+    fn limit_to(&mut self, can_choose: &[bool]) {
+        for (variance, can_choose) in self.variance.iter_mut().zip(can_choose) {
+            if !can_choose {
+                *variance = 0.0;
+            }
+        }
+        self.update(&vec![0.0; can_choose.len()], 0.0);
     }
 
     fn update(&mut self, direction: &[f64], weight: f64) {
@@ -109,7 +126,7 @@ fn update_and_find_strongest(
 /// Remove the weakest member until all are dependent on the target given the others.
 fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep_critical: &[f64]) {
     let mut inverse = Block::new(corr, &[&[target], &chosen[..]].concat());
-    if inverse.invert().is_none() {
+    if inverse.invert_above(MIN_VARIANCE).is_none() {
         return;
     }
     let mut members: Vec<usize> = (1..=chosen.len()).collect();
@@ -125,12 +142,22 @@ fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep
     *chosen = members.iter().map(|i| chosen[i - 1]).collect();
 }
 
-fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_critical: &[f64]) -> Vec<usize> {
-    let values = corr.to_slice().expect("the caller has checked that it is contiguous");
-    let mut chosen = Vec::new();
-    for _ in 0..MAX_ROUNDS {
-        let mut conditional = Conditional::new(values, target);
-        chosen.iter().for_each(|&v| conditional.choose(values, v));
+/// The variables that the search chooses for `target`, starting with those in `chosen`. It only adds a variable if that
+/// or the target is in `is_inflated`.
+pub fn search(
+    corr: ArrayView2<f64>,
+    target: usize,
+    mut chosen: Vec<usize>,
+    is_inflated: &[bool],
+    add_critical: &[f64],
+    keep_critical: &[f64],
+) -> Vec<usize> {
+    for round in 0..MAX_ROUNDS {
+        let mut conditional = Conditional::new(corr, target);
+        chosen.iter().for_each(|&v| conditional.choose(corr, v));
+        if !is_inflated[target] {
+            conditional.limit_to(is_inflated);
+        }
 
         let num_before = chosen.len();
         while chosen.len() < add_critical.len() {
@@ -141,11 +168,11 @@ fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_criti
             if strength <= add_critical[chosen.len()].powi(2) * conditional.target_variance {
                 break;
             }
-            conditional.choose(values, variable);
+            conditional.choose(corr, variable);
             chosen.push(variable);
         }
         let num_after = chosen.len();
-        if num_after == num_before {
+        if round > 0 && num_after == num_before {
             break;
         }
         drop_weak(corr, target, &mut chosen, keep_critical);
@@ -156,27 +183,58 @@ fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_criti
     chosen
 }
 
-/// The Markov boundary that the search finds for each variable. Entry `k` of the critical values is the smallest
-/// significant partial correlation given `k` variables, for adding a variable and for keeping it. Their length is the
-/// largest number of variables that are chosen.
+/// The Markov boundary that the search finds for each variable, starting from the variables in `start`. Entry `k` of
+/// the critical values is the smallest significant partial correlation given `k` variables, for adding a variable and
+/// for keeping it. Their length is the largest number of variables that are chosen.
 #[pyfunction]
 pub fn local_markov_boundaries(
     py: Python,
     corr: PyReadonlyArray2<f64>,
     add_critical: PyReadonlyArray1<f64>,
     keep_critical: PyReadonlyArray1<f64>,
+    start: Vec<Vec<usize>>,
+    is_inflated: Vec<bool>,
 ) -> PyResult<Vec<Vec<usize>>> {
     let n = corr.as_array().nrows();
-    corr.as_slice()?;
     let (add_critical, keep_critical) = (add_critical.as_slice()?, keep_critical.as_slice()?);
     let corr = corr.as_array();
     let mut boundaries = vec![Vec::new(); n];
     py.detach(|| {
         threads::for_each(boundaries.chunks_mut(TARGETS_PER_TASK).enumerate(), |(task, boundaries)| {
             for (i, boundary) in boundaries.iter_mut().enumerate() {
-                *boundary = search(corr, task * TARGETS_PER_TASK + i, add_critical, keep_critical);
+                let target = task * TARGETS_PER_TASK + i;
+                *boundary = search(corr, target, start[target].clone(), &is_inflated, add_critical, keep_critical);
             }
         })
     });
     Ok(boundaries)
+}
+
+/// The same for one variable, when only `candidates` exist besides it. Starts from the result of total conditioning.
+/// A variable is inflated if its variance inflation is larger than `min_inflation`.
+#[pyfunction]
+pub fn local_markov_boundary(
+    corr: PyReadonlyArray2<f64>,
+    add_critical: PyReadonlyArray1<f64>,
+    keep_critical: PyReadonlyArray1<f64>,
+    min_inflation: f64,
+    target: usize,
+    candidates: Vec<usize>,
+) -> PyResult<Vec<usize>> {
+    let (add_critical, keep_critical) = (add_critical.as_slice()?, keep_critical.as_slice()?);
+    let variables = [&[target], &candidates[..]].concat();
+    let block = Block::new(corr.as_array(), &variables);
+
+    let (mut start, mut is_inflated) = (Vec::new(), vec![true; variables.len()]);
+    if (1..=keep_critical.len()).contains(&candidates.len()) {
+        let critical = keep_critical[candidates.len() - 1];
+        let mut inverse = block.clone();
+        if inverse.invert_above(MIN_VARIANCE).is_some() {
+            start = (1..variables.len()).filter(|&i| !inverse.is_weak(0, i, critical)).collect();
+            // `inverse` has minus the inverse
+            is_inflated = (0..variables.len()).map(|i| -inverse.get(i, i) > min_inflation).collect();
+        }
+    }
+    let chosen = search(block.view(), 0, start, &is_inflated, add_critical, keep_critical);
+    Ok(chosen.into_iter().map(|i| variables[i]).collect())
 }

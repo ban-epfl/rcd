@@ -9,21 +9,42 @@ import numpy as np
 from scipy.special import ndtri
 
 from rcd import _core
-from rcd.linear_algebra import strong_partial_correlations
+from rcd.linear_algebra import strong_partial_correlations, strong_partial_correlations_if_regular
+
+# With fewer samples, tests given almost all variables are too weak to be of use. It is then also slightly better to
+# update the Markov boundaries with CI tests after a removal, as in the paper, than to search for them again.
+MIN_SAMPLES_PER_VARIABLE = 2
+# With many samples, total conditioning misses little. The search would then do more harm than good if a hidden variable
+# influences many others: these all become dependent on each other, given only a few of them. Total conditioning is still
+# weak for a variable that the others almost determine, such as a near copy of another one, so we search for these.
+MANY_SAMPLES_PER_VARIABLE = 30
+HIGH_INFLATION = 10
 
 
-def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int, num_all_vars: int) -> np.ndarray:
+def min_inflation_to_search(num_samples: int, num_vars: int) -> float:
+    """Return which variance inflation factor one of two variables must exceed for the search to connect them."""
+
+    return HIGH_INFLATION if num_samples >= MANY_SAMPLES_PER_VARIABLE * num_vars else 0
+
+
+def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int) -> np.ndarray:
     """Compute the Markov boundary matrix that the algorithms use by default, from the correlation matrix.
 
-    With enough samples, this is ``compute_mb_gaussian``, and otherwise ``compute_mb_gaussian_local``. This choice and the
-    significance levels depend on the number of all variables, also when ``corr`` has only some of them. ROL-HC looks at
-    fewer and fewer variables, and would otherwise use less and less strict tests, and change to ``compute_mb_gaussian``
-    as soon as there are just enough samples for it, when it misses most dependencies.
+    This is ``compute_mb_gaussian_local``. With enough samples, the search starts from the result of
+    ``compute_mb_gaussian``, because it could otherwise miss variables that only matter together with others. We do not
+    use that result if some variables depend linearly on others, since it is then arbitrary. With many samples, the search
+    only adds what ``compute_mb_gaussian`` is likely to miss.
     """
 
-    if num_samples > num_all_vars + 1:
-        return total_conditioning_gaussian(corr, num_samples, sig_level=1 / num_all_vars**2)
-    return local_search_gaussian(corr, num_samples, add_level=0.5 / num_all_vars, keep_level=1 / num_all_vars**2)
+    num_vars = len(corr)
+    start = is_inflated = None
+    if num_samples >= MIN_SAMPLES_PER_VARIABLE * num_vars:
+        critical = fisher_z_critical_value(num_samples, num_vars - 2, 1 / num_vars**2)
+        result = strong_partial_correlations_if_regular(corr, critical)
+        if result is not None:
+            start, inflation = result
+            is_inflated = inflation > min_inflation_to_search(num_samples, num_vars)
+    return local_search_gaussian(corr, local_search_critical_values(corr, num_samples), start, is_inflated)
 
 
 def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: float) -> np.ndarray:
@@ -42,31 +63,54 @@ def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: f
     return strong_partial_correlations(corr, critical)
 
 
-def local_search_gaussian(corr: np.ndarray, num_samples: int, add_level: float, keep_level: float) -> np.ndarray:
-    """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix."""
+def local_search_critical_values(
+    corr: np.ndarray, num_samples: int, add_level: float | None = None, keep_level: float | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the critical values to add and to keep a variable, by the number of variables that are given.
 
-    num_vars = len(corr)
+    The significance levels are those of ``compute_mb_gaussian_local``. Every search needs these values, so this is also
+    where we raise a ``ValueError`` if the data cannot be searched.
+    """
+
     if num_samples < 5:
         raise ValueError(f"compute_mb_gaussian_local needs at least 5 samples, got {num_samples}.")
     if not np.isfinite(corr).all():
         raise ValueError("The data have missing values or a variable that is constant.")
 
+    num_vars = len(corr)
     num_given = np.arange(min(num_vars - 1, num_samples - 4))
-    searches = _core.local_markov_boundaries(
-        corr,
-        fisher_z_critical_value(num_samples, num_given, add_level),
-        fisher_z_critical_value(num_samples, num_given, keep_level),
+    return (
+        fisher_z_critical_value(num_samples, num_given, 0.5 / num_vars if add_level is None else add_level),
+        fisher_z_critical_value(num_samples, num_given, 1 / num_vars**2 if keep_level is None else keep_level),
     )
-    return _symmetric_matrix(searches)
 
 
-def markov_boundaries_discrete(values: np.ndarray, sig_level: float) -> np.ndarray:
-    """Do the work of ``compute_mb_discrete``, given the result of ``number_values``."""
+def local_search_gaussian(
+    corr: np.ndarray,
+    critical: tuple[np.ndarray, np.ndarray],
+    start: np.ndarray | None = None,
+    is_inflated: np.ndarray | None = None,
+) -> np.ndarray:
+    """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix and the critical values.
 
-    return _symmetric_matrix(_core.discrete_markov_boundaries(values, -ndtri(sig_level)))
+    ``start`` is a boolean matrix whose row ``i`` has the variables that are already chosen for variable ``i`` when the
+    search starts. The search only connects two variables if ``is_inflated`` is true for one of them, by default all.
+    """
+
+    chosen = [[]] * len(corr) if start is None else [np.flatnonzero(row).tolist() for row in start]
+    is_inflated = [True] * len(corr) if is_inflated is None else is_inflated.tolist()
+    return symmetric_matrix(_core.local_markov_boundaries(corr, *critical, chosen, is_inflated))
 
 
-def _symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
+def discrete_boundary_search(values: np.ndarray, sig_level: float | None = None) -> _core.DiscreteBoundarySearch:
+    """Prepare the searches of ``compute_mb_discrete``, given the result of ``number_values``."""
+
+    if sig_level is None:
+        sig_level = 1 / len(values) ** 2
+    return _core.DiscreteBoundarySearch(values, -ndtri(sig_level))
+
+
+def symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
     """Return the matrix that is true for two variables if the search for one of them has found the other."""
 
     matrix = np.zeros((len(searches), len(searches)), dtype=bool)

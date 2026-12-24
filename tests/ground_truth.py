@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from rcd.gaussian import PreparedPartialCorrelationTest
+from rcd.linear_algebra import correlation_matrix
 from rcd.utilities.ci_tests import get_perfect_ci_test
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat
 from rcd.utilities.utils import compute_mb
@@ -48,11 +49,10 @@ class GroundTruth:
         noise = np.linalg.qr(noise).Q[:, 1:]  # now all correlations and means are zero
         data = noise @ np.linalg.inv(np.eye(len(weights)) - weights)
 
-        prepared = PreparedPartialCorrelationTest(
-            self.ci_test, data[:, : self.num_observed], critical=np.full(self.num_observed, 1e-6)
-        )
         # the tests for the Markov boundaries find any dependence if there are this many samples
-        prepared.data = np.broadcast_to(self.data, (10**12, self.num_observed))
+        many_samples = np.broadcast_to(self.data, (10**12, self.num_observed))
+        prepared = PreparedPartialCorrelationTest(self.ci_test, many_samples, critical=np.full(self.num_observed, 1e-6))
+        prepared.corr = correlation_matrix(data[:, : self.num_observed])
         return prepared
 
     def find_mb(self, data: np.ndarray) -> np.ndarray:

@@ -9,8 +9,9 @@ import numpy as np
 
 from rcd import _core, gpu
 
-# Largest variance inflation factor for which Cholesky factorizations are accurate enough to decide the tests.
-MAX_INFLATION = 1e10
+# Largest variance inflation factor for which we compute Markov boundaries from an inverse. Rounding errors then change
+# the partial correlations by about 1e-4 at most. ``MIN_VARIANCE`` in ``src/local_search.rs`` is the same limit.
+MAX_INFLATION = 1e12
 
 
 def correlation_matrix(data: np.ndarray) -> np.ndarray:
@@ -37,16 +38,27 @@ def correlation_matrix(data: np.ndarray) -> np.ndarray:
 def strong_partial_correlations(corr: np.ndarray, critical: float) -> np.ndarray:
     """Return which pairs have an absolute partial correlation given all other variables above ``critical``."""
 
-    if gpu.is_worth_it(len(corr) ** 3):
-        strong = gpu.strong_partial_correlations(corr, critical, MAX_INFLATION)
-        if strong is not None:
-            return strong
-
-    # a Cholesky factorization is much faster than the pseudoinverse, but only works without linear dependencies
-    factor = _core.inverse_cholesky_factor(corr, MAX_INFLATION)
-    if factor is not None:
-        return _core.strong_partial_correlations(factor, critical)
+    result = strong_partial_correlations_if_regular(corr, critical)
+    if result is not None:
+        return result[0]
     precision = np.linalg.pinv(corr)
     scales = np.sqrt(np.diag(precision))
     strong = np.tril(np.abs(precision) > critical * scales * scales[:, None], -1)
     return strong | strong.T
+
+
+def strong_partial_correlations_if_regular(corr: np.ndarray, critical: float) -> tuple[np.ndarray, np.ndarray] | None:
+    """Do the same with a Cholesky factorization, which is much faster than the pseudoinverse.
+
+    Also returns the variance inflation factor of each variable, or only ``None`` if some variables are almost linearly
+    dependent.
+    """
+
+    if gpu.is_worth_it(len(corr) ** 3):
+        result = gpu.strong_partial_correlations(corr, critical, MAX_INFLATION)
+        if result is not None:
+            return result
+    factor = _core.inverse_cholesky_factor(corr, MAX_INFLATION)
+    if factor is None:
+        return None
+    return _core.strong_partial_correlations(factor, critical), np.einsum("ij,ij->j", factor, factor)
