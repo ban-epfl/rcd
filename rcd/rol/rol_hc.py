@@ -15,7 +15,7 @@ import pandas as pd
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.utilities.orientation import orient_skeleton
-from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
 
 
 def learn_and_get_skeleton(
@@ -56,12 +56,12 @@ def learn_and_get_skeleton(
     Returns
     -------
     nx.Graph
-        The learned skeleton. Node ``i`` is the variable in column ``i``.
+        The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
     ci_test = prepare_ci_test(ci_test, data)
     skeleton, _ = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
-    return skeleton
+    return name_nodes(skeleton, data)
 
 
 def learn_and_get_cpdag(
@@ -81,13 +81,13 @@ def learn_and_get_cpdag(
     Returns
     -------
     nx.DiGraph
-        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
-        in each direction. See ``rcd.utilities.orientation``.
+        The learned CPDAG. Its nodes are the column names of a DataFrame, or the column indices of an array. An
+        undirected edge is stored as two edges, one in each direction. See ``rcd.utilities.orientation``.
     """
 
     ci_test = prepare_ci_test(ci_test, data)
     skeleton, get_sep_set = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
-    return orient_skeleton(skeleton, get_sep_set, ci_test.is_independent)
+    return name_nodes(orient_skeleton(skeleton, get_sep_set, ci_test.is_independent), data)
 
 
 def _learn(

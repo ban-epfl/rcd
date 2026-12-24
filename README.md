@@ -50,13 +50,13 @@ precision, recall, f1 = f1_score_edges(true_skeleton, skeleton, return_only_f1=F
 print(f"Precision {precision:.2f}, recall {recall:.2f}, F1 {f1:.2f}")
 ```
 
-To use your own data, pass a NumPy array or a pandas DataFrame with one row per sample and one column per variable. The
-result is a [networkx](https://networkx.org) graph whose node `i` is the variable in column `i`. To get column names or
-an adjacency matrix:
+To use your own data, pass a pandas DataFrame or a NumPy array with one row per sample and one column per variable. The
+result is a [networkx](https://networkx.org) graph whose nodes are the column names of the DataFrame. If you pass an
+array, or a DataFrame without names, node `i` is the variable in column `i`. To get an adjacency matrix, with the names
+as labels:
 
 ```python
-named_skeleton = nx.relabel_nodes(skeleton, dict(enumerate(data.columns)))
-adjacency_matrix = nx.to_numpy_array(skeleton)
+adjacency_matrix = nx.to_pandas_adjacency(skeleton)
 ```
 
 ## Edge directions
