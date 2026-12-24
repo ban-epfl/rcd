@@ -19,8 +19,7 @@ import pandas as pd
 data = pd.read_csv("my_data.csv")
 ```
 
-Leave out names, IDs, and columns with the same value in all rows. If numbers are codes for categories, store them as
-text.
+Leave out names and IDs. If numbers are codes for categories, store them as text.
 
 To try it out, use these simulated data. All guides use them:
 

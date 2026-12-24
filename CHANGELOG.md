@@ -58,9 +58,11 @@
 - Data that do not suit the CI test raise a `ValueError` that says what is wrong.
     - The tests for discrete data and `compute_mb_discrete` do not accept missing values. Before, they silently treated
       them as one more category, which can add false edges.
-    - `fisher_z` and `pearsonr` do not accept columns with the same value in all rows, infinite values, or something
-      other than numbers. Before, the message did not say what was wrong. A pandas `Categorical` that contains numbers
-      worked before, and now has to be converted to a numeric type.
+    - `fisher_z` and `pearsonr` do not accept infinite values, or something other than numbers. Before, the message did
+      not say what was wrong. A pandas `Categorical` that contains numbers worked before, and now has to be converted to
+      a numeric type.
+- Columns with the same value in all rows are nodes without edges in the learned graph, and a warning lists them. Before,
+  only the tests for discrete data could be used with such columns, and there was no warning.
 - `rsl_d`, `rsl_w`, `marvel` and `l_marvel` raise a `ValueError` if the Markov boundary matrix is not symmetric.
 - `power_divergence` can also be used with a `lambda_` between -1 and 0 when a table has an empty cell.
 - In `RecursiveLearner`, `markov_boundaries` replaces `markov_boundary_matrix` and contains sets, and `find_neighbors`

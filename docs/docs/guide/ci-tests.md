@@ -58,8 +58,8 @@ cpdag = rsl_d.learn_and_get_cpdag("auto", data)
   valid.
 - **Numbers count as amounts.** If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as
   text.
-- **Leave out columns with the same value in all rows,** and columns such as names or IDs that are different in every
-  row.
+- **Leave out columns such as names or IDs,** which are different in every row. Columns with the same value in all rows
+  can stay. They are nodes without edges in the graph, and a warning lists them.
 - **Merge very rare categories.** No test is reliable for two values that you would expect in the same row only about
   once or less. A few coincidences then look like a strong dependence.
 

@@ -18,27 +18,36 @@ MAX_INFLATION = 1e12
 def correlation_matrix(data: np.ndarray) -> np.ndarray:
     """Return the same as ``np.corrcoef(data, rowvar=False)``, up to rounding errors, without a copy of all data.
 
-    If values are missing, returns an estimate from all values that are there.
+    If values are missing, returns an estimate from all values that are there. A column with the same value in all rows
+    has a correlation of 0 with all others.
     """
 
     means = data.mean(axis=0, dtype=np.float64)
-    if np.isnan(means).any():
-        return estimate_correlation_matrix(data.astype(np.float64))
-
     num_samples, num_vars = data.shape
-    if gpu.is_worth_it(num_samples * num_vars**2):
-        corr = gpu.correlation_matrix(data)
-        if corr is not None:
-            return corr
+    if np.isnan(means).any():
+        data = data.astype(np.float64)
+        varies = np.fmin.reduce(data) != np.fmax.reduce(data)  # these ignore missing values
+        corr = np.eye(num_vars)
+        corr[np.ix_(varies, varies)] = estimate_correlation_matrix(data[:, varies])
+        return corr
 
-    corr = np.zeros((num_vars, num_vars))
-    # about 1,000,000 values at a time, but always enough rows for fast products
-    rows_per_chunk = max(1_000_000 // num_vars, 384)
-    for start in range(0, num_samples, rows_per_chunk):
-        rows = np.ascontiguousarray(data[start : start + rows_per_chunk], dtype=np.float64)
-        _core.add_products(corr, rows, means)
-    # so far these are covariances times the number of samples, and only in the upper triangle
-    _core.scale_to_correlations(corr)
+    corr = gpu.correlation_matrix(data) if gpu.is_worth_it(num_samples * num_vars**2) else None
+    if corr is None:
+        corr = np.zeros((num_vars, num_vars))
+        # about 1,000,000 values at a time, but always enough rows for fast products
+        rows_per_chunk = max(1_000_000 // num_vars, 384)
+        for start in range(0, num_samples, rows_per_chunk):
+            rows = np.ascontiguousarray(data[start : start + rows_per_chunk], dtype=np.float64)
+            _core.add_products(corr, rows, means)
+        # so far these are covariances times the number of samples, and only in the upper triangle
+        _core.scale_to_correlations(corr)
+
+    # For constant columns, the result only consists of rounding errors. Few others have their mean in the first row.
+    maybe_constant = np.flatnonzero(np.isclose(data[0].astype(np.float64), means, rtol=1e-6, atol=0))
+    columns = data[:, maybe_constant].astype(np.float64)
+    constant = maybe_constant[(columns == columns[0]).all(axis=0)]
+    corr[constant] = corr[:, constant] = 0
+    corr[constant, constant] = 1
     return corr
 
 

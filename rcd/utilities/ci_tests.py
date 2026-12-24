@@ -344,14 +344,16 @@ class ChosenCiTest:
 
     def _convert(self, data: np.ndarray | pd.DataFrame) -> np.ndarray | pd.DataFrame:
         # only additive_regression accepts columns of any type
-        return data if self.function is additive_regression else np.column_stack(read_columns(data))
+        if self.function is additive_regression:
+            return data
+        return pd.DataFrame(np.column_stack(read_columns(data)), columns=pd.DataFrame(data).columns)
 
 
 def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float = 0.01) -> ChosenCiTest:
     """Choose a CI test that suits the data. The learning algorithms do this if their ``ci_test`` is ``"auto"``.
 
     The choice only depends on the data. A variable counts as categorical if it does not consist of numbers, or if it
-    has only two values.
+    has only two values. Variables with the same value in all rows do not count.
 
     1. ``chi_square`` if no numbers have more than 6 different values, and if there are at least ``5 * m**2`` samples,
        where ``m`` is the number of different values that a variable has on average.
@@ -370,11 +372,13 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float = 
         missed more edges and gave fewer correct directions. The search for Markov boundaries has its own level.
     """
 
-    columns, names = read_columns(data), list(pd.DataFrame(data).columns)
-    num_samples, num_vars = len(columns[0]), len(columns)
+    columns, names = read_columns(data), pd.DataFrame(data).columns
+    num_values = np.array([len(np.unique(column)) for column in columns])
+    varying = np.flatnonzero(num_values > 1)
+    columns, names, num_values = [columns[i] for i in varying], names[varying].tolist(), num_values[varying]
+    num_samples, num_vars = len(data), len(columns)
 
     are_numbers = np.array([is_number(column) for column in columns])
-    num_values = np.array([len(np.unique(column)) for column in columns])
     categorical = np.flatnonzero(~are_numbers)
     maybe_codes = np.flatnonzero(are_numbers & (num_values <= MAX_CATEGORIES))
     num_checked = min(num_vars, MAX_TARGETS)

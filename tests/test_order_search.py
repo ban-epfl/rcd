@@ -152,9 +152,6 @@ def test_wrong_arguments():
     for graph in (start.to_undirected(), make_graph("0o->1 2o->1")):
         with pytest.raises(ValueError, match="not a skeleton or a PAG"):
             search_orders(graph, data)
-    data[:, 1] = 3
-    with pytest.raises(ValueError, match="Column 1 has the same value in all rows"):
-        search_orders(start, data)
 
 
 def test_penalty():
