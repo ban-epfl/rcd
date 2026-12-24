@@ -11,14 +11,12 @@ from rcd.utilities.utils import f1_score_edges
 
 edges = [("season", "sprinkler"), ("season", "rain"), ("sprinkler", "wet"), ("rain", "wet"), ("wet", "slippery")]
 dag = nx.DiGraph(edges)
-names = list(dag)
 
 np.random.seed(2308)
 data = gen_gaussian_data(nx.to_numpy_array(dag), num_samples=1000)
-data.columns = names
+data.columns = list(dag)
 
 cpdag = rsl_d.learn_and_get_cpdag(fisher_z, data)
-cpdag = nx.relabel_nodes(cpdag, dict(enumerate(names)))
 
 print("CI tests determine the direction of these edges:")
 for a, b in cpdag.edges:

@@ -123,7 +123,7 @@ def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
 
 
 def gen_mixed_data() -> pd.DataFrame:
-    """Generate numbers and text for the graph 0 -> 2 <- 1 and 2 -> 3. The effect of 0 is curved."""
+    """Generate numbers and text for the graph x -> z <- y and z -> w. The effect of x is curved."""
 
     rng = np.random.default_rng(0)
     x, y, noise, other_noise = rng.normal(size=(4, 1000))

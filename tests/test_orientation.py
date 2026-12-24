@@ -101,7 +101,7 @@ def test_with_gaussian_data(name):
 def test_with_numbers_and_text(name, ci_test):
     module, arguments = ALGORITHMS[name]
     cpdag = module.learn_and_get_cpdag(ci_test, gen_mixed_data(), **arguments)
-    assert set(cpdag.edges) == {(0, 2), (1, 2), (2, 3)}
+    assert set(cpdag.edges) == {("x", "z"), ("y", "z"), ("z", "w")}
 
 
 def test_cpdag_of_a_dag():

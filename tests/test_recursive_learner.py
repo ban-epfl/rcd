@@ -4,7 +4,6 @@ from functools import partial
 
 import networkx as nx
 import numpy as np
-import pandas as pd
 import pytest
 
 from ground_truth import GroundTruth, gen_mixed_data, random_graphs
@@ -173,19 +172,6 @@ def test_every_variable_is_removed_once_when_none_is_removable(name):
 
 
 @pytest.mark.parametrize("name", ALGORITHMS)
-def test_dataframe_and_array_give_the_same_result(name):
-    np.random.seed(2308)
-    data = gen_gaussian_data(gen_er_dag_adj_mat(8, 0.3), 500, return_numpy=True)
-    data_df = pd.DataFrame(data, columns=[f"var_{i}" for i in range(8)])
-
-    from_array = ALGORITHMS[name](fisher_z, data)
-    from_df = ALGORITHMS[name](fisher_z, data_df)
-    assert set(from_array.nodes) == set(range(8))
-    assert from_array.number_of_edges() > 0
-    assert nx.utils.graphs_equal(from_array, from_df)
-
-
-@pytest.mark.parametrize("name", ALGORITHMS)
 def test_independent_variables_give_an_empty_graph(name):
     data = np.random.default_rng(0).normal(size=(1000, 6))
     learned = ALGORITHMS[name](lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=1e-6), data)
@@ -204,7 +190,7 @@ def test_fewer_samples_than_variables(ci_test):
 @pytest.mark.parametrize("name", ALGORITHMS)
 def test_automatic_ci_test(name, capsys):
     learned = ALGORITHMS[name]("auto", gen_mixed_data())
-    assert nx.utils.edges_equal(learned.edges, [(0, 2), (1, 2), (2, 3)])
+    assert nx.utils.edges_equal(learned.edges, [("x", "z"), ("y", "z"), ("z", "w")])
     assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.05")
 
 
