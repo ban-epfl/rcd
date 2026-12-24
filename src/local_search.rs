@@ -163,9 +163,9 @@ pub fn search(
     chosen
 }
 
-/// The Markov boundary that the search finds for each variable, starting from the variables in `start`. Entry `k` of the
-/// critical values is the smallest significant partial correlation given `k` variables, for adding a variable and for
-/// keeping it. Their length is the largest number of variables that are chosen.
+/// The Markov boundary that the search finds for each variable, starting from the variables in `start`. Entry `k` of
+/// the critical values is the smallest significant partial correlation given `k` variables, for adding a variable and
+/// for keeping it. Their length is the largest number of variables that are chosen.
 #[pyfunction]
 pub fn local_markov_boundaries(
     py: Python,
