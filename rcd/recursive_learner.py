@@ -31,6 +31,7 @@ class RecursiveLearner(ABC):
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+        If it is given, the Markov boundaries are updated with ``ci_test`` after each removal, as in the paper.
     """
 
     def __init__(
@@ -44,13 +45,21 @@ class RecursiveLearner(ABC):
         self.num_vars = self.data.shape[1]
 
         if find_markov_boundary_matrix_fun is None:
-            markov_boundary_matrix = self.prepared_ci_test.find_markov_boundaries(range(self.num_vars))
+            markov_boundary_matrix = self.prepared_ci_test.find_markov_boundaries()
         else:
             markov_boundary_matrix = np.asarray(find_markov_boundary_matrix_fun(self.data))
         boundaries = (set(np.flatnonzero(row).tolist()) for row in markov_boundary_matrix)
         self.markov_boundaries = [mb - {var} for var, mb in enumerate(boundaries)]
         if any(x not in self.markov_boundaries[y] for x in range(self.num_vars) for y in self.markov_boundaries[x]):
             raise ValueError("The Markov boundary matrix must be symmetric.")
+
+        # Only if we search again after each removal: the Markov boundaries as far as we know, and the results of the
+        # latest searches for some of the variables. The algorithms use the ones above, which never gain variables.
+        self.searches_again = (
+            find_markov_boundary_matrix_fun is None and self.prepared_ci_test.searches_markov_boundaries
+        )
+        self.latest_boundaries = [mb.copy() for mb in self.markov_boundaries] if self.searches_again else []
+        self.found: dict[int, set[int]] = {}
 
         self.skeleton = nx.empty_graph(self.num_vars)
         self.is_remaining = np.ones(self.num_vars, dtype=bool)
@@ -115,7 +124,7 @@ class RecursiveLearner(ABC):
         return None
 
     def remove(self, var: int, affected_vars: list[int]) -> None:
-        """Remove ``var`` and update the Markov boundaries of the remaining variables (Algorithm 11).
+        """Remove ``var`` and update the Markov boundaries of the remaining variables.
 
         ``affected_vars`` are the variables that might leave each other's Markov boundary.
         """
@@ -124,7 +133,16 @@ class RecursiveLearner(ABC):
         changed = self.markov_boundaries[var].copy()
         for v in changed:
             self.markov_boundaries[v].remove(var)
+        changed |= self.search_again(var) if self.searches_again else self.test_again(affected_vars)
 
+        for v in changed:
+            for queue in (self.by_size, self.to_check):
+                heappush(queue, (len(self.markov_boundaries[v]), v))
+
+    def test_again(self, affected_vars: list[int]) -> set[int]:
+        """Update the Markov boundaries with CI tests (Algorithm 11). Returns the variables whose boundaries changed."""
+
+        changed = set()
         for y, z in combinations(affected_vars, 2):
             if z not in self.markov_boundaries[y]:
                 continue
@@ -135,10 +153,52 @@ class RecursiveLearner(ABC):
                 self.markov_boundaries[y].remove(z)
                 self.markov_boundaries[z].remove(y)
                 changed |= {y, z}
+        return changed
 
-        for v in changed:
-            for queue in (self.by_size, self.to_check):
-                heappush(queue, (len(self.markov_boundaries[v]), v))
+    def search_again(self, removed_var: int) -> set[int]:
+        """Update the Markov boundaries by searching for them again. Returns the variables whose boundaries changed.
+
+        Only variables in the Markov boundary of ``removed_var`` are affected, because the partial correlation of two
+        variables given all others changes only if both are in there. Two variables stay in each other's Markov boundary
+        if at least one of their searches finds the other, as in the first step.
+
+        If ``removed_var`` was not really removable, some variables can now depend on each other that did not before.
+        The searches have to know them, to see which others became independent. But they are not neighbors, so they do
+        not enter the Markov boundaries that the algorithms use.
+        """
+
+        near = self.latest_boundaries[removed_var]
+        for v in near:
+            self.latest_boundaries[v].remove(removed_var)
+            self.found.pop(v, None)
+
+        def finds(v: int, other: int) -> bool:
+            if v not in self.found:
+                candidates = self.latest_boundaries[v] | near if v in near else self.latest_boundaries[v]
+                self.found[v] = set(self.prepared_ci_test.find_markov_boundary(v, sorted(candidates - {v})))
+            return other in self.found[v]
+
+        def depend(y: int, z: int) -> bool:
+            # a search takes longer for a variable with a larger Markov boundary, and is often not needed
+            first, second = sorted((y, z), key=lambda v: (v not in self.found, len(self.latest_boundaries[v])))
+            return finds(first, second) or finds(second, first)
+
+        pairs = [(y, z) for y in near for z in self.latest_boundaries[y] | near if y < z or z not in near]
+        are_dependent = [depend(y, z) for y, z in pairs]
+
+        changed = set()
+        for (y, z), is_dependent in zip(pairs, are_dependent):
+            if is_dependent:
+                self.latest_boundaries[y].add(z)
+                self.latest_boundaries[z].add(y)
+                continue
+            self.latest_boundaries[y].discard(z)
+            self.latest_boundaries[z].discard(y)
+            if z in self.markov_boundaries[y]:
+                self.markov_boundaries[y].remove(z)
+                self.markov_boundaries[z].remove(y)
+                changed |= {y, z}
+        return changed
 
     @abstractmethod
     def is_removable(self, var: int) -> bool:

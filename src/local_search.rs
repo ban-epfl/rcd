@@ -3,6 +3,9 @@
 //! For each variable, the target: add the variable with the largest partial correlation given those already chosen,
 //! as long as it is significant. Then remove members that are not significant given the others, and start again.
 //! All partial correlations are updated when a variable is added, so a step costs O(n * number chosen).
+//!
+//! The search can start with some variables already chosen. With enough samples, these are the ones that total
+//! conditioning finds. The search alone would miss variables that only matter together with others.
 
 use multiversion::multiversion;
 use numpy::ndarray::ArrayView2;
@@ -33,11 +36,11 @@ struct Conditional {
 }
 
 impl Conditional {
-    fn new(corr: &[f64], target: usize) -> Self {
-        let n = corr.len().isqrt();
+    fn new(corr: ArrayView2<f64>, target: usize) -> Self {
+        let n = corr.nrows();
         let mut variance = vec![1.0; n];
         variance[target] = 0.0;
-        let covariance = corr[target * n..(target + 1) * n].to_vec();
+        let covariance = corr.row(target).to_vec();
         let mut given_nothing = Conditional {
             covariance,
             variance,
@@ -49,10 +52,9 @@ impl Conditional {
         given_nothing
     }
 
-    fn choose(&mut self, corr: &[f64], chosen: usize) {
-        let n = self.variance.len();
+    fn choose(&mut self, corr: ArrayView2<f64>, chosen: usize) {
         let scale = 1.0 / self.variance[chosen].sqrt();
-        let mut direction = corr[chosen * n..(chosen + 1) * n].to_vec();
+        let mut direction = corr.row(chosen).to_vec();
         subtract_and_scale(&mut direction, &self.directions, chosen, scale);
 
         let weight = self.covariance[chosen] * scale;
@@ -125,12 +127,17 @@ fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep
     *chosen = members.iter().map(|i| chosen[i - 1]).collect();
 }
 
-fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_critical: &[f64]) -> Vec<usize> {
-    let values = corr.to_slice().expect("the caller has checked that it is contiguous");
-    let mut chosen = Vec::new();
-    for _ in 0..MAX_ROUNDS {
-        let mut conditional = Conditional::new(values, target);
-        chosen.iter().for_each(|&v| conditional.choose(values, v));
+/// The variables that the search chooses for `target`, starting with those in `chosen`.
+pub fn search(
+    corr: ArrayView2<f64>,
+    target: usize,
+    mut chosen: Vec<usize>,
+    add_critical: &[f64],
+    keep_critical: &[f64],
+) -> Vec<usize> {
+    for round in 0..MAX_ROUNDS {
+        let mut conditional = Conditional::new(corr, target);
+        chosen.iter().for_each(|&v| conditional.choose(corr, v));
 
         let num_before = chosen.len();
         while chosen.len() < add_critical.len() {
@@ -141,11 +148,11 @@ fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_criti
             if strength <= add_critical[chosen.len()].powi(2) * conditional.target_variance {
                 break;
             }
-            conditional.choose(values, variable);
+            conditional.choose(corr, variable);
             chosen.push(variable);
         }
         let num_after = chosen.len();
-        if num_after == num_before {
+        if round > 0 && num_after == num_before {
             break;
         }
         drop_weak(corr, target, &mut chosen, keep_critical);
@@ -156,27 +163,53 @@ fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_criti
     chosen
 }
 
-/// The Markov boundary that the search finds for each variable. Entry `k` of the critical values is the smallest
-/// significant partial correlation given `k` variables, for adding a variable and for keeping it. Their length is the
-/// largest number of variables that are chosen.
+/// The Markov boundary that the search finds for each variable, starting from the variables in `start`. Entry `k` of the
+/// critical values is the smallest significant partial correlation given `k` variables, for adding a variable and for
+/// keeping it. Their length is the largest number of variables that are chosen.
 #[pyfunction]
 pub fn local_markov_boundaries(
     py: Python,
     corr: PyReadonlyArray2<f64>,
     add_critical: PyReadonlyArray1<f64>,
     keep_critical: PyReadonlyArray1<f64>,
+    start: Vec<Vec<usize>>,
 ) -> PyResult<Vec<Vec<usize>>> {
     let n = corr.as_array().nrows();
-    corr.as_slice()?;
     let (add_critical, keep_critical) = (add_critical.as_slice()?, keep_critical.as_slice()?);
     let corr = corr.as_array();
     let mut boundaries = vec![Vec::new(); n];
     py.detach(|| {
         threads::for_each(boundaries.chunks_mut(TARGETS_PER_TASK).enumerate(), |(task, boundaries)| {
             for (i, boundary) in boundaries.iter_mut().enumerate() {
-                *boundary = search(corr, task * TARGETS_PER_TASK + i, add_critical, keep_critical);
+                let target = task * TARGETS_PER_TASK + i;
+                *boundary = search(corr, target, start[target].clone(), add_critical, keep_critical);
             }
         })
     });
     Ok(boundaries)
+}
+
+/// The same for one variable, when only `candidates` exist besides it. Starts from the result of total conditioning.
+#[pyfunction]
+pub fn local_markov_boundary(
+    corr: PyReadonlyArray2<f64>,
+    add_critical: PyReadonlyArray1<f64>,
+    keep_critical: PyReadonlyArray1<f64>,
+    target: usize,
+    candidates: Vec<usize>,
+) -> PyResult<Vec<usize>> {
+    let (add_critical, keep_critical) = (add_critical.as_slice()?, keep_critical.as_slice()?);
+    let variables = [&[target], &candidates[..]].concat();
+    let block = Block::new(corr.as_array(), &variables);
+
+    let mut start = Vec::new();
+    if (1..=keep_critical.len()).contains(&candidates.len()) {
+        let critical = keep_critical[candidates.len() - 1];
+        let mut inverse = block.clone();
+        if inverse.invert().is_some() {
+            start = (1..variables.len()).filter(|&i| !inverse.is_weak(0, i, critical)).collect();
+        }
+    }
+    let chosen = search(block.view(), 0, start, add_critical, keep_critical);
+    Ok(chosen.into_iter().map(|i| variables[i]).collect())
 }

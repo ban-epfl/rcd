@@ -7,14 +7,12 @@ counts. The counting is done in Rust, see ``src/discrete.rs``.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import numpy as np
 import pandas as pd
 from scipy.special import chdtri
 
 from rcd import _core
-from rcd.markov_boundaries import markov_boundaries_discrete, number_values
+from rcd.markov_boundaries import discrete_boundary_search, number_values, symmetric_matrix
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -34,12 +32,15 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
         Significance level of the test.
     """
 
+    searches_markov_boundaries = True
+
     def __init__(
         self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, lambda_: float, significance_level: float
     ) -> None:
         super().__init__(ci_test, data)
-        self.values = number_values(self.data)
-        self.test = _core.PowerDivergenceTest(self.values, lambda_, lambda dof: chdtri(dof, significance_level))
+        values = number_values(self.data)
+        self.test = _core.PowerDivergenceTest(values, lambda_, lambda dof: chdtri(dof, significance_level))
+        self.boundary_search = discrete_boundary_search(values)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         return self.test.is_independent(x, y, cond_set)
@@ -55,5 +56,8 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
     ) -> set[int] | None:
         return self.test.find_sep_set(x, y, candidates, list(given))
 
-    def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
-        return markov_boundaries_discrete(self.values[variables], sig_level=1 / len(self.values) ** 2)
+    def find_markov_boundaries(self) -> np.ndarray:
+        return symmetric_matrix(self.boundary_search.find_all())
+
+    def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
+        return self.boundary_search.find(var, candidates)

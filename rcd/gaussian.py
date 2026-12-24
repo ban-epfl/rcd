@@ -7,14 +7,11 @@ therefore answers a question about every pair in V. The arithmetic is done in Ru
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import numpy as np
 import pandas as pd
 
 from rcd import _core
-from rcd.linear_algebra import correlation_matrix
-from rcd.markov_boundaries import fisher_z_critical_value, markov_boundaries_gaussian
+from rcd.markov_boundaries import fisher_z_critical_value
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -37,11 +34,11 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
     """
 
     always_finds_smallest = False
+    searches_markov_boundaries = True
 
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, critical: np.ndarray) -> None:
         super().__init__(ci_test, data)
         self.critical = critical
-        self.corr = correlation_matrix(self.data)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         answer = _core.is_independent(self.corr, self.critical, x, y, cond_set)
@@ -61,20 +58,19 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         is_reliable, sep_set = _core.find_sep_set(self.corr, self.critical, x, y, candidates, list(given), smallest)
         return sep_set if is_reliable else super().find_sep_set(x, y, candidates, given, smallest)
 
-    def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
-        num_samples, num_vars = self.data.shape
-        corr = self.corr
-        if variables != range(num_vars):  # otherwise do not copy the matrix, because it can take many GB
-            corr = corr[np.ix_(variables, variables)]
-        return markov_boundaries_gaussian(corr, num_samples, num_vars)
-
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         factor = self._inverse_factor(order)
         if factor is None:
             return super().find_markov_boundaries_along(order)
-        return _core.markov_boundaries_along(factor, self._boundary_critical(), order)
+        reverse = order[::-1]
+        return _core.markov_boundaries_along(
+            self.corr[np.ix_(reverse, reverse)], factor, *self.boundary_critical, order
+        )
 
     def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:
+        # The orders are compared by the Markov boundaries of total conditioning, which a swap changes in a simple way.
+        num_samples, num_vars = self.data.shape
+        boundary_critical = fisher_z_critical_value(num_samples, np.arange(num_vars), 1 / num_vars**2)
         while max_iters > 0:
             factor = self._inverse_factor(order)
             if factor is None:
@@ -82,18 +78,12 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
             # start again from an exact factorization now and then, so that rounding errors cannot add up
             num_iters = min(max_iters, SWAPS_PER_FACTORIZATION)
             order, num_swaps = _core.improve_removal_order(
-                self.corr, self._boundary_critical(), self.critical, factor, order, num_iters, max_swaps
+                self.corr, boundary_critical, self.critical, factor, order, num_iters, max_swaps
             )
             if num_swaps < num_iters:
                 break
             max_iters -= num_swaps
         return order
-
-    def _boundary_critical(self) -> np.ndarray:
-        """Return the critical values of the tests that decide which variables are in a Markov boundary."""
-
-        num_samples, num_vars = self.data.shape
-        return fisher_z_critical_value(num_samples, np.arange(num_vars), 1 / num_vars**2)
 
     def _inverse_factor(self, order: list[int]) -> np.ndarray | None:
         """Return the inverse of the Cholesky factor of the correlation matrix, with the variables in reverse order.

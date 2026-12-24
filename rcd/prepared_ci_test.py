@@ -7,15 +7,15 @@ the test after another. Subclasses give the same answers faster, because they kn
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from functools import partial
+from functools import cached_property, partial
 from itertools import combinations
 
 import numpy as np
 import pandas as pd
 
+from rcd import _core
 from rcd.linear_algebra import correlation_matrix
-from rcd.markov_boundaries import markov_boundaries_gaussian
+from rcd.markov_boundaries import local_search_critical_values, markov_boundaries_gaussian
 from rcd.utilities.utils import CiTest, sanitize_data
 
 
@@ -30,6 +30,9 @@ class PreparedCiTest:
 
     always_finds_smallest = True
     """Whether ``find_sep_set`` returns the first of the smallest sets even if this is not asked for."""
+
+    searches_markov_boundaries = False
+    """Whether ``find_markov_boundary`` suits the data of this test, so that it can replace the test after a removal."""
 
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame) -> None:
         self.ci_test = ci_test
@@ -81,25 +84,39 @@ class PreparedCiTest:
                     return set(subset)
         return None
 
-    def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
-        """Return the Markov boundary matrix of ``variables``, when no other variables exist.
+    @cached_property
+    def corr(self) -> np.ndarray:
+        """The correlation matrix of all variables."""
+
+        return correlation_matrix(self.data)
+
+    @cached_property
+    def boundary_critical(self) -> tuple[np.ndarray, np.ndarray]:
+        """The critical values to add a variable to a Markov boundary and to keep it there."""
+
+        return local_search_critical_values(*self.data.shape)
+
+    def find_markov_boundaries(self) -> np.ndarray:
+        """Return the Markov boundary matrix of all variables.
 
         This is used if the user does not pass a ``find_markov_boundary_matrix_fun``.
         """
 
-        num_samples, num_vars = self.data.shape
-        corr = correlation_matrix(self.data[:, variables])
-        return markov_boundaries_gaussian(corr, num_samples, num_vars)
+        return markov_boundaries_gaussian(self.corr, len(self.data))
+
+    def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
+        """Return the Markov boundary of ``var`` when only ``candidates`` exist besides it.
+
+        This is the search of ``find_markov_boundaries``, with the same significance levels. They depend on the number
+        of all variables. Otherwise the tests would get less and less strict as variables are removed.
+        """
+
+        return _core.local_markov_boundary(self.corr, *self.boundary_critical, var, candidates)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         """Return the Markov boundary of each variable in ``order`` among itself and the variables after it."""
 
-        markov_boundaries = [[] for _ in order]
-        for t, var in enumerate(order[:-1]):
-            remaining = sorted(order[t:])
-            is_in_boundary = self.find_markov_boundaries(remaining)[remaining.index(var)]
-            markov_boundaries[t] = [remaining[i] for i in np.flatnonzero(is_in_boundary)]
-        return markov_boundaries
+        return [sorted(self.find_markov_boundary(var, order[t + 1 :])) for t, var in enumerate(order)]
 
     def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:
         """Do the hill climbing of ROL-HC. Returns ``None`` if there is no fast version of it for this test."""

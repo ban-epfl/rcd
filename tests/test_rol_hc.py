@@ -4,6 +4,7 @@ import pytest
 
 from ground_truth import GroundTruth, random_graphs
 from rcd import gaussian, rol_hc
+from rcd.markov_boundaries import total_conditioning_gaussian
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.rol.rol_hc import _ROLHillClimb, swap
 from rcd.utilities.ci_tests import fisher_z
@@ -112,6 +113,16 @@ def test_rejects_an_order_that_is_not_a_permutation():
         rol_hc.learn_and_get_skeleton(truth.ci_test, truth.data, 5, 3, [0, 1], truth.find_mb)
 
 
+class TotalConditioning(PreparedCiTest):
+    """Finds Markov boundaries like the compiled hill climbing."""
+
+    def find_markov_boundary(self, var, candidates):
+        variables = [var, *candidates]
+        corr = self.corr[np.ix_(variables, variables)]
+        is_in_boundary = total_conditioning_gaussian(corr, len(self.data), 1 / self.data.shape[1] ** 2)[0]
+        return [v for v, is_in in zip(variables, is_in_boundary) if is_in]
+
+
 @pytest.mark.parametrize("swaps_per_factorization", [1, 1000])
 def test_compiled_hill_climbing_finds_the_same_order(swaps_per_factorization, monkeypatch):
     monkeypatch.setattr(gaussian, "SWAPS_PER_FACTORIZATION", swaps_per_factorization)
@@ -124,7 +135,8 @@ def test_compiled_hill_climbing_finds_the_same_order(swaps_per_factorization, mo
         assert fast.find_markov_boundaries_along(order) == slow.find_markov_boundaries_along(order)
 
         better_order = fast.improve_removal_order(order, max_iters=40, max_swaps=4)
-        assert better_order == _ROLHillClimb(slow).improve_order(order, max_iters=40, max_swaps=4)
+        climb = _ROLHillClimb(TotalConditioning(fisher_z, data))
+        assert better_order == climb.improve_order(order, max_iters=40, max_swaps=4)
         num_swapped += better_order != order
     assert num_swapped == 3
 

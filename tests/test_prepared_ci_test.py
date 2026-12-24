@@ -225,7 +225,7 @@ def test_gpu(monkeypatch):
 
 
 def _boundaries(data):
-    return prepare_ci_test(ci_tests.fisher_z, data).find_markov_boundaries(range(data.shape[1]))
+    return prepare_ci_test(ci_tests.fisher_z, data).find_markov_boundaries()
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="a copy of a process with threads is only safe on Linux")

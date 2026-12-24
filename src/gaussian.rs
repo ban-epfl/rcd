@@ -15,6 +15,7 @@ use pyo3::prelude::*;
 pub const MIN_VARIANCE: f64 = 1e-8;
 
 /// A symmetric matrix of partial covariances, stored as a full square.
+#[derive(Clone)]
 pub struct Block {
     size: usize,
     values: Vec<f64>,
@@ -28,6 +29,10 @@ impl Block {
 
     pub fn size(&self) -> usize {
         self.size
+    }
+
+    pub fn view(&self) -> ArrayView2<'_, f64> {
+        ArrayView2::from_shape((self.size, self.size), &self.values).expect("it is a full square")
     }
 
     pub fn get(&self, i: usize, j: usize) -> f64 {
@@ -114,7 +119,7 @@ impl Block {
         Block { size: self.size, values }
     }
 
-    fn is_weak(&self, i: usize, j: usize, critical: f64) -> bool {
+    pub fn is_weak(&self, i: usize, j: usize, critical: f64) -> bool {
         let covariance = self.get(i, j);
         covariance * covariance < critical * critical.abs() * self.get(i, i) * self.get(j, j)
     }

@@ -143,11 +143,7 @@ class _ROLHillClimb:
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:
         self.ci_test = ci_test
-        self.find_markov_boundary_matrix = ci_test.find_markov_boundaries
-        if find_markov_boundary_matrix_fun is not None:
-            self.find_markov_boundary_matrix = lambda variables: find_markov_boundary_matrix_fun(
-                ci_test.data[:, variables]
-            )
+        self.find_markov_boundary_matrix_fun = find_markov_boundary_matrix_fun
 
         # Markov boundaries and co-parents that were already computed, since the hill climbing looks at the same
         # situations many times
@@ -199,8 +195,12 @@ class _ROLHillClimb:
         if len(remaining) == 1:
             return [], {}
         if key not in self.known_co_parents:
-            is_in_boundary = self.find_markov_boundary_matrix(remaining)[remaining.index(var)]
-            mb = [remaining[i] for i in np.flatnonzero(is_in_boundary) if remaining[i] != var]
+            if self.find_markov_boundary_matrix_fun is None:
+                mb = self.ci_test.find_markov_boundary(var, [v for v in remaining if v != var])
+            else:
+                matrix = self.find_markov_boundary_matrix_fun(self.ci_test.data[:, remaining])
+                mb = [v for v, is_in_boundary in zip(remaining, matrix[remaining.index(var)]) if is_in_boundary]
+            mb = sorted(v for v in mb if v != var)
             self.known_co_parents[key] = mb, self.ci_test.find_co_parents(var, mb, num_left_out=1)
         return self.known_co_parents[key]
 
