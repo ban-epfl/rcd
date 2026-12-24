@@ -84,6 +84,11 @@ def test_same_answers(name, make_data, prepared_class):
             assert slow.find_co_parents(x, rest, num_left_out) == fast.find_co_parents(x, rest, num_left_out)
 
 
+def test_pearsonr_with_significance_level_zero():
+    data = gaussian_data(np.random.default_rng(0))
+    assert prepare_ci_test(partial(ci_tests.pearsonr, significance_level=0), data).is_independent(0, 1, [2])
+
+
 def test_find_sep_set_with_many_candidates():
     """The branch and bound also has to find the first one of the smallest sets when these are not tiny."""
 
@@ -129,13 +134,22 @@ def test_discrete_variable_with_many_values():
         compute_mb_discrete(data)
 
 
-@pytest.mark.parametrize("chunk_size", [linear_algebra.CHUNK_SIZE, 100_000])
-def test_correlation_matrix(chunk_size, monkeypatch):
-    monkeypatch.setattr(linear_algebra, "CHUNK_SIZE", chunk_size)
-    data = np.random.default_rng(0).normal(5, 2, (300, 2500)).astype(np.float32)
+def test_correlation_matrix():
+    data = np.random.default_rng(0).normal(5, 2, (900, 2500)).astype(np.float32)  # this is more than one chunk
     corr = linear_algebra.correlation_matrix(data)
     assert np.allclose(corr, np.corrcoef(data, rowvar=False, dtype=np.float64), rtol=0, atol=1e-13)
     assert np.array_equal(corr, corr.T) and corr.flags.c_contiguous
+
+
+@pytest.mark.parametrize("kernel", range(_core.num_kernels()))
+@pytest.mark.parametrize("num_rows, num_vars", [(1, 1), (5, 7), (400, 25), (800, 500)])
+def test_products(kernel, num_rows, num_vars):
+    """Most processors only use one of the kernels, so the others need a test of their own."""
+
+    rng = np.random.default_rng(0)
+    rows, means, sums = rng.normal(size=(num_rows, num_vars)), rng.normal(size=num_vars), np.ones((num_vars, num_vars))
+    _core.add_products(sums, rows, means, kernel)
+    assert np.allclose(np.triu(sums), np.triu(1 + (rows - means).T @ (rows - means)), rtol=1e-12)
 
 
 def test_gpu_is_only_used_if_it_can_do_the_work(monkeypatch):

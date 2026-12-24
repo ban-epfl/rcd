@@ -98,8 +98,10 @@ def _prepare_pearsonr(data: np.ndarray | pd.DataFrame, **options) -> PreparedPar
     data = sanitize_data(data)
     dof = len(data) - np.arange(data.shape[1]) - 2
     largest_t = stats.t.isf(options.get("significance_level", 0.05) / 2, np.maximum(dof, 1))
+    # this is t / sqrt(t^2 + dof), also for an infinite t
+    critical = np.sin(np.arctan2(largest_t, np.sqrt(np.maximum(dof, 1))))
     # without degrees of freedom there is no p-value, and nothing counts as independent
-    critical = np.where(dof > 0, largest_t / np.hypot(largest_t, np.sqrt(np.maximum(dof, 1))), -1)
+    critical = np.where(dof > 0, critical, -1)
     return PreparedPartialCorrelationTest(partial(pearsonr, **options), data, critical)
 
 

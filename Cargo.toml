@@ -11,7 +11,6 @@ name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-gemm = { version = "0.19", default-features = false, features = ["std", "x86-v4"] }
 itertools = "0.16"
 multiversion = "0.9"
 numpy = "0.30"
