@@ -22,7 +22,7 @@ from scipy.stats import rankdata
 
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
-from rcd.markov_boundaries import symmetric_matrix
+from rcd.markov_boundaries import MarkovBoundarySearches
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -54,6 +54,12 @@ class PreparedAdditiveRegression(PreparedCiTest):
         corr[np.diag_indices(len(corr))] += 1e-9
         self.test = _core.AdditiveRegression(columns, corr, variables)
 
+        num_vars = len(variables)
+        levels = np.log(0.5 / num_vars), np.log(1 / num_vars**2)
+        self.searches = MarkovBoundarySearches(
+            lambda targets, variables: self.test.search_markov_boundaries(targets, variables, *levels)
+        )
+
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         return self.log_p_values(x, [y], cond_set)[0] >= self.log_level
 
@@ -65,9 +71,10 @@ class PreparedAdditiveRegression(PreparedCiTest):
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
         """Search for each Markov boundary by the rules of ``compute_mb_gaussian_local``, but with this test."""
 
-        num_vars = self.data.shape[1]
-        levels = np.log(0.5 / num_vars), np.log(1 / num_vars**2)
-        return symmetric_matrix(self.test.find_markov_boundaries(variables, *levels))
+        return self.searches.find_all(variables)
+
+    def find_markov_boundary(self, x: int, variables: Sequence[int]) -> list[int]:
+        return self.searches.find_one(x, variables)
 
 
 def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:

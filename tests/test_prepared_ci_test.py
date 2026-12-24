@@ -137,6 +137,23 @@ def test_long_search_with_threads():
     assert prepared.find_sep_set(0, 21, list(range(1, 21)), smallest=True) == set(range(1, 7))
 
 
+@pytest.mark.parametrize("ci_test", [ci_tests.fisher_z, ci_tests.additive_regression])
+def test_markov_boundary_among_some_of_the_variables(ci_test):
+    """The fast version uses the searches that it did for other sets of variables again."""
+
+    rng = np.random.default_rng(0)
+    np.random.seed(0)
+    prepared = prepare_ci_test(ci_test, gen_gaussian_data(gen_er_dag_adj_mat(30, 0.1), 30, return_numpy=True))
+    num_different = 0
+    for num_vars in range(30, 1, -1):
+        for _ in range(3):
+            variables = sorted(rng.permutation(30)[:num_vars].tolist())
+            expected = PreparedCiTest.find_markov_boundary(prepared, variables[0], variables)
+            assert prepared.find_markov_boundary(variables[0], variables) == expected
+            num_different += len(expected) > 0
+    assert num_different > 20
+
+
 def test_long_search_can_be_interrupted():
     """There are 2^50 subsets of equally good candidates, so this would never end."""
 

@@ -320,9 +320,16 @@ fn log_determinant(matrix: &Array2<f64>, size: usize) -> f64 {
     2.0 * factor.diag().iter().map(|pivot| pivot.ln()).sum::<f64>()
 }
 
-/// Search for the Markov boundary of `target` among `variables`, by the rules of `compute_mb_gaussian_local`.
-fn search(data: Data, target: usize, variables: &[usize], log_add_level: f64, log_keep_level: f64) -> Vec<usize> {
-    let mut boundary: Vec<usize> = Vec::new();
+/// Search for the Markov boundary of `target` among `variables`, by the rules of `compute_mb_gaussian_local`. Returns
+/// the boundary, and all variables that were in it at some point.
+fn search(
+    data: Data,
+    target: usize,
+    variables: &[usize],
+    log_add_level: f64,
+    log_keep_level: f64,
+) -> (Vec<usize>, Vec<usize>) {
+    let (mut boundary, mut ever_chosen): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
     let mut candidates = vec![target];
     candidates.extend(variables.iter().filter(|&&v| v != target));
     for _ in 0..MAX_ROUNDS {
@@ -335,6 +342,7 @@ fn search(data: Data, target: usize, variables: &[usize], log_add_level: f64, lo
                 Some(best) if log_p_values[best] < log_add_level => {
                     conditional.choose(candidates[others[best]]);
                     boundary.push(candidates[others[best]]);
+                    ever_chosen.push(candidates[others[best]]);
                 }
                 _ => break,
             }
@@ -360,7 +368,7 @@ fn search(data: Data, target: usize, variables: &[usize], log_add_level: f64, lo
             break;
         }
     }
-    boundary
+    (boundary, ever_chosen)
 }
 
 type PreparedVariable<'a> = (usize, PyReadonlyArray3<'a, f64>, usize, Option<PyReadonlyArray1<'a, i64>>);
@@ -409,24 +417,24 @@ impl AdditiveRegression {
         })
     }
 
-    /// The Markov boundary that the search finds for each of `variables`, when no other variables exist. The result has
-    /// positions in `variables`.
-    fn find_markov_boundaries(
+    /// Search for the Markov boundary of each target when only `variables` exist. Returns the boundary, and all
+    /// variables that were in it at some point.
+    fn search_markov_boundaries(
         &self,
         py: Python,
+        targets: Vec<usize>,
         variables: Vec<usize>,
         log_add_level: f64,
         log_keep_level: f64,
-    ) -> PyResult<Vec<Vec<usize>>> {
-        let mut boundaries = vec![Vec::new(); variables.len()];
+    ) -> PyResult<Vec<(Vec<usize>, Vec<usize>)>> {
+        let mut results = vec![(Vec::new(), Vec::new()); targets.len()];
         self.with_data(py, |data| {
             py.detach(|| {
-                threads::for_each_interruptible(boundaries.iter_mut().enumerate(), |(i, boundary)| {
-                    let found = search(data, variables[i], &variables, log_add_level, log_keep_level);
-                    *boundary = (0..variables.len()).filter(|&j| found.contains(&variables[j])).collect();
+                threads::for_each_interruptible(targets.iter().zip(&mut results), |(&target, result)| {
+                    *result = search(data, target, &variables, log_add_level, log_keep_level);
                 })
             })
         })?;
-        Ok(boundaries)
+        Ok(results)
     }
 }

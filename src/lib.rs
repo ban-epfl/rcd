@@ -29,7 +29,7 @@ mod _core {
         add_products, inverse_cholesky_factor, num_kernels, scale_to_correlations, strong_partial_correlations,
     };
     #[pymodule_export]
-    use crate::local_search::local_markov_boundaries;
+    use crate::local_search::search_markov_boundaries;
     #[pymodule_export]
     use crate::removal_order::{improve_removal_order, markov_boundaries_along};
     #[pymodule_export]
