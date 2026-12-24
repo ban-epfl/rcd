@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-24
 ### Added
 - `learn_and_get_cpdag` for `rsl_d`, `rsl_w`, `marvel` and `rol_hc`: returns the CPDAG, that is, the skeleton with the
   edge directions that CI tests can determine. Compared with `learn_and_get_skeleton`, it needs some additional CI
@@ -55,6 +55,8 @@
       search after each removal, instead of testing with `ci_test` which variables are still in the Markov boundaries.
 - `get_perfect_ci_test` also finds the Markov boundaries in the true graph. Before, they came from the data, unless you
   passed a `find_markov_boundary_matrix_fun`.
+- The default significance level is 0.01 for all CI tests. Before, it was 0.05 for `pearsonr` and the tests for discrete
+  data, such as `chi_square` and `g_sq`.
 - Data that do not suit the CI test raise a `ValueError` that says what is wrong.
     - The tests for discrete data and `compute_mb_discrete` do not accept missing values. Before, they silently treated
       them as one more category, which can add false edges.
