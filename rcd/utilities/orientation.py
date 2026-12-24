@@ -118,7 +118,8 @@ def _orient(
     for x, z, y in v_structures:
         if graph.has_edge(x, z) and graph.has_edge(y, z):  # otherwise it contradicts an earlier v-structure
             graph.remove_edges_from([(z, x), (z, y)])
-    graph.remove_edges_from([(a, b) for a, b in graph.edges if background_knowledge.forbids(a, b)])
+    known = [(a, b) for a, b in graph.edges if background_knowledge.forbids(a, b)]
+    graph.remove_edges_from(known)
 
     def parents(v: int) -> list[int]:
         return [u for u in graph.pred[v] if not graph.has_edge(v, u)]
@@ -137,7 +138,7 @@ def _orient(
         if any(not skeleton.has_edge(c, d) for c, d in combinations(into_b, 2)):
             return True
         # rule 4: with b -> a and c -> d -> b, c -> a is needed to avoid a cycle, which is a new v-structure
-        return any(c in graph[a] and not skeleton.has_edge(c, b) for d in into_b for c in parents(d))
+        return len(known) > 0 and any(c in graph[a] and not skeleton.has_edge(c, b) for d in into_b for c in parents(d))
 
     changed = True
     while changed:
