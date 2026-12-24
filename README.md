@@ -87,6 +87,29 @@ directed if it has the same direction in all of these graphs, and undirected if 
 On real data the CI tests make mistakes, and their results can contradict each other. You still get a CPDAG that belongs
 to at least one causal graph, but not all of its edges then agree with all tests.
 
+### Use the graph in other packages
+
+Other packages can continue from the learned CPDAG, for example to estimate the size of an effect. This code uses the
+`directed_edges` and `undirected_edges` from above, for a DataFrame `data` with columns that are called `"weight"` and
+`"pressure"`. We ran it with pgmpy 1.1.2 and DoWhy 0.14, which you have to install yourself:
+
+```py
+from dowhy import CausalModel
+from pgmpy.base import PDAG
+
+# one causal graph that belongs to the CPDAG, as a graph of pgmpy
+dag = PDAG(directed_edges, undirected_edges).to_dag()
+
+# how much does the pressure change if the weight is increased by 1?
+model = CausalModel(data, treatment="weight", outcome="pressure", graph=dag)
+effect = model.estimate_effect(model.identify_effect(), method_name="backdoor.linear_regression")
+print(effect.value)
+```
+
+If the CPDAG has undirected edges, several causal graphs belong to it, and `to_dag` picks one of them. With another one,
+the effect can be different. DoWhy needs column names that are texts. This does not work for the graphs with latent
+variables in the next section.
+
 ## Latent variables
 
 If some common causes of your variables are not in the data, use `l_marvel`. A CPDAG cannot represent latent variables,
@@ -128,28 +151,6 @@ functions about directions or paths, such as `nx.ancestors`, on a PAG.
 
 This does the same CI tests as `learn_and_get_skeleton`. If their results contradict each other, you still get a PAG that
 belongs to at least one causal graph with latent variables.
-
-## Use the graph in other packages
-
-Other packages can continue from the learned CPDAG, for example to estimate the size of an effect. This code uses the
-`directed_edges` and `undirected_edges` from [above](#edge-directions), for a DataFrame `data` with columns that are
-called `"weight"` and `"pressure"`. We ran it with pgmpy 1.1.2 and DoWhy 0.14, which you have to install yourself:
-
-```py
-from dowhy import CausalModel
-from pgmpy.base import PDAG
-
-# one causal graph that belongs to the CPDAG, as a graph of pgmpy
-dag = PDAG(directed_edges, undirected_edges).to_dag()
-
-# how much does the pressure change if the weight is increased by 1?
-model = CausalModel(data, treatment="weight", outcome="pressure", graph=dag)
-effect = model.estimate_effect(model.identify_effect(), method_name="backdoor.linear_regression")
-print(effect.value)
-```
-
-If the CPDAG has undirected edges, several causal graphs belong to it, and `to_dag` picks one of them. With another one,
-the effect can be different. DoWhy needs column names that are texts. A PAG cannot be used in this way.
 
 ## Algorithms
 
