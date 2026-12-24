@@ -109,11 +109,12 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
     def _inverse_factor(self, order: list[int]) -> np.ndarray | None:
         """Return the inverse of the Cholesky factor of the correlation matrix, with the variables in reverse order.
 
-        Returns ``None`` if some variables are almost linearly dependent.
+        Returns ``None`` if some variables are almost linearly dependent, or if there is no total conditioning, which is
+        the only thing that the factor is for.
         """
 
         num_samples, num_vars = self.data.shape
-        if num_samples <= num_vars + 1:
+        if self.local_search or num_samples <= num_vars + 1:
             return None
         reverse = order[::-1]
         # The limit is lower than MAX_INFLATION, because ROL-HC updates the factor many times, and every update adds

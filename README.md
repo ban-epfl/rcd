@@ -223,7 +223,7 @@ All algorithms start from the Markov boundary of every variable. How these are f
 - For discrete data, `compute_mb_discrete` does a similar search. If a variable has more than 256 different values, the
   Gaussian functions are used.
 - `additive_regression` does this search as well. So does `fisher_z` if `"auto"` chose it and there are fewer than 20
-  samples per variable, because the search is more accurate then.
+  samples per variable, because the search is more accurate then. It makes `rol_hc` much slower.
 - For your own CI tests, the Gaussian functions are used as well. If your data are not Gaussian, pass your own function
   as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test, but it conditions on all other
   variables at once, which only works for a small number of variables.
