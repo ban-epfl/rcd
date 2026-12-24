@@ -39,7 +39,7 @@ def orient_skeleton(
     other v-structures.
 
     With background knowledge, it is the MPDAG of a graph that agrees with the knowledge. V-structures that contradict
-    the knowledge are ignored. A ``ValueError`` is raised if the knowledge directs some edges of the skeleton in a cycle.
+    the knowledge are ignored. A ``ValueError`` is raised if the knowledge directs edges in a cycle or back in time.
 
     Parameters
     ----------
@@ -188,7 +188,9 @@ def _find_dag(graph: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_
             tier = tiers.pop()
             enqueue(tier)
         if not queue:
-            raise ValueError(f"The background knowledge directs some edges between the columns {set(rest)} in a cycle.")
+            raise ValueError(
+                f"The background knowledge directs edges between the columns {set(rest)} in a cycle or back in time."
+            )
         num_changes, _, last = heappop(queue)
         neighbors = set(nx.all_neighbors(rest, last)) if last in rest else set()
         if changes.get(last) != num_changes or any(background_knowledge.forbids(u, last) for u in neighbors):

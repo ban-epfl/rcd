@@ -33,9 +33,6 @@ def test_forbidden_directions():
     variables = ["a", "b", "c", "d"]
     forbidden = {(x, y) for x in variables for y in variables if knowledge.forbids(x, y)}
     assert forbidden == {("c", "a"), ("c", "b"), ("b", "a"), ("b", "d")}
-    assert knowledge.find_possibly_last(variables) == ["c", "d"]
-    assert knowledge.find_possibly_last(["a", "d"]) == ["a", "d"]
-    assert knowledge.find_possibly_last(["d"]) == ["d"]
 
 
 def test_names_become_column_indices():

@@ -73,16 +73,6 @@ class BackgroundKnowledge:
         if not has_latent_variables:
             skeleton.remove_edges_from([(a, b) for a, b in skeleton.edges if self.forbids(a, b) and self.forbids(b, a)])
 
-    def find_possibly_last(self, variables: Iterable[Hashable]) -> list[Hashable]:
-        """Return those of ``variables`` that can come last in time: the last tier, and all that are in no tier.
-
-        A variable without a tier always counts, because it can be the effect of all others.
-        """
-
-        variables = list(variables)
-        last = max((self.tier_of[var] for var in variables if var in self.tier_of), default=None)
-        return [var for var in variables if self.tier_of.get(var, last) == last]
-
     def with_column_indices(self, data: np.ndarray | pd.DataFrame) -> BackgroundKnowledge:
         """Return the same knowledge with column indices instead of the column names of ``data``."""
 
