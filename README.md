@@ -131,14 +131,14 @@ belongs to at least one causal graph with latent variables.
 
 ## How sure is each link?
 
-The learned graph does not show which of its links were a close call. `bootstrap` draws 200 random resamples of your
-data, learns the graph from each of them, and counts how often it finds each link and each direction:
+The learned graph does not show which of its links were a close call. `bootstrap` learns the graph 200 times from random
+resamples of your data, and counts how often it finds each link and each direction:
 
 ```python
 from rcd.bootstrap import bootstrap
 
 learn = partial(rsl_d.learn_and_get_cpdag, ci_test)
-table = bootstrap(learn, data)
+table = bootstrap(learn, data, replace=True)  # replace=True is only for fisher_z and pearsonr
 print(table.head())
 ```
 
@@ -151,16 +151,19 @@ have the edge `2 --> 26`. It works in the same way with every algorithm, and wit
 `learn_and_get_pag`.
 
 In our simulations with 20 variables, 97% to 100% of the links with a share of at least 95% were real. Of the links that
-one run on all the data found, but fewer than half of the resamples, at most 34% were real.
+one run on all the data found, but fewer than half of the resamples, at most 36% were real.
 
 - **The shares are not probabilities.** They show how much a link depends on the samples that you happen to have. A
   mistake that all resamples have in common, for example because of a latent variable, can have a share of 100%.
-- **Use more cores** with `bootstrap(learn, data, num_processes=8)`. In a script, this has to be inside
-  `if __name__ == "__main__":`.
+- **Leave out `replace=True` with other CI tests.** It draws as many samples as you have, and some of them several
+  times. Other tests take the repeated samples for more evidence, and find links that do not exist. By default, each
+  resample is a random two thirds of your samples, without repeats. Weak links then have lower shares.
 - **Choose the CI test only once.** With `"auto"`, different resamples could get different tests. Choose the test with
   all the data instead, and pass `choose_ci_test(data)` from `rcd.utilities.ci_tests` as `ci_test`.
-- **Few samples.** A resample repeats some rows and leaves out about 37% of them. With fewer than about twice as many
-  samples as variables, pass `compute_mb_gaussian_local`, see [Large problems](#large-problems).
+- **Use more cores** with `bootstrap(learn, data, num_processes=8)`. In a script, this has to be inside
+  `if __name__ == "__main__":`.
+- **Few samples.** A resample contains only about two thirds of your samples. With `fisher_z` and fewer than about twice
+  as many samples as variables, pass `compute_mb_gaussian_local`, see [Large problems](#large-problems).
 
 ## Algorithms
 

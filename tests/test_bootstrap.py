@@ -9,7 +9,7 @@ from test_pag import make_graph
 
 from rcd import l_marvel, rsl_d
 from rcd.bootstrap import _learn_from_resample, _start_worker, _work, bootstrap
-from rcd.utilities.ci_tests import fisher_z
+from rcd.utilities.ci_tests import additive_regression, fisher_z
 from rcd.utilities.data_graph_generation import gen_gaussian_data
 
 # W -> Y <- X, and Y -> Z
@@ -40,22 +40,51 @@ def test_edge_types(graph, edges):
 
 @pytest.mark.parametrize("data_type", [np.asarray, pd.DataFrame])
 def test_shares_of_different_graphs(data_type):
-    """The learned graph has an edge if row 0 is in the resample, and the edge has the direction of a random row."""
+    """The learned graph has an edge if row 0 is in the resample, and the edge has either direction equally often."""
 
     def learn(data):
         values = np.asarray(data)[:, 0]
         graph = nx.empty_graph(2, create_using=nx.DiGraph)
         if 0 in values:
-            graph.add_edge(*((0, 1) if values[0] < 5 else (1, 0)))
+            graph.add_edge(*((0, 1) if values[0] < values[1] else (1, 0)))
         return graph
 
-    table = bootstrap(learn, data_type(np.arange(10)[:, None]), num_resamples=2000, num_processes=1)
+    table = bootstrap(learn, data_type(np.arange(12)[:, None]), num_resamples=2000, num_processes=1)
     assert table.columns.tolist() == ["a", "b", "link", "-->", "<--"]
     a, b, link, forward, backward = table.iloc[0]
     assert (a, b) == (0, 1)
-    assert link == pytest.approx(1 - 0.9**10, abs=0.04)
+    assert link == pytest.approx(2 / 3, abs=0.04)
     assert forward + backward == pytest.approx(link)
     assert forward == pytest.approx(link / 2, abs=0.05)
+
+
+@pytest.mark.parametrize(("replace", "num_rows"), [(False, 40), (True, 60)])
+def test_rows_of_a_resample(data, replace, num_rows):
+    def learn(resample):
+        assert len(resample) == num_rows and resample.index.is_unique != replace
+        return nx.empty_graph(4)
+
+    bootstrap(learn, data[:60], num_resamples=3, replace=replace)
+
+
+def test_repeated_rows_give_false_links():
+    """X and Y are independent causes of Z, but additive_regression links them in many resamples with repeated rows."""
+
+    x, y, noise = np.random.default_rng(3).normal(size=(3, 300))
+    learn = partial(rsl_d.learn_and_get_skeleton, partial(additive_regression, significance_level=0.05))
+    tables = [bootstrap(learn, np.stack([x, y, x + y + noise], 1), 20, replace=replace) for replace in (True, False)]
+    with_replacement, without = (table.set_index(["a", "b"])["link"].get((0, 1), 0) for table in tables)
+    assert without <= 0.1 and with_replacement >= 0.4
+
+
+def test_rare_category(data):
+    """Only row 0 is sick. In the resamples without this row, about a third, the column has no links."""
+
+    data["sick"] = 0.0
+    data.loc[0, ["X", "sick"]] = 50, 1
+    table = bootstrap(partial(rsl_d.learn_and_get_skeleton, fisher_z), data, num_resamples=30)
+    links = table.set_index(["a", "b"])["link"]
+    assert links["Y", "Z"] == 1 and links["X", "sick"] == pytest.approx(2 / 3, abs=0.2)
 
 
 def test_no_links():
@@ -76,6 +105,6 @@ def test_worker_uses_one_thread(data, monkeypatch):
 
     monkeypatch.setenv("OMP_NUM_THREADS", "4")
     learn, seed = partial(rsl_d.learn_and_get_skeleton, fisher_z), np.random.SeedSequence(0)
-    _start_worker(learn, data)
+    _start_worker(learn, data, True)
     assert os.environ["OMP_NUM_THREADS"] == "1"
-    assert _work(seed) == _learn_from_resample(learn, data, seed)
+    assert _work(seed) == _learn_from_resample(learn, data, True, seed)

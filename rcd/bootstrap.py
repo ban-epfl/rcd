@@ -11,7 +11,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
-Learner = Callable[[np.ndarray | pd.DataFrame], nx.Graph]
+Learner = Callable[[pd.DataFrame], nx.Graph]
 
 
 def bootstrap(
@@ -20,16 +20,18 @@ def bootstrap(
     num_resamples: int = 200,
     num_processes: int = 1,
     seed: int = 0,
+    replace: bool = False,
 ) -> pd.DataFrame:
     """Learn a graph from many resamples of the data, and return how often each link was found.
 
-    Each resample has as many rows as the data, drawn with replacement.
+    By default, a resample is a random two thirds of the rows. A column that has only one value in a resample has no
+    links there. The shares of a very rare category are therefore rather too low than too high.
 
     Parameters
     ----------
     learn : Callable
-        Function that maps data to a graph, for example ``partial(rsl_d.learn_and_get_cpdag, fisher_z)``. The graph can
-        be a skeleton, a CPDAG or a PAG.
+        Function that maps a DataFrame to a graph, for example ``partial(rsl_d.learn_and_get_cpdag, fisher_z)``. The
+        graph can be a skeleton, a CPDAG or a PAG.
     data : np.ndarray or pandas.DataFrame
         Data with one row per sample.
     num_resamples : int
@@ -40,6 +42,10 @@ def bootstrap(
         code that calls this function.
     seed : int
         Seed for drawing the resamples. The result does not depend on the number of processes.
+    replace : bool
+        If true, draw as many rows as the data have, with replacement. Use this only with ``fisher_z`` or ``pearsonr``,
+        for which the shares are then more accurate. Other CI tests take repeated rows for more evidence than there is,
+        and find links that do not exist.
 
     Returns
     -------
@@ -51,9 +57,9 @@ def bootstrap(
 
     seeds = np.random.SeedSequence(seed).spawn(num_resamples)
     if num_processes == 1:
-        counts = Counter(edge for s in seeds for edge in _learn_from_resample(learn, data, s))
+        counts = Counter(edge for s in seeds for edge in _learn_from_resample(learn, data, replace, s))
     else:
-        with ProcessPoolExecutor(num_processes, initializer=_start_worker, initargs=(learn, data)) as executor:
+        with ProcessPoolExecutor(num_processes, initializer=_start_worker, initargs=(learn, data, replace)) as executor:
             counts = Counter(edge for edges in executor.map(_work, seeds) for edge in edges)
 
     pairs = pd.MultiIndex.from_tuples(dict.fromkeys((a, b) for a, b, _ in counts), names=["a", "b"])
@@ -64,10 +70,12 @@ def bootstrap(
 
 
 def _learn_from_resample(
-    learn: Learner, data: np.ndarray | pd.DataFrame, seed: np.random.SeedSequence
+    learn: Learner, data: np.ndarray | pd.DataFrame, replace: bool, seed: np.random.SeedSequence
 ) -> list[tuple[int, int, str]]:
-    rows = np.random.default_rng(seed).integers(len(data), size=len(data))
-    resample = data.iloc[rows] if isinstance(data, pd.DataFrame) else data[rows]
+    size = len(data) if replace else len(data) * 2 // 3
+    rows = np.random.default_rng(seed).choice(len(data), size, replace)
+    resample = pd.DataFrame(data).iloc[rows]
+    resample = resample.loc[:, (resample != resample.iloc[0]).any()]
     return list(_get_typed_edges(learn(resample)))
 
 
@@ -83,12 +91,12 @@ def _get_typed_edges(graph: nx.Graph) -> Iterator[tuple[int, int, str]]:
             yield a, b, ("-" if graph.has_edge(a, b) else "<") + "-" + ("-" if graph.has_edge(b, a) else ">")
 
 
-def _start_worker(learn: Learner, data: np.ndarray | pd.DataFrame) -> None:
+def _start_worker(learn: Learner, data: np.ndarray | pd.DataFrame, replace: bool) -> None:
     """Prepare a process, so that the data are sent only once, and that the processes do not compete for the cores."""
 
     global _worker_arguments
     os.environ["OMP_NUM_THREADS"] = "1"
-    _worker_arguments = learn, data
+    _worker_arguments = learn, data, replace
 
 
 def _work(seed: np.random.SeedSequence) -> list[tuple[int, int, str]]:
