@@ -213,15 +213,18 @@ A variable is categorical if it does not consist of numbers, or if it has only t
 amounts. If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as text.
 
 The graph is needed because curves can be misleading. If the noise is not Gaussian, a cause depends on its effect in a
-curve, even if the effect is linear. If the reason ends with "except for 2 of 30 variables, such as 'weight'",
-`fisher_z` is the better choice for most of the graph, but it can miss edges of these 2 variables or find wrong ones.
+curve, even if the effect is linear. So if CI tests cannot tell the direction of an edge, `"auto"` takes the one without
+a curve, if there is one. If the reason ends with "except for 2 of 30 variables, such as 'weight'", `fisher_z` is the
+better choice for most of the graph, but it can miss edges of these 2 variables or find wrong ones.
+
 If there are more than 500 variables, `"auto"` only checks 500 of them, chosen at random. With 1,000 variables, this
 takes 1 to 3 seconds for up to 3,000 rows and 7 for 10,000. With 10,000 variables, it takes about 25. If many variables
 seem to have curves, `"auto"` looks for a better graph and checks again. That can take a minute with 1,000 variables,
 but less than learning with `additive_regression`.
 
-The significance level is `2 / n**2` for `n` variables, but at most 0.05. The choice only depends on the data and is
-always the same for the same data. To see it without learning a graph, or to set the significance level yourself, use
+The significance level is `2 / n**2` for `n` variables, but at most 0.05. The choice is always the same for the same
+data. Only if you change the order of the columns, it can be different in close cases (2% of our simulated data sets).
+To see the choice without learning a graph, or to set the significance level yourself, use
 `choose_ci_test(data, significance_level=0.01)`. Its result is a CI test that you can pass to the algorithms.
 
 ### Which test for my data?

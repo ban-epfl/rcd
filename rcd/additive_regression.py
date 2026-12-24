@@ -25,6 +25,7 @@ from rcd import _core
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import MarkovBoundarySearches
 from rcd.prepared_ci_test import PreparedCiTest
+from rcd.utilities.orientation import _find_dag
 from rcd.utilities.utils import CiTest
 
 MAX_CATEGORIES = 6
@@ -116,38 +117,70 @@ def is_number(column: np.ndarray) -> bool:
     return column.dtype == float
 
 
-def find_curves(columns: list[np.ndarray], dag: nx.DiGraph) -> list[tuple[int, int]]:
+def find_curves(columns: list[np.ndarray], cpdag: nx.DiGraph) -> list[tuple[int, int]]:
     """Find the numeric variables that depend on others in ways that are not straight lines.
 
-    For each variable Y, we subtract the straight lines that its parents in ``dag`` explain. If all causes have linear
-    effects, nothing is left that depends on other variables, except for the effects of Y. So we test if functions of
-    the ranks of any other variable X help to predict the rest of Y. That has to be true for the values and for the
-    normal scores of Y. Effects are left out, because even in a linear model, the best prediction of a cause from its
-    effect is a curve if the noise is not Gaussian.
+    For each variable Y, we subtract the straight lines that its neighbors in ``cpdag`` explain, except for its known
+    effects. If all effects are linear, the rest does not depend on other variables, except for the effects of Y. So we
+    test if functions of the ranks of any other variable X help to predict it.
+
+    Effects of Y are left out, because even in a linear model, the best prediction of a cause from its effect is a curve
+    if the noise is not Gaussian. For the same reason, if ``cpdag`` does not tell which one of two neighbors is the
+    effect, we avoid directions that lead to a curve.
 
     Returns the pairs (X, Y) with the smallest p-value for each Y, if it is significant. With many variables, this only
     looks at ``MAX_TARGETS`` of them as Y.
     """
 
+    num_vars = len(columns)
+    checked = np.sort(np.random.default_rng(0).permutation(num_vars)[:MAX_TARGETS]).tolist()
+    level = CURVE_LEVEL / (num_vars * len(checked))
+    undirected = {y: [x for x in cpdag.pred[y] if cpdag.has_edge(y, x)] for y in cpdag}
+    targets = sorted({*checked, *(x for y in checked for x in undirected[y])})  # to look at edges from both sides
+    p_values = dict(zip(targets, _test_curves(columns, cpdag, targets).T))
+
+    possible = cpdag.copy()
+    possible.remove_edges_from([(x, y) for y in targets for x in undirected[y] if p_values[y][x] < level])
+    components = nx.condensation(possible)
+    order = [y for component in nx.topological_sort(components) for y in components.nodes[component]["members"]]
+    # of the variables that can come last in the causal order, _find_dag takes the first one of the graph
+    graph = nx.empty_graph(order[::-1], create_using=nx.DiGraph)
+    graph.add_edges_from(cpdag.edges)
+    dag = _find_dag(graph)
+
+    curves = []
+    for y in checked:
+        p_values[y][[y, *nx.descendants(dag, y)]] = 1
+        x = int(p_values[y].argmin())
+        if p_values[y][x] < level:
+            curves.append((x, y))
+    return curves
+
+
+def _test_curves(columns: list[np.ndarray], cpdag: nx.DiGraph, targets: list[int]) -> np.ndarray:
+    """Return the p-value for each variable X (row) and target Y (column), see ``find_curves``.
+
+    It is only small if there is a curve for the values and for the normal scores of Y.
+    """
+
     values = _standardize(np.column_stack(columns))
     ranks = _ranks(values)
     num_samples, num_vars = values.shape
-    targets = np.sort(np.random.default_rng(0).permutation(num_vars)[:MAX_TARGETS])
-    num_parents = np.array([dag.in_degree(y) for y in targets])
+    num_given = np.array([cpdag.in_degree(y) for y in targets])
 
     scales = []
     for responses in (np.column_stack([_limit_outliers(columns[y]) for y in targets]), ndtri(ranks[:, targets])):
         rest = _standardize(responses)
-        for i in np.flatnonzero(num_parents):
-            parents = values[:, list(dag.pred[targets[i]])]
-            rest[:, i] -= parents @ np.linalg.lstsq(parents, rest[:, i])[0]
+        for i in np.flatnonzero(num_given):
+            given = values[:, list(cpdag.pred[targets[i]])]
+            rest[:, i] -= given @ np.linalg.lstsq(given, rest[:, i])[0]
         scales.append(rest / np.maximum(rest.std(axis=0), 1e-9))
 
     p_values = np.ones((num_vars, len(targets)))
     # one large matrix product is much faster than one for each variable
     for chunk in np.array_split(np.arange(num_vars), num_vars // 50 + 1):
         blocks = [np.column_stack([values[:, x], _rank_functions(ranks[:, x], max_polynomials=5)]) for x in chunk]
-        curves = [_orthogonalize(block)[0][:, 1:] for block in blocks]
+        curves = [_orthogonalize(block)[0][:, 1:] for block in blocks]  # without the first column, the straight line
         num_curves = np.array([block.shape[1] for block in curves])
         curves, starts = np.hstack(curves), np.cumsum(num_curves) - num_curves
 
@@ -156,14 +189,9 @@ def find_curves(columns: list[np.ndarray], dag: nx.DiGraph) -> list[tuple[int, i
             line = np.square(values[:, chunk].T @ rest / num_samples)
             explained = np.add.reduceat(np.square(curves.T @ rest / num_samples), starts, axis=0)
             ratios = np.minimum(ratios, explained / np.maximum(1 - line - explained, 1e-12))
-        dof = num_samples - 2 - num_curves[:, None] - num_parents
+        dof = num_samples - 2 - num_curves[:, None] - num_given
         p_values[chunk] = fdtrc(num_curves[:, None], dof, ratios * dof / num_curves[:, None])
-
-    for i, y in enumerate(targets):
-        p_values[[y, *nx.descendants(dag, y)], i] = 1
-    best = p_values.argmin(axis=0)
-    significant = np.flatnonzero(p_values.min(axis=0) < CURVE_LEVEL / p_values.size)
-    return [(int(best[i]), int(targets[i])) for i in significant]
+    return np.nan_to_num(p_values, nan=1)  # it is NaN if there are not enough samples
 
 
 def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarray | None]:

@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from rcd.additive_regression import PreparedAdditiveRegression, _prepare, find_curves, read_columns
+from rcd.additive_regression import PreparedAdditiveRegression, _prepare, _test_curves, find_curves, read_columns
 from rcd.utilities.ci_tests import additive_regression, pearsonr
 
 
@@ -472,6 +472,10 @@ def test_find_curves():
     line = [x, x + noise]
     assert find_curves(line, graph(2, (0, 1))) == []
     assert find_curves(line, graph(2, (1, 0))) == [(1, 0)]  # the best prediction of X from X + noise is a curve
+    # so this tells the direction of the edge
+    undirected = graph(2, (0, 1), (1, 0))
+    assert find_curves(line, undirected) == find_curves(line[::-1], undirected) == []
+    assert len(find_curves([x, np.tanh(x) + noise], undirected)) == 1
 
     # a test for straight lines finds no relation between a variable and its square, so the graph has no edge
     x, noise = rng.normal(size=(2, 1000))
@@ -489,14 +493,19 @@ def test_find_curves_of_several_causes():
     assert [z for _, z in find_curves([x, y, y - x**2 + noise_z], dag)] == [2]
 
 
+def test_effects_of_effects_are_not_curves():
+    x, noise_y, noise_z = np.random.default_rng(0).exponential(size=(3, 1000))
+    assert find_curves([x, x + noise_y, x + noise_y + noise_z], graph(3, (0, 1), (1, 2))) == []
+
+
 def test_error_rate_of_find_curves():
     rng = np.random.default_rng(0)
 
     def straight_lines():
         x = rng.normal(5, 2, 200)
-        return [x, 3 - x + rng.normal(size=200), 2 * x, *rng.standard_cauchy((2, 200))]
+        return [x, 3 - x + rng.normal(size=200), 2 * x, *rng.standard_cauchy((2, 200)), *rng.normal(size=(10, 200))]
 
-    assert sum(find_curves(straight_lines(), graph(5, (0, 1), (0, 2))) != [] for _ in range(300)) < 10
+    assert sum(find_curves(straight_lines(), graph(15, (0, 1), (0, 2))) != [] for _ in range(300)) < 10
 
 
 def test_find_curves_with_few_rows():
@@ -506,6 +515,10 @@ def test_find_curves_with_few_rows():
     assert {(0, 1), (1, 0)} <= set(find_curves([x, np.exp(x), rating], graph(3)))
     assert {(1, 2), (2, 1)} <= set(find_curves([rating, x, np.exp(x)], graph(3)))
 
+    # more neighbors than rows
+    data = np.random.default_rng(0).normal(size=(15, 20))
+    assert np.all(_test_curves(list(data.T), graph(20, *((i, 0) for i in range(1, 20))), [0]) == 1)
+
 
 def test_find_curves_with_many_variables(monkeypatch):
     """Only some variables are checked, but for curves of all others."""
@@ -514,5 +527,12 @@ def test_find_curves_with_many_variables(monkeypatch):
     rng = np.random.default_rng(0)
     data = rng.normal(size=(500, 40))
     data[:, 20:] += data[:, :20] ** 2
-    curves = [y for x, y in find_curves(list(data.T), graph(40)) if x == y - 20]
-    assert 0 < len(curves) <= 5
+    curves = find_curves(list(data.T), graph(40))
+    assert 0 < len(curves) <= 5 and all(y == x + 20 for x, y in curves)
+
+    # Both directions of these edges lead to a curve. To see that, it also has to look at the neighbors of the checked
+    # variables. Without them, it would only find the 7 edges between two checked ones.
+    monkeypatch.setattr("rcd.additive_regression.MAX_TARGETS", 20)
+    data[:, 20:] = np.sign(data[:, :20]) + 0.5 * rng.normal(size=(500, 20))
+    edges = [(i, i + 20) for i in range(20)]
+    assert len(find_curves(list(data.T), graph(40, *edges, *((j, i) for i, j in edges)))) > 8

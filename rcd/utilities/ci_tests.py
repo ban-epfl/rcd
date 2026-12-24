@@ -28,7 +28,6 @@ from rcd.discrete import PreparedPowerDivergenceTest
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.markov_boundaries import fisher_z_critical_value
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
-from rcd.utilities.orientation import _find_dag
 from rcd.utilities.utils import CiTest, sanitize_data
 
 
@@ -352,6 +351,7 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | 
     maybe_codes = np.flatnonzero(are_numbers & (num_values <= MAX_CATEGORIES))
     num_checked = min(num_vars, MAX_TARGETS)
     max_curves = MAX_SHARE_OF_CURVES * num_checked
+    checked = f"{num_checked} checked variables" if num_checked < num_vars else f"{num_vars} variables"
 
     if len(categorical) + len(maybe_codes) == num_vars and num_samples >= MIN_SAMPLES_PER_CELL * num_values.mean() ** 2:
         name, function = "chi_square", chi_square
@@ -368,7 +368,7 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | 
         name, function = "additive_regression", additive_regression
         x, y = curves[0]
         reason = (
-            f"for {len(curves)} of {num_checked} variables, straight lines do not describe how they depend on others, "
+            f"for {len(curves)} of {checked}, straight lines do not describe how they depend on others, "
             f"such as {names[y]!r} on {names[x]!r}"
         )
         if num_vars >= 1000:
@@ -377,7 +377,7 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | 
         name, function = "fisher_z", fisher_z
         reason = "all variables are numbers, and straight lines describe their relations"
         if curves:
-            reason += f", except for {len(curves)} of {num_checked} variables, such as {names[curves[0][1]]!r}"
+            reason += f", except for {len(curves)} of {checked}, such as {names[curves[0][1]]!r}"
     if len(maybe_codes) > 0 and function is not chi_square:
         example = names[maybe_codes[0]]
         reason += f". {example!r} counts as an amount. If its numbers are codes for categories, store them as text"
@@ -397,9 +397,9 @@ def _find_curves(columns: list[np.ndarray], max_curves: float) -> list[tuple[int
 
     data = np.column_stack(columns)
     cpdag = rsl_d.learn_and_get_cpdag(fisher_z, data, use_score=False)
-    curves = find_curves(columns, _find_dag(cpdag))
+    curves = find_curves(columns, cpdag)
     if len(curves) > max_curves:
-        curves = find_curves(columns, _find_dag(search_orders(cpdag, data, num_restarts=0)))
+        curves = find_curves(columns, search_orders(cpdag, data, num_restarts=0))
     return curves
 
 

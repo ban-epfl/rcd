@@ -198,11 +198,11 @@ def test_choose_ci_test():
     )
     assert chosen(0, 2, [1], data) and not chosen(0, 2, [], data)
 
-    chosen = choose_ci_test(data.assign(b=np.exp(data["b"])), significance_level=0.01)
+    chosen = choose_ci_test(data.assign(c=data["b"] ** 2), significance_level=0.01)
     assert chosen.function is additive_regression
     assert str(chosen) == (
         "additive_regression with significance level 0.01, because for 1 of 3 variables, straight lines do not "
-        "describe how they depend on others, such as 'a' on 'b'."
+        "describe how they depend on others, such as 'c' on 'b'."
     )
     assert chosen(0, 2, [1], data) and not chosen(0, 2, [], data)
 
@@ -244,6 +244,31 @@ def test_choice_for_skewed_numbers():
     assert all(choose_ci_test(generate(rng, np.tanh)).function is additive_regression for _ in range(10))
 
 
+@pytest.mark.parametrize("effect, function", [(lambda x: x, fisher_z), (np.tanh, additive_regression)])
+def test_choice_does_not_depend_on_the_order_of_the_columns(effect, function):
+    """CI tests do not tell the direction of a single edge of this graph 0 -> 1 -> 2 -> ... Some effects are weak."""
+
+    rng = np.random.default_rng(0)
+    data = rng.exponential(size=(1000, 20))
+    for i in range(1, 20):
+        data[:, i] += rng.choice([0.2, 1]) * effect(data[:, i - 1])
+        data[:, i] /= data[:, i].std()
+    orders = [np.arange(20), np.arange(20)[::-1], *(rng.permutation(20) for _ in range(3))]
+    assert all(choose_ci_test(data[:, order]).function is function for order in orders)
+
+
+def test_choice_with_a_dense_graph():
+    """The graph learned with ``fisher_z`` has wrong directions that look like curves here, but not the better one."""
+
+    np.random.seed(15)
+    adj_mat = gen_er_dag_adj_mat(20, 0.3)
+    data = np.random.default_rng(15).exponential(size=(2000, 20))
+    for var in nx.topological_sort(nx.from_numpy_array(adj_mat, create_using=nx.DiGraph)):
+        data[:, var] += data @ adj_mat[:, var]
+        data[:, var] /= data[:, var].std()
+    assert choose_ci_test(data).function is fisher_z
+
+
 def test_choice_with_a_single_curve():
     data = pd.DataFrame(np.random.default_rng(0).normal(size=(1000, 20)))
     data[1] += np.exp(data[0]) + 2 * data[2]
@@ -256,7 +281,9 @@ def test_choice_with_a_single_curve():
 def test_reason_mentions_the_time_for_many_variables():
     data = np.random.default_rng(0).normal(size=(200, 1000))
     data[:, 500:] += data[:, :500] ** 2
-    assert str(choose_ci_test(data)).endswith("If you know that all relations are linear, fisher_z takes seconds.")
+    reason = str(choose_ci_test(data))
+    assert "of 500 checked variables" in reason
+    assert reason.endswith("If you know that all relations are linear, fisher_z takes seconds.")
 
 
 def test_automatic_choice_accepts_columns_of_any_type():
