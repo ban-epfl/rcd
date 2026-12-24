@@ -54,7 +54,7 @@ learn_cpdag(FisherZ(data))
 </div>
 <div class="learn">
 --8<-- "docs/figures/people.html"
-<svg class="figure arrow" viewBox="0 0 60 44" aria-hidden="true"><line class="edge" x1="30" y1="2" x2="30" y2="34"/><polygon class="tip" points="30,42 25,32 35,32"/><text class="right" x="39" y="24">rcd</text></svg>
+<svg class="figure arrow" viewBox="-15 0 90 44" aria-hidden="true"><line class="edge" x1="30" y1="2" x2="30" y2="34"/><polygon class="tip" points="30,42 25,32 35,32"/><text class="right" x="39" y="24">rcd</text></svg>
 --8<-- "docs/figures/people.svg"
 </div>
 </section>

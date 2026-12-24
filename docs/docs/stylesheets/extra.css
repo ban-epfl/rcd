@@ -645,7 +645,7 @@
 .learn .arrow {
   --ink: var(--hot);
   margin: 0.2rem 0 0.4rem;
-  max-width: 4.4rem;
+  max-width: 6.6rem;
 }
 
 @media (prefers-reduced-motion: no-preference) {
