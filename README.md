@@ -66,7 +66,7 @@ them. `"auto"` chooses one of these, and prints which one and why:
 
 Numbers count as amounts. If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as text.
 See [Choose a CI test and prepare the data](https://sepehrelahi.com/rcd/guide/ci-tests/) for the details, missing values,
-and other significance levels than 0.01.
+and the significance level.
 
 ## Which algorithm?
 
