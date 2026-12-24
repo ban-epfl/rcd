@@ -191,15 +191,15 @@ def test_choose_ci_test():
     chosen = choose_ci_test(data)
     assert chosen.function is fisher_z
     assert str(chosen) == (
-        "fisher_z with significance level 0.05, because all variables are numbers, and straight lines describe their "
+        "fisher_z with significance level 0.01, because all variables are numbers, and straight lines describe their "
         "relations."
     )
     assert chosen(0, 2, [1], data) and not chosen(0, 2, [], data)
 
-    chosen = choose_ci_test(data.assign(b=np.exp(data["b"])), significance_level=0.01)
+    chosen = choose_ci_test(data.assign(b=np.exp(data["b"])), significance_level=0.05)
     assert chosen.function is additive_regression
     assert str(chosen) == (
-        "additive_regression with significance level 0.01, because a straight line does not describe the relation "
+        "additive_regression with significance level 0.05, because a straight line does not describe the relation "
         "between 'b' and 'c'."
     )
     assert chosen(0, 2, [1], data) and not chosen(0, 2, [], data)
@@ -207,14 +207,14 @@ def test_choose_ci_test():
     rounded = data.round().clip(-2, 2)
     chosen = choose_ci_test(data.assign(b=rounded["b"], c=np.where(data["c"] > 0, "yes", "no")))
     assert str(chosen) == (
-        "additive_regression with significance level 0.05, because 1 of 3 variables are categorical, such as 'c'. 'b' "
+        "additive_regression with significance level 0.01, because 1 of 3 variables are categorical, such as 'c'. 'b' "
         "counts as an amount. If its numbers are codes for categories, store them as text."
     )
 
     chosen = choose_ci_test(rounded)
     assert chosen.function is chi_square
     assert str(chosen) == (
-        "chi_square with significance level 0.05, because all variables have few different values for this number of "
+        "chi_square with significance level 0.01, because all variables have few different values for this number of "
         "samples."
     )
     assert not chosen(0, 2, [], rounded)
@@ -223,7 +223,7 @@ def test_choose_ci_test():
     categories = np.random.default_rng(0).integers([20, *[4] * 9], size=(200, 10)).astype(str)
     assert choose_ci_test(categories).function is chi_square
     assert str(choose_ci_test(categories[:100])) == (
-        "additive_regression with significance level 0.02, because 5.6 categories per variable are too many for "
+        "additive_regression with significance level 0.01, because 5.6 categories per variable are too many for "
         "chi_square with 100 samples."
     )
 
@@ -247,7 +247,3 @@ def test_automatic_choice_accepts_columns_of_any_type():
 
 def test_choice_for_one_variable():
     assert choose_ci_test(gaussian_chain()[["a"]]).function is fisher_z
-
-
-def test_significance_level_of_the_automatic_choice():
-    assert choose_ci_test(np.random.default_rng(0).normal(size=(100, 20))).significance_level == 2 / 20**2

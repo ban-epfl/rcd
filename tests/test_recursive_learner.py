@@ -297,7 +297,7 @@ def test_just_enough_samples_for_total_conditioning():
 def test_automatic_ci_test(name, capsys):
     learned = ALGORITHMS[name]("auto", gen_mixed_data())
     assert nx.utils.edges_equal(learned.edges, [(0, 2), (1, 2), (2, 3)])
-    assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.05")
+    assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.01")
 
 
 def test_unknown_ci_test():

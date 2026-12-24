@@ -301,7 +301,7 @@ class ChosenCiTest:
         return data if self.function is additive_regression else np.column_stack(read_columns(data))
 
 
-def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | None = None) -> ChosenCiTest:
+def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float = 0.01) -> ChosenCiTest:
     """Choose a CI test that suits the data. The learning algorithms do this if their ``ci_test`` is ``"auto"``.
 
     The choice only depends on the variables and on how pairs of them are related. A variable counts as categorical if
@@ -318,14 +318,12 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | 
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     significance_level : float, optional
-        Significance level of the chosen test. Defaults to ``2 / num_vars**2``, but at most 0.05. It is lower for more
-        variables, because learning a larger graph takes more tests. The search for Markov boundaries has its own level.
+        Significance level of the chosen test. In our simulations, a level that decreases with the number of variables
+        missed more edges and gave fewer correct directions. The search for Markov boundaries has its own level.
     """
 
     columns, names = read_columns(data), list(pd.DataFrame(data).columns)
     num_samples, num_vars = len(columns[0]), len(columns)
-    if significance_level is None:
-        significance_level = min(0.05, 2 / num_vars**2)
 
     are_numbers = np.array([is_number(column) for column in columns])
     num_values = np.array([len(np.unique(column)) for column in columns])

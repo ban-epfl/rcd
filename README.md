@@ -178,9 +178,9 @@ above it is `fisher_z`, "because all variables are numbers, and straight lines d
 A variable is categorical if it does not consist of numbers, or if it has only two values. Other numbers count as
 amounts. If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as text.
 
-The significance level is `2 / n**2` for `n` variables, but at most 0.05. The choice only depends on the data and is
-always the same for the same data. To see it without learning a graph, or to set the significance level yourself, use
-`choose_ci_test(data, significance_level=0.01)`. Its result is a CI test that you can pass to the algorithms.
+The significance level is 0.01. The choice only depends on the data and is always the same for the same data. To see it
+without learning a graph, or to set the significance level yourself, use
+`choose_ci_test(data, significance_level=0.05)`. Its result is a CI test that you can pass to the algorithms.
 
 ### Which test for my data?
 
