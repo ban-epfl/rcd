@@ -93,5 +93,6 @@ nav:
       - Data generation: code-reference/data-generation.md
       - Utilities: code-reference/utilities.md
       - Recursive learner: code-reference/recursive-learner.md
+  - Julia docs: https://sepehrelahi.com/RecursiveCausalDiscovery.jl/
   - Paper: https://www.jmlr.org/papers/v26/24-0384.html
   - GitHub: https://github.com/ban-epfl/rcd

@@ -4,11 +4,20 @@ hide: [navigation, toc, footer]
 ---
 
 <section class="hero"><div class="wrap">
+<input type="radio" name="language" id="python" aria-label="Python" checked><input type="radio" name="language" id="julia" aria-label="Julia">
+<script>
+  for (const language of document.getElementsByName("language")) {
+    if (language.id === localStorage.getItem("language")) language.checked = true;
+    language.addEventListener("change", () => localStorage.setItem("language", language.id));
+  }
+</script>
 <h1>Learn a causal graph from&nbsp;observational data</h1>
 <div class="lead" id="install">
-<p>You have a table of measurements, and want to know which variables influence which others. Recursive Causal Discovery (RCD) is a Python package that learns this from the data.</p>
-<p><code class="pip">pip install rcd</code></p>
-<p><a href="guide/causal-discovery/">What is causal discovery?</a> <a href="guide/quickstart/">Quickstart</a></p>
+<p>You have a table of measurements, and want to know which variables influence which others. Recursive Causal Discovery (RCD) learns this from the data, in Python or Julia.</p>
+<p class="switch"><label for="python">Python</label><label for="julia">Julia</label></p>
+<p class="py"><code class="pip">pip install rcd</code></p>
+<p class="jl"><code class="pip">]add RecursiveCausalDiscovery</code></p>
+<p><a href="guide/causal-discovery/">What is causal discovery?</a> <a class="py" href="guide/quickstart/">Quickstart</a> <a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/">Julia documentation</a></p>
 </div>
 <ol class="steps">
 <li>
@@ -33,7 +42,7 @@ hide: [navigation, toc, footer]
 <section class="wrap claim">
 <h2 id="50000-variables">50,000 variables,<br>one CPU core,<br><b>under 4 minutes</b></h2>
 <div>
-<p>None of the other packages we tested returned a graph within ten minutes.</p>
+<p>Measured with the Python package. None of the other packages we tested returned a graph within ten minutes.</p>
 <dl>
 <div><dt>99.5%</dt><dd>of the links that RCD drew are in the true graph</dd></div>
 <div><dt>97.9%</dt><dd>of the true links were found</dd></div>
@@ -44,6 +53,7 @@ hide: [navigation, toc, footer]
 
 <section class="wrap bars">
 <h2 id="compared-with-other-packages">10,000 variables in 11 seconds</h2>
+<p>Measured with the Python package.</p>
 <div class="head"><span>Time on one core</span><span>F1</span></div>
 <div class="ours"><span><code>rsl_d</code></span><span><i style="width: 8.4%"></i>11 s</span><span>0.972</span></div>
 <div class="ours"><span><code>rsl_d</code>, then <a href="guide/graphs/#search-for-a-better-graph"><code>search_orders</code></a></span><span><i style="width: 38.3%"></i>52 s</span><span>0.987</span></div>
@@ -87,10 +97,15 @@ hide: [navigation, toc, footer]
 
 RCD learns from a table with one row per sample and one column per variable.
 
-[Step by step](guide/quickstart.md)
+[Step by step](guide/quickstart.md){ .py }
+[More examples](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/){ .jl }
+
+<p class="switch"><label for="python">Python</label><label for="julia">Julia</label></p>
 
 </div>
 <div markdown>
+
+<div class="py" markdown>
 
 ```python
 import numpy as np
@@ -113,6 +128,31 @@ print(cpdag.edges)
 ```
 
 </div>
+<div class="jl" markdown>
+
+```julia
+using RecursiveCausalDiscovery, Random
+
+# age -> exercise -> weight <- calories, and weight -> blood_pressure
+rng = Xoshiro(0)
+age = randn(rng, 1000)
+exercise = randn(rng, 1000) - age
+calories = randn(rng, 1000)
+weight = randn(rng, 1000) + calories - exercise
+blood_pressure = randn(rng, 1000) + weight
+data = (; age, exercise, calories, weight, blood_pressure)
+
+cpdag = learn_cpdag(FisherZ(data))
+# CPDAG with 5 variables and 4 edges:
+#   age --- exercise
+#   exercise --> weight
+#   calories --> weight
+#   weight --> blood_pressure
+```
+
+</div>
+
+</div>
 </section>
 
 <section class="wrap row" markdown>
@@ -120,18 +160,38 @@ print(cpdag.edges)
 
 ## Which data? { #which-ci-test }
 
+<div class="py" markdown>
+
 `"auto"` chooses the test, and prints which one and why.
 
 [Choose it yourself](guide/ci-tests.md)
 
 </div>
-<div class="kinds">
+<div class="jl" markdown>
+
+You choose the test.
+
+[Which one?](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/#Which-CI-test?)
+
+</div>
+
+</div>
+<div class="kinds py">
 <div><strong>Numbers with linear relations</strong><code>"fisher_z"</code><b>F1 0.97</b><p class="small">10,000 variables, 1,000 samples, 2 neighbors per variable. With 10 neighbors, 0.88, or 0.99 with <code>search_orders</code> (1,000 variables)</p></div>
 <div><strong>Categories</strong><span><code>"chi_square"</code>, <code>"g_sq"</code></span><b>F1 0.73</b><p class="small">Mean of 33 known networks with 5 to 801 variables, from 0.01 to 1.00, 10,000 samples, <code>"chi_square"</code>. Only 0.58 with 2,000 samples</p></div>
 <div><strong>Curved relations</strong><code>"additive_regression"</code><b>F1 0.95</b><p class="small">Waves, 100 variables, 2,000 samples, 3 neighbors per variable. Only 0.62 if the effects do not add up</p></div>
 <div><strong>Numbers and categories together</strong><code>"additive_regression"</code><b>F1 0.97</b><p class="small">Simulated random graphs, 100 variables, 2,000 samples, 3 neighbors per variable. Only 0.48 on three known networks with 7 to 24 variables, 10,000 samples</p></div>
 <div><strong>Missing values, if the relations are linear</strong><code>"fisher_z"</code><b>F1 0.88</b><p class="small">10% missing, 30 variables, 500 samples, 2 neighbors per variable. 0.90 if nothing is missing</p></div>
 <div><strong>Missing common causes</strong><code>l_marvel</code><b>F1 0.87</b><p class="small">10% of the variables missing, 1,000 variables, 10,000 samples, 2 neighbors per variable. Only 0.70 with 1,000 samples</p></div>
+</div>
+<div class="kinds jl">
+<div><strong>Numbers with linear relations</strong><code>FisherZ</code></div>
+<div><strong>Categories</strong><span><code>ChiSquare</code>, <code>GTest</code></span></div>
+<div><strong>Missing values, if the relations are linear</strong><code>FisherZ</code></div>
+<div><strong>Missing common causes</strong><code>LMARVEL</code></div>
+<div><strong>Curved relations</strong><span>only in Python</span></div>
+<div><strong>Numbers and categories together</strong><span>only in Python</span></div>
+<p class="small">On the same data, the Julia package learns the same graph as the Python package, except for a few directions in rare cases.</p>
 </div>
 </section>
 
@@ -140,12 +200,15 @@ print(cpdag.edges)
 
 ## Which algorithm? { #which-algorithm }
 
-Start with `rsl_d`.
+Start with <code class="py">rsl_d</code><code class="jl">RSLD()</code>.
 
-[Cookbook](guide/cookbook.md)
+[Cookbook](guide/cookbook.md){ .py }
+[Read more](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/#Which-algorithm?){ .jl }
 
 </div>
 <div markdown>
+
+<div class="py" markdown>
 
 | Use | If | You get |
 | --- | --- | --- |
@@ -155,6 +218,19 @@ Start with `rsl_d`.
 The package also has the other algorithms of the paper: [`rsl_w`](code-reference/rsl-w.md),
 [`marvel`](code-reference/marvel.md) and [`rol_hc`](code-reference/rol-hc.md). You will rarely need them.
 { .small }
+
+</div>
+<div class="jl" markdown>
+
+| Use | If | You get |
+| --- | --- | --- |
+| [`RSLD()`](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/reference/#RecursiveCausalDiscovery.RSLD) | you are new, or do not know what to use | CPDAG, with `learn_cpdag` |
+| [`LMARVEL()`](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/reference/#RecursiveCausalDiscovery.LMARVEL) | something you have not measured may influence several of your variables, and you have many rows | PAG, with `learn_pag` |
+
+The package also has the other algorithms of the paper: `RSLW()`, `MARVEL()` and `ROLHC()`. You will rarely need them.
+{ .small }
+
+</div>
 
 </div>
 </section>
@@ -167,12 +243,26 @@ The package also has the other algorithms of the paper: [`rsl_w`](code-reference
 </div>
 <div markdown>
 
+<div class="py" markdown>
+
 - [Use what you already know](guide/knowledge-and-stability.md): the order in time, and edges that must or cannot exist.
 - [Show how stable each edge is](guide/knowledge-and-stability.md#how-stable-is-each-edge).
 - [Improve the graph](guide/graphs.md#search-for-a-better-graph) with a search, for numbers with linear relations.
 - [Continue in other packages](guide/graphs.md#use-the-graph-in-other-packages), for example to estimate the size of an
   effect with DoWhy.
 - [Use your own conditional independence test](guide/advanced.md#your-own-ci-test) (CI test), which can be any function.
+
+</div>
+<div class="jl" markdown>
+
+- [Use what you already know](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#Use-what-you-already-know): the order in time, and edges that must or cannot exist.
+- [Show how stable each edge is](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#How-stable-is-each-edge?).
+- [Use your own conditional independence test](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#Your-own-CI-test) (CI test), which can be any function.
+- Continue in [Graphs.jl](https://juliagraphs.org/Graphs.jl/stable/): the result is one of its graphs.
+
+Only the Python package can [improve the graph with a search](guide/graphs.md#search-for-a-better-graph).
+
+</div>
 
 </div>
 </section>
@@ -187,7 +277,7 @@ The package also has the other algorithms of the paper: [`rsl_w`](code-reference
 
 - **The rows have to be independent samples.** For time series or repeated measurements, no test in this package is
   valid.
-- **Hidden common causes** can lead to wrong edges and directions, except with `l_marvel`.
+- **Hidden common causes** can lead to wrong edges and directions, except with <code class="py">l_marvel</code><code class="jl">LMARVEL()</code>.
 - **Cycles and selection bias** are not allowed.
 - **CI tests make mistakes,** above all with few samples or weak effects. Take the result as a hypothesis, not as a
   proof.
@@ -207,7 +297,7 @@ The package also has the other algorithms of the paper: [`rsl_w`](code-reference
 > our methods generally outperform others, with the difference being more significant in larger graphs.
 
 [Section 9.2.4](https://www.jmlr.org/papers/v26/24-0384.html): 16 real-world graphs with 8 to 724 variables, simulated
-linear Gaussian data, compared with seven other algorithms. RSL~D~ is `rsl_d`, short for Recursive Structure Learning,
+linear Gaussian data, compared with seven other algorithms. RSL~D~ is <code class="py">rsl_d</code><code class="jl">RSLD()</code>, short for Recursive Structure Learning,
 for graphs without diamonds. The paper used an older version of the code.
 { .small }
 
@@ -235,7 +325,8 @@ for graphs without diamonds. The paper used an older version of the code.
 }
 ```
 
-<p class="small links"><a id="examples" href="https://github.com/ban-epfl/rcd/tree/main/examples">Examples</a> <a id="contributing" href="https://github.com/ban-epfl/rcd#contributing">Contributing</a> <a id="license" href="https://github.com/ban-epfl/rcd/blob/main/LICENSE">BSD 2-Clause license</a></p>
+<p class="small links py"><a id="examples" href="https://github.com/ban-epfl/rcd/tree/main/examples">Examples</a> <a id="contributing" href="https://github.com/ban-epfl/rcd#contributing">Contributing</a> <a id="license" href="https://github.com/ban-epfl/rcd/blob/main/LICENSE">BSD 2-Clause license</a></p>
+<p class="small links jl"><a href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/">Documentation</a> <a href="https://github.com/sepehr78/RecursiveCausalDiscovery.jl">GitHub</a> <a href="https://github.com/sepehr78/RecursiveCausalDiscovery.jl/tree/main/examples">Examples</a></p>
 
 </div>
 </section>
