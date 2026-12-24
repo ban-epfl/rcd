@@ -79,10 +79,12 @@ def test_repeated_rows_give_false_links():
     assert without <= 0.1 and with_replacement >= 0.4
 
 
-def test_rare_category(data):
+@pytest.mark.parametrize("value", [0, np.nan], ids=["complete", "with a missing value"])
+def test_rare_category(data, value):
     """Only row 0 is sick. In the resamples without this row, about a third, the column has no links."""
 
     data["sick"] = 0.0
+    data.loc[1, "sick"] = value
     data.loc[0, ["X", "sick"]] = 50, 1
     table = link_stability(partial(rsl_d.learn_and_get_skeleton, fisher_z), data, num_resamples=30)
     links = table.set_index(["a", "b"])["link"]

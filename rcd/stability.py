@@ -77,7 +77,8 @@ def _learn_from_resample(
     size = len(data) if replace else len(data) * 2 // 3
     rows = np.random.default_rng(seed).choice(len(data), size, replace)
     resample = pd.DataFrame(data).iloc[rows]
-    resample = resample.loc[:, (resample != resample.iloc[0]).any()]
+    first_values = resample.bfill().iloc[0]
+    resample = resample.loc[:, (resample.notna() & (resample != first_values)).any()]
     return list(_get_typed_edges(learn(resample)))
 
 
