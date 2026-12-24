@@ -22,7 +22,7 @@ from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.markov_boundaries import fisher_z_critical_value
 from rcd.missing_values import count_samples, reject_missing_values
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
-from rcd.utilities.utils import CiTest, sanitize_data
+from rcd.utilities.utils import CiTest, compute_mb, sanitize_data
 
 
 MIN_SAMPLES_PER_CELL = 5
@@ -56,6 +56,9 @@ def is_m_separated(mag: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
 def get_perfect_ci_test(adj_mat: np.ndarray) -> CiTest:
     """Return a CI test that never makes mistakes, because it reads the answer from the true causal graph.
 
+    This is to check an algorithm. The values in the data do not matter, only the number of columns. If there are fewer
+    than variables in the graph, the last variables are latent.
+
     Parameters
     ----------
     adj_mat : np.ndarray
@@ -67,7 +70,18 @@ def get_perfect_ci_test(adj_mat: np.ndarray) -> CiTest:
     def perfect_ci_test(x_idx: int, y_idx: int, cond_set: list[int], data: np.ndarray | None = None) -> bool:
         return is_d_separated(dag, x_idx, y_idx, cond_set)
 
+    perfect_ci_test.prepare = partial(_PreparedPerfectCiTest, perfect_ci_test)
     return perfect_ci_test
+
+
+class _PreparedPerfectCiTest(PreparedCiTest):
+    """Also finds the Markov boundaries with the perfect test, and not in the data."""
+
+    def find_markov_boundaries(self) -> np.ndarray:
+        return compute_mb(self.data, self)
+
+    def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
+        return [v for v in candidates if not self.is_independent(var, v, [u for u in candidates if u != v])]
 
 
 def fisher_z(

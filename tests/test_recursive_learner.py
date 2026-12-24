@@ -12,7 +12,7 @@ from rcd.l_marvel.l_marvel import _LMarvel
 from rcd.marvel.marvel import _Marvel
 from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.rsl.rsl_w import _RSLBoundedClique
-from rcd.utilities.ci_tests import CI_TESTS, fisher_z, g_sq
+from rcd.utilities.ci_tests import CI_TESTS, fisher_z, g_sq, get_perfect_ci_test
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.utils import compute_mb_gaussian, f1_score_edges, get_clique_number
 
@@ -284,6 +284,15 @@ def test_automatic_ci_test(name, capsys):
     learned = ALGORITHMS[name]("auto", gen_mixed_data())
     assert nx.utils.edges_equal(learned.edges, [("x", "z"), ("y", "z"), ("z", "w")])
     assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.01")
+
+
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_perfect_ci_test_does_not_look_at_the_data(name):
+    """Also not for the Markov boundaries, which come from the data if the user passes any other function."""
+
+    adj_mat = nx.to_numpy_array(nx.DiGraph([(0, 2), (1, 2), (2, 3), (3, 4)]), nodelist=range(5))
+    learned = ALGORITHMS[name](get_perfect_ci_test(adj_mat), np.random.normal(size=(20, 5)))
+    assert nx.utils.edges_equal(learned.edges, [(0, 2), (1, 2), (2, 3), (3, 4)])
 
 
 def test_lists_as_data():
