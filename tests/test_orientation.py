@@ -55,6 +55,8 @@ def test_exact_with_a_perfect_ci_test(name):
                 truth.ci_test, truth.data, find_markov_boundary_matrix_fun=truth.find_mb, **arguments
             )
             assert nx.utils.graphs_equal(learned, find_cpdag(truth.dag))
+            learned = module.learn_and_get_cpdag(truth.prepare_fast_ci_test(), truth.data, **arguments)
+            assert nx.utils.graphs_equal(learned, find_cpdag(truth.dag))
             num_graphs += 1
     assert num_graphs > 40
 

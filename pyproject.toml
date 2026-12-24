@@ -5,7 +5,7 @@ description = "Recursive causal discovery framework"
 authors = [{ name = "sepehr78", email = "elahisepehr@gmail.com" }]
 readme = "README.md"
 license = "BSD-2-Clause"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
 requires-python = ">=3.11"
 dependencies = [
     "networkx>=3.4",
@@ -22,6 +22,11 @@ Changelog = "https://github.com/ban-epfl/rcd/blob/main/CHANGELOG.md"
 [tool.poetry]
 requires-poetry = ">=2.1"
 
+# `poetry install` ignores the build backend below, so it needs this script to compile rcd._core.
+[tool.poetry.build]
+script = "build_core.py"
+generate-setup-file = false
+
 # Only needed to work on the package: running the tests and examples, and building the docs.
 [tool.poetry.group.dev.dependencies]
 matplotlib = "^3.10"
@@ -36,6 +41,10 @@ ruff = ">=0.15"  # formats the function signatures in the docs
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.maturin]
+module-name = "rcd._core"
+include = [{ path = "Cargo.lock", format = "sdist" }]
+
 [build-system]
-requires = ["poetry-core>=2.0"]
-build-backend = "poetry.core.masonry.api"
+requires = ["maturin>=1.17,<2.0"]
+build-backend = "maturin"

@@ -34,7 +34,7 @@ def learn_and_get_skeleton(
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
 
     Returns
     -------
@@ -80,6 +80,9 @@ class _Marvel(RecursiveLearner):
     ) -> None:
         super().__init__(ci_test, data, find_markov_boundary_matrix_fun)
 
+        # the Markov boundary that each variable had when its neighbors were learned
+        self.first_markov_boundaries: dict[int, list[int]] = {}
+
         # v_structures[x][y] is the set of all z with x -> z <- y
         self.v_structures: dict[int, dict[int, set[int]]] = {}
 
@@ -87,6 +90,13 @@ class _Marvel(RecursiveLearner):
         # (SkipCheck_cond1 and SkipCheck_cond2 in the paper)
         self.passed_condition_1: set[tuple[int, int, int]] = set()
         self.passed_condition_2: set[tuple[int, int, int]] = set()
+
+    def find_neighbors(self, var: int) -> list[int]:
+        """Return the remaining neighbors of ``var``, see ``RecursiveLearner.find_neighbors``."""
+
+        if var not in self.first_markov_boundaries:
+            self.first_markov_boundaries[var] = self.get_markov_boundary(var)
+        return super().find_neighbors(var)
 
     def is_removable(self, var: int) -> bool:
         """Check the two conditions of Theorem 18."""
@@ -135,9 +145,14 @@ class _Marvel(RecursiveLearner):
             # Lemma 28 only holds for a separating set inside the Markov boundary. The known one is from when the
             # neighbors of var were learned, and some of its variables may have left the Markov boundary since.
             sep_set = self.sep_sets[var][y]
-            if not sep_set.issubset(mb):
-                new_sep_set = self.find_sep_set(var, y, [v for v in mb if v != y])
-                sep_set = sep_set if new_sep_set is None else new_sep_set
+            is_smallest = self.prepared_ci_test.always_finds_smallest
+            if not (is_smallest and sep_set.issubset(mb)):
+                smallest = self.find_sep_set(var, y, [v for v in mb if v != y], smallest=True)
+                if smallest is None and not is_smallest:
+                    first_mb = self.first_markov_boundaries[var]
+                    smallest = self.find_sep_set(var, y, [v for v in first_mb if v != y], smallest=True)
+                if smallest is not None:
+                    sep_set = smallest
 
             v_structures[y] = {z for z in neighbors if z not in sep_set and are_neighbors(y, z)}
         return v_structures
