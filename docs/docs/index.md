@@ -30,41 +30,30 @@ hide: [navigation, toc, footer]
 <p class="how">Our methodology revolves around identifying removable variables, learning their neighbors, discarding them, and then recursively learning the graph of the remaining variables. <a href="https://www.jmlr.org/papers/v26/24-0384.html">Read the paper</a></p>
 </div></section>
 
-<section class="wrap numbers">
-<div><p class="number">11 s</p><p>for 10,000 variables on one core, with an F1 score of 0.97.</p><p class="small"><code>rsl_d</code> with <code>"fisher_z"</code>. Linear relations, Gaussian data, 1,000 samples, 2 neighbors per variable on average.</p></div>
-<div><p class="number">52 s</p><p>for the same data, with an F1 score of 0.99.</p><p class="small">With <a href="guide/graphs/#search-for-a-better-graph"><code>search_orders</code></a> after <code>rsl_d</code>.</p></div>
-<div><p class="number">0.97</p><p>F1 score for 100 variables, numbers and categories together, in 2.3 s.</p><p class="small"><code>rsl_d</code> with <code>"auto"</code>. Simulated random graphs, half of the variables are categories, 2,000 samples, 3 neighbors per variable on average.</p></div>
-<p class="note">The F1 score combines the share of the true edges that were found with the share of the found edges that are true. An edge only counts if its direction is right, too. A perfect graph has 1. All on simulated data, on one core of an Intel Xeon Platinum 8360Y.</p>
+<section class="wrap claim">
+<h2 id="50000-variables">50,000 variables,<br>one CPU core,<br><b>under 4 minutes</b></h2>
+<div>
+<p>None of the other packages we tested returned a graph for this data.</p>
+<dl>
+<div><dt>99.5%</dt><dd>of the links that RCD drew are in the true graph</dd></div>
+<div><dt>97.9%</dt><dd>of the true links were found</dd></div>
+</dl>
+</div>
+<p class="small"><code>rsl_d</code> with <code>"fisher_z"</code>, 197 s. The F1 score is 0.97 if the directions count, too. One simulated data set: a random graph with linear relations, Gaussian noise, 1,000 samples and 2 neighbors per variable on average. One core of an Intel Xeon Platinum 8360Y. Every package had ten minutes; some stopped earlier, because they ran out of memory or refused the data.</p>
 </section>
 
-<section class="wrap row compare" markdown>
-<div markdown>
-
-## Compared with other packages { #compared-with-other-packages }
-
-The 10,000 variables from above.
-
-</div>
-<div markdown>
-
-| | Time | F1 |
-| --- | --: | --: |
-| **`rsl_d`** | 11 s | 0.972 |
-| **`rsl_d`, then `search_orders`** | 52 s | 0.987 |
-| PC in [Andrey](https://github.com/Abel-ai-lab/Andrey) | 32 s | 0.840 |
-| XGES in [Andrey](https://github.com/Abel-ai-lab/Andrey) | 103 s | 0.984 |
-| XGES, [original version](https://github.com/ANazaret/XGES) | no&nbsp;graph | |
-| [FLOP](https://arxiv.org/abs/2510.04970) | no&nbsp;graph | |
-| [BOSS](https://arxiv.org/abs/2310.17679) in Tetrad | no&nbsp;graph | |
-
-Means of 3 random graphs. No graph: not finished after ten minutes, out of memory, or data refused. For the other
-packages, this is the fastest setting that is at most 0.02 less accurate than their best one. The most accurate setting
-of XGES in Andrey takes 113 s, with an F1 score of 0.990. PC is named after its authors, Peter Spirtes and Clark
-Glymour. XGES is short for [Extremely Greedy Equivalence Search](https://arxiv.org/abs/2502.19551), FLOP for Fast
-Learning of Order and Parents, and BOSS for Best Order Score Search.
-{ .small }
-
-</div>
+<section class="wrap bars">
+<h2 id="compared-with-other-packages">10,000 variables in 11 seconds</h2>
+<div class="head"><span>Time on one core</span><span>F1</span></div>
+<div class="ours"><span><code>rsl_d</code></span><span><i style="width: 9.2%"></i>11 s</span><span>0.97</span></div>
+<div class="ours"><span><code>rsl_d</code>, then <a href="guide/graphs/#search-for-a-better-graph"><code>search_orders</code></a></span><span><i style="width: 42%"></i>52 s</span><span>0.99</span></div>
+<div><span>PC in <a href="https://github.com/Abel-ai-lab/Andrey">Andrey</a></span><span><i style="width: 26.1%"></i>32 s</span><span>0.84</span></div>
+<div><span>XGES in <a href="https://github.com/Abel-ai-lab/Andrey">Andrey</a></span><span><i style="width: 84%"></i>103 s</span><span>0.98</span></div>
+<div><span>XGES, <a href="https://github.com/ANazaret/XGES">original version</a></span><span>no graph</span></div>
+<div><span><a href="https://arxiv.org/abs/2510.04970">FLOP</a></span><span>no graph</span></div>
+<div><span><a href="https://arxiv.org/abs/2310.17679">BOSS</a> in Tetrad</span><span>no graph</span></div>
+<p class="small">The F1 score combines the share of the true edges that were found with the share of the found edges that are true. An edge only counts if its direction is right, too. A perfect graph has 1.</p>
+<p class="small">Means of 3 data sets of the same kind as above. No graph: not finished after ten minutes, out of memory, or data refused. For the other packages, this is the fastest setting that is at most 0.02 less accurate than their best one. The most accurate setting of XGES in Andrey takes 113 s, with an F1 score of 0.990. PC is named after its authors, Peter Spirtes and Clark Glymour. XGES is short for <a href="https://arxiv.org/abs/2502.19551">Extremely Greedy Equivalence Search</a>, FLOP for Fast Learning of Order and Parents, and BOSS for Best Order Score Search.</p>
 </section>
 
 <section class="wrap row" markdown>
