@@ -90,6 +90,27 @@ def test_never_increases_the_number_of_edges():
     assert num_improved > 3
 
 
+def test_makes_the_first_better_swap_of_all():
+    """The search for the next swap does not start at the beginning, but must not miss any."""
+
+    num_swaps = 0
+    for truth in random_graphs(30, num_vars=8, edge_prob=0.4):
+        rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
+        order = np.random.permutation(8).tolist()
+        max_swaps = np.random.randint(1, 4)
+        better_order = rol.improve_order(order, max_iters=100, max_swaps=max_swaps)
+        while True:
+            swapped = [swap(order, a, b) for a in range(8) for b in range(a + 1, min(a + max_swaps + 1, 8))]
+            cost = sum(rol.compute_costs(order, 0, 7))
+            better = [new_order for new_order in swapped if sum(rol.compute_costs(new_order, 0, 7)) < cost]
+            if not better:
+                break
+            order = better[0]
+            num_swaps += 1
+        assert better_order == order
+    assert num_swaps > 30
+
+
 def test_with_gaussian_data():
     np.random.seed(2308)
     f1_scores = []

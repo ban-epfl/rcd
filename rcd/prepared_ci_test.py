@@ -16,6 +16,7 @@ import pandas as pd
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import (
+    MarkovBoundarySearches,
     local_search_critical_values,
     markov_boundaries_gaussian,
     min_inflation_to_search,
@@ -111,13 +112,28 @@ class PreparedCiTest:
     def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
         """Return the Markov boundary of ``var`` when only ``candidates`` exist besides it.
 
-        This is the search of ``find_markov_boundaries``, but it starts from total conditioning whenever there are more
-        samples than candidates. The significance levels are the same as there, so they depend on the number of all
-        variables. Otherwise the tests would get less and less strict as variables are removed.
+        The significance levels are those of ``find_markov_boundaries``, so they depend on the number of all variables.
+        Otherwise the tests would get less and less strict as variables are removed. With more samples than variables,
+        the search starts from total conditioning. With fewer, a single search misses many variables, so we also look for
+        the candidates whose own search finds ``var``.
         """
 
-        min_inflation = min_inflation_to_search(*self.data.shape)
-        return _core.local_markov_boundary(self.corr, *self.boundary_critical, min_inflation, var, candidates)
+        num_samples, num_vars = self.data.shape
+        if num_samples > num_vars + 1:
+            min_inflation = min_inflation_to_search(num_samples, num_vars)
+            return _core.local_markov_boundary(self.corr, *self.boundary_critical, min_inflation, var, candidates)
+        variables = [var, *candidates]
+        boundaries = self.searches_from_nothing.find(variables, variables)
+        return [v for v in candidates if v in boundaries[var] or var in boundaries[v]]
+
+    @cached_property
+    def searches_from_nothing(self) -> MarkovBoundarySearches:
+        """The searches of ``compute_mb_gaussian_local``."""
+
+        corr, critical = self.corr, self.boundary_critical
+        return MarkovBoundarySearches(
+            lambda targets, variables: _core.search_markov_boundaries(corr, targets, variables, *critical)
+        )
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         """Return the Markov boundary of each variable in ``order`` among itself and the variables after it."""
