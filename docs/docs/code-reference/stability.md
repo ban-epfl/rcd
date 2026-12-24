@@ -1,4 +1,4 @@
-# Stability of the links
+# Stability of the edges
 
 ::: rcd.stability
     options:

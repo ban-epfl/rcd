@@ -1,4 +1,4 @@
-"""How stable is each link? Learn the graph again from random parts of the data, and count."""
+"""How stable is each edge? Learn the graph again from random parts of the data, and count."""
 
 from __future__ import annotations
 
@@ -22,12 +22,12 @@ def link_stability(
     seed: int = 0,
     replace: bool = False,
 ) -> pd.DataFrame:
-    """Learn a graph from many resamples of the data, and return how often each link has which type of edge.
+    """Learn a graph from many resamples of the data, and return how often it finds each edge, and with which type.
 
     By default, a resample is a random two thirds of the rows. Each graph is therefore learned from fewer rows than you
-    have, and weak links have a lower share than they would have with as many rows as in the data. A column that has only
-    one value in a resample has no links there, so the shares of a very rare category are also rather too low. If your
-    background knowledge names such a column, there is a ``ValueError``, so remove the column first.
+    have, and weak edges have a lower share than they would have with as many rows as in the data. A column that has
+    only one value in a resample has no edges there, so the shares of a very rare category are also rather too low. If
+    your background knowledge names such a column, there is a ``ValueError``, so remove the column first.
 
     Parameters
     ----------
@@ -47,14 +47,15 @@ def link_stability(
     replace : bool
         If true, draw as many rows as the data have, with replacement. Use this only with ``fisher_z`` or ``pearsonr``,
         for which the shares are then more accurate. Other CI tests take repeated rows for more evidence than there is,
-        and find links that do not exist.
+        and find edges that do not exist.
 
     Returns
     -------
     pandas.DataFrame
-        One row for each pair ``a`` and ``b`` that was linked at least once, the most frequent ones first. The column
-        ``link`` is the share of graphs that link them. The other columns are the shares of each type of edge:
-        ``"-->"``, ``"<--"`` and ``"---"`` for CPDAGs, and also ``"<->"``, ``"o->"``, ``"<-o"`` and ``"o-o"`` for PAGs.
+        One row for each pair ``a`` and ``b`` that has an edge at least once, the most frequent ones first. The column
+        ``link`` is the share of graphs with an edge between them. The other columns are the shares of each type of
+        edge: ``"-->"``, ``"<--"`` and ``"---"`` for CPDAGs, and also ``"<->"``, ``"o->"``, ``"<-o"`` and ``"o-o"`` for
+        PAGs.
     """
 
     seeds = np.random.SeedSequence(seed).spawn(num_resamples)

@@ -22,7 +22,7 @@
   correlation matrix from all values that are there. Before, this raised an error.
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
 - `rcd.stability.link_stability` learns the graph many times from random parts of the data, and returns how often it finds
-  each link and each direction.
+  each edge and each direction.
 - `additive_regression`, a CI test for numbers with any distribution, categories, and any mix of them. It can follow
   curves, and it finds Markov boundaries itself.
 - The README shows how to use the learned CPDAG in pgmpy and DoWhy.
@@ -49,7 +49,7 @@
   `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results. They can be less accurate if the
   data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.
 - The tests for discrete data and `compute_mb_discrete` raise a `ValueError` if values are missing. Before, they silently
-  treated missing values as one more category, which can add false links.
+  treated missing values as one more category, which can add false edges.
 - If a column has the same value in all rows, `fisher_z` and `pearsonr` raise a `ValueError` with its name when an
   algorithm uses them. Before, this was a `LinAlgError`.
 - `power_divergence` can also be used with a `lambda_` between -1 and 0 when a table has an empty cell.

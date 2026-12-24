@@ -81,7 +81,7 @@ def test_repeated_rows_give_false_links():
 
 @pytest.mark.parametrize("value", [0, np.nan], ids=["complete", "with a missing value"])
 def test_rare_category(data, value):
-    """Only row 0 is sick. In the resamples without this row, about a third, the column has no links."""
+    """Only row 0 is sick. In the resamples without this row, about a third, the column has no edges."""
 
     data["sick"] = 0.0
     data.loc[1, "sick"] = value

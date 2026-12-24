@@ -40,7 +40,7 @@ def count_samples(data: np.ndarray) -> int:
     """Return the number of samples for tests on ``data``.
 
     With missing values, this is the number of rows that have both values of a pair of variables, for the pair with the
-    fewest such rows. A larger number leads to false links of the variables with many missing values.
+    fewest such rows. A larger number leads to false edges of the variables with many missing values.
     """
 
     if not np.isnan(data.sum()):
