@@ -7,8 +7,9 @@ therefore answers a question about every pair in V. The arithmetic is done in Ru
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 
@@ -16,10 +17,15 @@ from rcd import _core
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import fisher_z_critical_value, markov_boundaries_gaussian
 from rcd.prepared_ci_test import PreparedCiTest
+from rcd.utilities.directions import improve_directions
 from rcd.utilities.utils import CiTest
 
 # How many swaps of variables ROL-HC makes before the Cholesky factorization is computed again.
 SWAPS_PER_FACTORIZATION = 1000
+
+# The score of a graph treats each variable as if it had independent noise with this variance on top. This keeps the
+# score finite when variables are linearly dependent.
+NOISE_VARIANCE = 1e-8
 
 
 class PreparedPartialCorrelationTest(PreparedCiTest):
@@ -88,6 +94,24 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
                 break
             max_iters -= num_swaps
         return order
+
+    def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
+        # Noise can make a graph with a wrong direction fit a little better than the true one, mostly when effects are
+        # weak. So we only believe a difference that would justify one more edge according to the BIC.
+        return improve_directions(dag, self._parent_gains, min_gain=np.log(len(self.data)), fixed=fixed)
+
+    def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
+        """Return how much twice the log-likelihood of ``var`` increases by each candidate as an additional parent.
+
+        The BIC also has a penalty for each edge. It does not depend on the directions, so we leave it out.
+        """
+
+        between_parents = self.corr[np.ix_(parents, parents)] + NOISE_VARIANCE * np.eye(len(parents))
+        with_parents = self.corr[np.ix_(parents, [var, *candidates])]
+        coefficients = np.linalg.solve(between_parents, with_parents)
+        variances = 1 + NOISE_VARIANCE - (with_parents * coefficients).sum(axis=0)
+        covariances = self.corr[var, candidates] - with_parents[:, 0] @ coefficients[:, 1:]
+        return -len(self.data) * np.log1p(-(covariances**2) / (variances[0] * variances[1:]))
 
     def _boundary_critical(self) -> np.ndarray:
         """Return the critical values of the tests that decide which variables are in a Markov boundary."""

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use itertools::Itertools;
-use numpy::PyReadonlyArray2;
+use numpy::{PyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 
 /// A variable, with its values numbered from 0 on.
@@ -307,6 +307,19 @@ impl PowerDivergenceTest {
             }
         }
         Ok(None)
+    }
+
+    /// For each of `candidates`, the statistic of the G-test of independence from `x` given the variables `given`.
+    fn g_statistics<'py>(
+        &self,
+        py: Python<'py>,
+        x: usize,
+        given: Vec<usize>,
+        candidates: Vec<usize>,
+    ) -> Bound<'py, PyArray1<f64>> {
+        let strata = self.table.strata(&given);
+        let statistic = |y| self.table.score(x, y, &strata, 0.0).statistic;
+        PyArray1::from_iter(py, candidates.into_iter().map(statistic))
     }
 }
 

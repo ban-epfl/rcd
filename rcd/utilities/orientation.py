@@ -22,6 +22,7 @@ def orient_skeleton(
     skeleton: nx.Graph,
     get_sep_set: Callable[[int, int], set[int]],
     ci_test: Callable[[int, int, list[int]], bool],
+    improve_directions: Callable[[nx.DiGraph], nx.DiGraph] | None = None,
 ) -> nx.DiGraph:
     """Turn a skeleton into a CPDAG.
 
@@ -41,6 +42,8 @@ def orient_skeleton(
     ci_test : Callable[[int, int, list[int]], bool]
         Conditional independence test, called as ``ci_test(x, y, cond_set)``. We only use it for variables that are not
         adjacent, and ``cond_set`` is empty or one of their common neighbors.
+    improve_directions : Callable[[nx.DiGraph], nx.DiGraph], optional
+        Function that reverses some edges of the graph that we found with the tests, before we turn it into a CPDAG.
 
     Returns
     -------
@@ -62,7 +65,10 @@ def orient_skeleton(
     votes = Counter(edge for x, z, y in v_structures for edge in [(x, z), (y, z)])
     v_structures.sort(key=lambda triple: votes[triple[1], triple[0]] + votes[triple[1], triple[2]])
 
-    return dag_to_cpdag(_find_dag(_orient(skeleton, v_structures)))
+    dag = _find_dag(_orient(skeleton, v_structures))
+    if improve_directions is not None:
+        dag = improve_directions(dag)
+    return dag_to_cpdag(dag)
 
 
 def dag_to_cpdag(dag: nx.DiGraph) -> nx.DiGraph:

@@ -50,12 +50,18 @@ def learn_and_get_cpdag(
     ci_test: CiTest,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    use_score: bool = True,
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with RSL-D, which is the skeleton with edge directions where possible.
 
-    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
-    additional CI tests, all given at most one variable. If the graph has diamonds, there can be extra
+    Takes the same arguments as ``learn_and_get_skeleton``, and also ``use_score``. It makes the same assumptions. It
+    needs some additional CI tests, all given at most one variable. If the graph has diamonds, there can be extra
     edges, and then also wrong directions.
+
+    Parameters
+    ----------
+    use_score : bool, optional
+        Whether to improve the directions with a score, if ``ci_test`` has one. See the README.
 
     Returns
     -------
@@ -66,7 +72,8 @@ def learn_and_get_cpdag(
 
     rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
     rsl_d.run()
-    return orient_skeleton(rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test)
+    improve_directions = rsl_d.prepared_ci_test.improve_directions if use_score else None
+    return orient_skeleton(rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test, improve_directions)
 
 
 class _RSLDiamondFree(RecursiveLearner):

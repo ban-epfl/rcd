@@ -7,10 +7,11 @@ the test after another. Subclasses give the same answers faster, because they kn
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from functools import partial
 from itertools import combinations
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 
@@ -105,6 +106,15 @@ class PreparedCiTest:
         """Do the hill climbing of ROL-HC. Returns ``None`` if there is no fast version of it for this test."""
 
         return None
+
+    def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
+        """Reverse edges of a DAG, but not those in ``fixed``, to improve a score that suits this test.
+
+        A subclass that has such a score can use ``rcd.utilities.directions.improve_directions``. Without one, the
+        directions stay as they are.
+        """
+
+        return dag
 
 
 def prepare_ci_test(ci_test: CiTest | PreparedCiTest, data: np.ndarray | pd.DataFrame) -> PreparedCiTest:

@@ -87,6 +87,11 @@ directed if it has the same direction in all of these graphs, and undirected if 
 On real data the CI tests make mistakes, and their results can contradict each other. You still get a CPDAG that belongs
 to at least one causal graph, but not all of its edges then agree with all tests.
 
+One wrong answer can cause several wrong directions. With `fisher_z`, `pearsonr` and the tests for discrete data, we
+therefore reverse edges afterwards, as long as that improves a score, which measures how well the whole graph fits the
+data. The edges themselves stay the same. This takes a little longer and usually gives better directions. Pass
+`use_score=False` to only use the CI tests. Your own CI tests have no such score.
+
 ## Latent variables
 
 If some common causes of your variables are not in the data, use `l_marvel`. A CPDAG cannot represent latent variables,
