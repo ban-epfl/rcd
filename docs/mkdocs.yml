@@ -1,19 +1,46 @@
 site_name: RCD
 site_url: https://sepehrelahi.com/rcd/
-repo_url: https://github.com/ban-epfl/rcd
 
 theme:
   name: material
+  custom_dir: overrides
+  font:
+    text: Hanken Grotesk
+    code: Source Code Pro
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light
   features:
     - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.footer
     - content.code.select
     - content.code.copy
 
+extra_css:
+  - stylesheets/extra.css
+
 markdown_extensions:
+  - attr_list
+  - md_in_html
+  - pymdownx.details
   - pymdownx.highlight:
       pygments_lang_class: true
   - pymdownx.superfences
-  # index.md includes the README
+  - pymdownx.tilde
+  # the pages include the figures, which figures.py draws
   - pymdownx.snippets:
       base_path: !relative $config_dir/..
       check_paths: true
@@ -41,6 +68,8 @@ validation:
 nav:
   - Home: index.md
   - Guides:
+      - What is causal discovery?: guide/causal-discovery.md
+      - Quickstart: guide/quickstart.md
       - Choose a CI test and prepare the data: guide/ci-tests.md
       - Read and improve the graph: guide/graphs.md
       - What you already know, and how stable the edges are: guide/knowledge-and-stability.md
@@ -63,3 +92,5 @@ nav:
       - Data generation: code-reference/data-generation.md
       - Utilities: code-reference/utilities.md
       - Recursive learner: code-reference/recursive-learner.md
+  - Paper: https://www.jmlr.org/papers/v26/24-0384.html
+  - GitHub: https://github.com/ban-epfl/rcd

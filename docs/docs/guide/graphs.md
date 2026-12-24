@@ -1,12 +1,12 @@
 # Read and improve the graph
 
-The code on this page uses `data` from the [quickstart](../index.md#quickstart).
+The code on this page uses `data` from the [quickstart](quickstart.md#2-load-your-data).
 
 ## What the edges mean
 
 Several causal graphs can have exactly the same independencies, for example `X -> Y -> Z` and `X <- Y <- Z`, and no CI
-test can tell them apart. The CPDAG (completed partially directed acyclic graph) represents all of them. An edge has a
-direction if it is the same in all of these graphs. The result is a networkx `DiGraph`, in which an edge without a
+test can tell them apart. The CPDAG represents all of them. An edge has a direction if it is the same in all of these
+graphs. [An example with figures](causal-discovery.md#why-some-edges-have-no-direction) explains why. The result is a networkx `DiGraph`, in which an edge without a
 direction is stored as two edges, one in each direction:
 
 ```python
@@ -21,16 +21,18 @@ print(undirected_edges)  # [('age', 'exercise')]
 
 `cpdag.to_undirected()` is the graph without any directions, and `nx.to_pandas_adjacency(cpdag)` is a table of the edges.
 
-## How the directions are found
+<span id="how-the-directions-are-found"></span>
 
-The directions come from the CI tests that found the edges, and from some additional ones. On real data, CI tests make
-mistakes, and their results can contradict each other. You still get a CPDAG that belongs to at least one causal graph,
-but not all of its edges then agree with all tests.
+??? info "How the directions are found"
 
-One wrong answer can cause several wrong directions. RCD therefore reverses edges afterwards, if that improves a score by
-more than noise can explain. The score measures how well the whole graph fits the data. For `additive_regression`, it is
-only an approximation. The edges themselves stay the same. Pass `use_score=False` to only use the CI tests. There is no
-score for your own CI tests.
+    The directions come from the CI tests that found the edges, and from some additional ones. On real data, CI tests make
+    mistakes, and their results can contradict each other. You still get a CPDAG that belongs to at least one causal graph,
+    but not all of its edges then agree with all tests.
+
+    One wrong answer can cause several wrong directions. RCD therefore reverses edges afterwards, if that improves a score by
+    more than noise can explain. The score measures how well the whole graph fits the data. For `additive_regression`, it is
+    only an approximation. The edges themselves stay the same. Pass `use_score=False` to only use the CI tests. There is no
+    score for your own CI tests.
 
 ## Search for a better graph
 
@@ -61,14 +63,22 @@ if chosen_test.name == "fisher_z":
     cpdag = search_orders(cpdag, data)
 ```
 
-The search over orders is an idea of [Teyssier and Koller (2005)](https://arxiv.org/abs/1207.1429). Moving variables to
-their best place in the order is from [BOSS](https://arxiv.org/abs/2310.17679), and the restarts are from
-[FLOP](https://arxiv.org/abs/2510.04970).
+??? info "Where the search comes from"
+
+    The search over orders is an idea of [Teyssier and Koller (2005)](https://arxiv.org/abs/1207.1429). Moving variables to
+    their best place in the order is from [BOSS](https://arxiv.org/abs/2310.17679), and the restarts are from
+    [FLOP](https://arxiv.org/abs/2510.04970).
 
 ## Graphs with latent variables
 
 If some common causes of your variables are not in the data, use `l_marvel`. A CPDAG cannot represent latent variables,
-so it returns a PAG (partial ancestral graph) instead. In this example, nobody has measured the weight:
+so it returns a [PAG](causal-discovery.md#how-to-read-a-pag) instead. In this example, nobody has measured the weight:
+
+<div class="figures one-graph">
+<figure>
+--8<-- "docs/figures/pag.svg"
+</figure>
+</div>
 
 ```python
 from rcd import l_marvel
