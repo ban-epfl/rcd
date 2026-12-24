@@ -203,7 +203,7 @@ too. Look at your variables first:
   are cut off at a lowest or highest value, or if X or Y is a yes/no variable with two strong causes in Z.
 - If you know that the relations are linear, use `fisher_z`, also for skewed numbers, rating scales, and causes that are
   0 or 1. `"auto"` often chooses another test for these. In our simulations with 1,000 to 5,000 samples, its F1 score was
-  then 0.02 to 0.07 lower on average.
+  then 0.02 to 0.07 lower on average, and the share of correct edge directions was up to 0.2 lower.
 - No test is reliable for two values that are so rare that you would expect them in the same row less than once. A
   single coincidence then looks like a strong dependence.
 - Rows have to be independent samples. For time series or repeated measurements, no test in this package is valid.
