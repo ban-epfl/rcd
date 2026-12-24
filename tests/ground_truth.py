@@ -9,6 +9,7 @@ from itertools import combinations
 import networkx as nx
 import numpy as np
 
+from rcd.background_knowledge import BackgroundKnowledge
 from rcd.utilities.ci_tests import get_perfect_ci_test
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat
 from rcd.utilities.utils import compute_mb
@@ -76,8 +77,8 @@ class GroundTruth:
         )
 
 
-def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
-    """Return the CPDAG of ``dag``, by going through all equivalent DAGs.
+def find_cpdag(dag: nx.DiGraph, background_knowledge: BackgroundKnowledge | None = None) -> nx.DiGraph:
+    """Return the CPDAG of ``dag``, by going through all equivalent DAGs, or through those that agree with the knowledge.
 
     Two DAGs are equivalent if and only if reversing covered edges, one at a time, turns one into the other
     (Chickering, 1995). An edge a -> b is covered if b has the same parents as a, plus a itself. Unlike the code we
@@ -95,9 +96,46 @@ def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
                 equivalent_dags.add(reversed_dag)
                 to_visit.append(reversed_dag)
 
+    if background_knowledge is not None:
+        equivalent_dags = [edges for edges in equivalent_dags if agrees(nx.DiGraph(edges), background_knowledge)]
+
     cpdag = nx.empty_graph(dag.nodes, create_using=nx.DiGraph)
     cpdag.add_edges_from(edge for edges in equivalent_dags for edge in edges)
     return cpdag
+
+
+def agrees(causes: nx.DiGraph, background_knowledge: BackgroundKnowledge) -> bool:
+    """Return whether a graph of ``->`` edges has the required links, no forbidden ones, and no effect before a cause."""
+
+    tier_of = background_knowledge.tier_of
+    return (
+        causes.edges >= background_knowledge.required
+        and causes.edges.isdisjoint(background_knowledge.forbidden)
+        and all(
+            tier_of[cause] <= tier_of[var]
+            for var in tier_of.keys() & causes.nodes
+            for cause in tier_of.keys() & nx.ancestors(causes, var)
+        )
+    )
+
+
+def random_knowledge(
+    causes: nx.DiGraph, rng: np.random.Generator, tiered: float = 1, known_links: float = 0
+) -> BackgroundKnowledge:
+    """Return random knowledge that agrees with a graph of ``->`` edges.
+
+    ``tiered`` is the share of variables that are in one of three tiers, and ``known_links`` the share of the required and
+    of the forbidden links that are known.
+    """
+
+    order = list(nx.topological_sort(causes))
+    first, second = sorted(rng.integers(len(order) + 1, size=2))
+    tiers = [order[:first], order[first:second], order[second:]]
+    return BackgroundKnowledge(
+        tiers=[[var for var in tier if rng.random() < tiered] for tier in tiers],
+        required=[edge for edge in causes.edges if rng.random() < known_links],
+        forbidden=[edge for edge in nx.complement(causes).edges if rng.random() < known_links],
+    )
 
 
 def random_graphs(num_graphs: int, num_vars: int, edge_prob: float, num_latent: int = 0) -> Iterator[GroundTruth]:
