@@ -1,7 +1,7 @@
 # Code reference
 
-Every algorithm is a module with the public functions `learn_and_get_skeleton` and, except for L-MARVEL,
-`learn_and_get_cpdag`:
+Every algorithm is a module with the public functions `learn_and_get_skeleton` and `learn_and_get_cpdag`, or
+`learn_and_get_pag` for L-MARVEL:
 
 - [RSL-D](code-reference/rsl-d.md), for graphs without diamonds
 - [RSL-W](code-reference/rsl-w.md), for graphs with a bounded clique number
@@ -12,6 +12,7 @@ Every algorithm is a module with the public functions `learn_and_get_skeleton` a
 The functions they work with:
 
 - [Edge directions](code-reference/orientation.md), from a skeleton to a CPDAG
+- [Edge directions with latent variables](code-reference/pag.md), from a skeleton to a PAG
 - [CI tests](code-reference/ci-tests.md), for Gaussian and discrete data
 - [Data generation](code-reference/data-generation.md), random graphs and synthetic data
 - [Utilities](code-reference/utilities.md), Markov boundaries and evaluation
