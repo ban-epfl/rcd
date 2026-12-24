@@ -28,8 +28,7 @@ def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int) -> np.ndarray
     start = None
     if num_samples >= MIN_SAMPLES_PER_VARIABLE * num_vars:
         critical = fisher_z_critical_value(num_samples, num_vars - 2, 1 / num_vars**2)
-        # only a first guess, so we accept larger rounding errors than for compute_mb_gaussian
-        start = strong_partial_correlations_if_regular(corr, critical, max_inflation=1e12)
+        start = strong_partial_correlations_if_regular(corr, critical)
     return local_search_gaussian(corr, local_search_critical_values(corr, num_samples), start)
 
 

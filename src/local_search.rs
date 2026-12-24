@@ -12,10 +12,13 @@ use numpy::ndarray::ArrayView2;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 
-use crate::gaussian::{Block, MIN_VARIANCE};
+use crate::gaussian::Block;
 use crate::threads;
 
 const MAX_ROUNDS: usize = 5;
+/// Smallest part of a variable's variance that the other variables may leave unexplained. This is lower than for the CI
+/// tests, because the search has no slower version to fall back to. `MAX_INFLATION` in `linear_algebra.py` is the same.
+const MIN_VARIANCE: f64 = 1e-12;
 /// Work is done in pieces of this many variables, which fit in the fastest cache.
 const CHUNK: usize = 1024;
 /// Enough searches to be worth starting a thread.
@@ -111,7 +114,7 @@ fn update_and_find_strongest(
 /// Remove the weakest member until all are dependent on the target given the others.
 fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep_critical: &[f64]) {
     let mut inverse = Block::new(corr, &[&[target], &chosen[..]].concat());
-    if inverse.invert().is_none() {
+    if inverse.invert_above(MIN_VARIANCE).is_none() {
         return;
     }
     let mut members: Vec<usize> = (1..=chosen.len()).collect();
@@ -206,7 +209,7 @@ pub fn local_markov_boundary(
     if (1..=keep_critical.len()).contains(&candidates.len()) {
         let critical = keep_critical[candidates.len() - 1];
         let mut inverse = block.clone();
-        if inverse.invert_roughly().is_some() {
+        if inverse.invert_above(MIN_VARIANCE).is_some() {
             start = (1..variables.len()).filter(|&i| !inverse.is_weak(0, i, critical)).collect();
         }
     }

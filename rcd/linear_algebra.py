@@ -9,8 +9,9 @@ import numpy as np
 
 from rcd import _core, gpu
 
-# Largest variance inflation factor for which Cholesky factorizations are accurate enough to decide the tests.
-MAX_INFLATION = 1e10
+# Largest variance inflation factor for which we compute Markov boundaries from an inverse. Rounding errors then change
+# the partial correlations by about 1e-4 at most. ``MIN_VARIANCE`` in ``src/local_search.rs`` is the same limit.
+MAX_INFLATION = 1e12
 
 
 def correlation_matrix(data: np.ndarray) -> np.ndarray:
@@ -37,7 +38,7 @@ def correlation_matrix(data: np.ndarray) -> np.ndarray:
 def strong_partial_correlations(corr: np.ndarray, critical: float) -> np.ndarray:
     """Return which pairs have an absolute partial correlation given all other variables above ``critical``."""
 
-    strong = strong_partial_correlations_if_regular(corr, critical, MAX_INFLATION)
+    strong = strong_partial_correlations_if_regular(corr, critical)
     if strong is not None:
         return strong
     precision = np.linalg.pinv(corr)
@@ -46,18 +47,15 @@ def strong_partial_correlations(corr: np.ndarray, critical: float) -> np.ndarray
     return strong | strong.T
 
 
-def strong_partial_correlations_if_regular(
-    corr: np.ndarray, critical: float, max_inflation: float
-) -> np.ndarray | None:
+def strong_partial_correlations_if_regular(corr: np.ndarray, critical: float) -> np.ndarray | None:
     """Do the same with a Cholesky factorization, which is much faster than the pseudoinverse.
 
-    Returns ``None`` if some variables are almost linearly dependent, with a variance inflation factor above
-    ``max_inflation``.
+    Returns ``None`` if some variables are almost linearly dependent.
     """
 
     if gpu.is_worth_it(len(corr) ** 3):
-        strong = gpu.strong_partial_correlations(corr, critical, max_inflation)
+        strong = gpu.strong_partial_correlations(corr, critical, MAX_INFLATION)
         if strong is not None:
             return strong
-    factor = _core.inverse_cholesky_factor(corr, max_inflation)
+    factor = _core.inverse_cholesky_factor(corr, MAX_INFLATION)
     return None if factor is None else _core.strong_partial_correlations(factor, critical)

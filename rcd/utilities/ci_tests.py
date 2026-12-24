@@ -158,7 +158,7 @@ def power_divergence(
     The test needs enough samples per table. With many small tables it finds dependencies that do not exist.
 
     If a variable has more than 256 different values, the algorithms are much slower with this test, and by default they
-    find the Markov boundaries with ``compute_mb_gaussian`` instead of ``compute_mb_discrete``.
+    find the Markov boundaries as for Gaussian data, instead of with ``compute_mb_discrete``.
 
     ``lambda_`` selects the statistic, see ``scipy.stats.power_divergence``. The common choices are available as
     ``chi_square``, ``g_sq``, ``freeman_tuckey``, ``modified_log_likelihood``, ``neyman`` and ``cressie_read``.

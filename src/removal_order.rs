@@ -237,6 +237,7 @@ pub fn markov_boundaries_along(
     let mut sums = vec![0.0; n];
     let mut boundaries = Vec::new();
     for k in 0..n {
+        corr.py().check_signals()?;
         let row = &w[k * n..k * n + k + 1];
         sums.iter_mut().zip(row).for_each(|(sum, value)| *sum += value * value);
         let critical = if k > 0 { *keep_critical.get(k - 1).unwrap_or(&f64::INFINITY) } else { 0.0 };

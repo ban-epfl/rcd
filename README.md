@@ -187,8 +187,9 @@ variable, and always for discrete data, RCD then repeats the search for them. Ot
 updates them with the CI test, as in the paper. `rol_hc` does not update them but finds them again for each order.
 
 In the paper, the Markov boundaries come from `compute_mb_gaussian` and are updated with the CI test. To get that, pass
-`compute_mb_gaussian` as `find_markov_boundary_matrix_fun`. In our simulations with Gaussian data, the default was more
-accurate, above all with fewer than 10 samples per variable.
+`compute_mb_gaussian` as `find_markov_boundary_matrix_fun`. In `rol_hc` this is much slower, and the significance level
+then depends on the number of remaining variables. In our simulations with Gaussian data, the default was more accurate,
+above all with fewer than 10 samples per variable.
 
 For example, with binary data:
 

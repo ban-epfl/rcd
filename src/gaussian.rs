@@ -68,18 +68,18 @@ impl Block {
 
     /// The same for all variables. Afterwards, entry (i, j) belongs to the partial correlation given all others.
     pub fn invert(&mut self) -> Option<()> {
-        (0..self.size).try_for_each(|k| self.sweep(k))?;
-        self.is_accurate_inverse().then_some(())
+        self.invert_above(MIN_VARIANCE)
     }
 
-    /// The same for a first guess, for which rounding errors matter less.
-    pub fn invert_roughly(&mut self) -> Option<()> {
-        (0..self.size).try_for_each(|k| self.sweep_above(k, 1e-12))
+    /// The same with another limit than `MIN_VARIANCE`.
+    pub fn invert_above(&mut self, min_variance: f64) -> Option<()> {
+        (0..self.size).try_for_each(|k| self.sweep_above(k, min_variance))?;
+        self.is_accurate_inverse(min_variance).then_some(())
     }
 
     /// Whether every variable has enough variance that the others do not explain, after all were swept.
-    pub fn is_accurate_inverse(&self) -> bool {
-        (0..self.size).all(|k| -self.get(k, k) < 1.0 / MIN_VARIANCE)
+    pub fn is_accurate_inverse(&self, min_variance: f64) -> bool {
+        (0..self.size).all(|k| -self.get(k, k) < 1.0 / min_variance)
     }
 
     /// Finds the co-parents of variable 0 among the others, where `self` is an inverse without the variables in

@@ -53,11 +53,11 @@ class RecursiveLearner(ABC):
         if any(x not in self.markov_boundaries[y] for x in range(self.num_vars) for y in self.markov_boundaries[x]):
             raise ValueError("The Markov boundary matrix must be symmetric.")
 
-        # Only if we search again after each removal: the Markov boundaries as far as we know, and the results of the
-        # latest searches for some of the variables. The algorithms use the ones above, which never gain variables.
+        # Only if we search again after each removal: the Markov boundaries as far as we know, and the candidates and the
+        # result of the latest search for a variable. The algorithms use the ones above, which never gain variables.
         self.searches_again = find_markov_boundary_matrix_fun is None and self.prepared_ci_test.searches_again
         self.latest_boundaries = [mb.copy() for mb in self.markov_boundaries] if self.searches_again else []
-        self.found: dict[int, set[int]] = {}
+        self.searches: dict[int, tuple[set[int], set[int]]] = {}
 
         self.skeleton = nx.empty_graph(self.num_vars)
         self.is_remaining = np.ones(self.num_vars, dtype=bool)
@@ -171,18 +171,21 @@ class RecursiveLearner(ABC):
             self.latest_boundaries[v].remove(removed_var)
         if len(near) < 2:
             return set()
-        for v in near:
-            self.found.pop(v, None)
+
+        found = {}
 
         def finds(v: int, other: int) -> bool:
-            if v not in self.found:
-                candidates = self.latest_boundaries[v] | near if v in near else self.latest_boundaries[v]
-                self.found[v] = set(self.prepared_ci_test.find_markov_boundary(v, sorted(candidates - {v})))
-            return other in self.found[v]
+            if v not in found:
+                candidates = self.latest_boundaries[v] | (near - {v} if v in near else set())
+                if v not in self.searches or self.searches[v][0] != candidates:
+                    result = self.prepared_ci_test.find_markov_boundary(v, sorted(candidates))
+                    self.searches[v] = candidates, set(result)
+                found[v] = self.searches[v][1]
+            return other in found[v]
 
         def depend(y: int, z: int) -> bool:
             # a search takes longer for a variable with a larger Markov boundary, and is often not needed
-            first, second = sorted((y, z), key=lambda v: (v not in self.found, len(self.latest_boundaries[v])))
+            first, second = sorted((y, z), key=lambda v: (v not in found, len(self.latest_boundaries[v])))
             return finds(first, second) or finds(second, first)
 
         pairs = [(y, z) for y in near for z in self.latest_boundaries[y] | near if y < z or z not in near]

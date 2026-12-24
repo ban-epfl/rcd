@@ -135,6 +135,25 @@ def test_new_dependencies_after_removing_the_wrong_variable(name):
     assert learner.markov_boundaries[0] == set()
 
 
+@pytest.mark.parametrize("name", LEARNERS)
+def test_earlier_searches_do_not_change_the_result(name):
+    np.random.seed(2308)
+    for _ in range(20):
+        data = gen_gaussian_data(gen_er_dag_adj_mat(30, 0.1), 80)
+        learner = LEARNERS[name](fisher_z, data)
+        forgetful = LEARNERS[name](fisher_z, data)
+        search_again = forgetful.search_again
+
+        def forget_and_search_again(removed_var, learner=forgetful, search_again=search_again):
+            learner.searches.clear()
+            return search_again(removed_var)
+
+        forgetful.search_again = forget_and_search_again
+        assert learner.run() == forgetful.run()
+        assert learner.markov_boundaries == forgetful.markov_boundaries
+        assert nx.utils.graphs_equal(learner.skeleton, forgetful.skeleton)
+
+
 def test_l_marvel_updates_markov_boundaries_along_longer_collider_paths():
     """In Y -> V <-> X <- Z, removing X takes Y and Z out of each other's Markov boundary.
 

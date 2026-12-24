@@ -112,6 +112,19 @@ def test_first_markov_boundaries_find_more_than_each_method_alone():
     assert local_search > total_conditioning + 0.1
 
 
+def test_search_drops_variables_also_with_near_copies():
+    """The boundary of 2 is {0, 1, 4}, where 1 is almost a copy of 0."""
+
+    rng = np.random.default_rng(7)
+    data = rng.normal(size=(200, 60))
+    difference = rng.normal(size=200)
+    data[:, 1] = data[:, 0] + 1e-5 * difference
+    data[:, 2] = 2 * difference + rng.normal(size=200)
+    data[:, 4] = 0.8 * data[:, 2] + rng.normal(size=200)
+    boundaries = prepare_ci_test(ci_tests.fisher_z, data).find_markov_boundaries()
+    assert np.flatnonzero(boundaries[2]).tolist() == [0, 1, 4]
+
+
 def test_total_conditioning_needs_two_samples_per_variable():
     np.random.seed(2308)
     is_local_search = []
