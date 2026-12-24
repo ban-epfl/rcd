@@ -1,9 +1,10 @@
 """The fast versions of the CI tests must give the same answers as one ordinary test after another."""
 
 import multiprocessing
+import signal
 import sys
 from _thread import interrupt_main
-from functools import partial
+from functools import partial, wraps
 from threading import Timer
 
 import numpy as np
@@ -89,6 +90,22 @@ def test_pearsonr_with_significance_level_zero():
     assert prepare_ci_test(partial(ci_tests.pearsonr, significance_level=0), data).is_independent(0, 1, [2])
 
 
+def test_wrapped_test_is_used():
+    """``wraps`` copies the attribute ``prepare``, but the fast version does not know what the new function does."""
+
+    @wraps(ci_tests.fisher_z)
+    def stricter_test(*args):
+        return ci_tests.fisher_z(*args, significance_level=1e-12)
+
+    data = gaussian_data(np.random.default_rng(0))
+    for ci_test in (stricter_test, partial(stricter_test), wraps(stricter_test)(lambda *args: stricter_test(*args))):
+        prepared = prepare_ci_test(ci_test, data)
+        assert type(prepared) is PreparedCiTest and prepared.ci_test is ci_test
+
+    stricter_test.prepare = lambda data: "its own fast version"
+    assert prepare_ci_test(stricter_test, data) == "its own fast version"
+
+
 def test_find_sep_set_with_many_candidates():
     """The branch and bound also has to find the first one of the smallest sets when these are not tiny."""
 
@@ -123,6 +140,18 @@ def test_long_search_can_be_interrupted():
     Timer(0.5, interrupt_main).start()
     with pytest.raises(KeyboardInterrupt):
         prepared.find_sep_set(0, 51, list(range(1, 51)), smallest=True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no timer that sends a signal")
+def test_long_discrete_search_can_be_interrupted():
+    """The first two variables are equal, so that none of the 2^40 sets of candidates separates them."""
+
+    data = np.zeros((100, 42))
+    data[:50, :2] = 1
+    signal.signal(signal.SIGALRM, signal.default_int_handler)
+    signal.setitimer(signal.ITIMER_REAL, 0.5)
+    with pytest.raises(KeyboardInterrupt):
+        prepare_ci_test(ci_tests.chi_square, data).find_sep_set(0, 1, list(range(2, 42)))
 
 
 def test_discrete_variable_with_many_values():

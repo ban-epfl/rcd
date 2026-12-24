@@ -219,6 +219,8 @@ pub struct PowerDivergenceTest {
 
 impl PowerDivergenceTest {
     fn test(&self, py: Python, table: &Table, x: usize, y: usize, given: &[usize]) -> PyResult<bool> {
+        // many tests can take long in total, and the user may have pressed Ctrl-C
+        py.check_signals()?;
         let Score { statistic, dof } = table.score(x, y, &table.strata(given), self.lambda);
         Ok(dof == 0 || statistic <= self.critical_value(py, dof)?)
     }
