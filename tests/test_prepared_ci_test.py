@@ -8,6 +8,7 @@ from functools import partial, wraps
 from threading import Timer
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from rcd import _core, linear_algebra
@@ -163,9 +164,9 @@ def test_long_discrete_search_can_be_interrupted():
 def test_discrete_variable_with_many_values():
     """The fast version does not support them, so the algorithms use the ordinary test."""
 
-    data = np.column_stack([np.zeros(300), np.arange(300) / 2])
+    data = pd.DataFrame({"sick": np.zeros(300), "age": np.arange(300) / 2})
     assert type(prepare_ci_test(ci_tests.chi_square, data)) is PreparedCiTest
-    with pytest.raises(ValueError, match="Column 1 has 300 different values"):
+    with pytest.raises(ValueError, match="Column 'age' has 300 different values"):
         compute_mb_discrete(data)
 
 

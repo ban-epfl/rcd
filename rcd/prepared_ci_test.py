@@ -16,7 +16,7 @@ import pandas as pd
 
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import markov_boundaries_gaussian
-from rcd.missing_values import reject_missing_values
+from rcd.missing_values import count_samples, reject_missing_values
 from rcd.utilities.utils import CiTest, sanitize_data
 
 
@@ -89,7 +89,7 @@ class PreparedCiTest:
         """
 
         reject_missing_values(self.data, "If your CI test can, too, pass a find_markov_boundary_matrix_fun.")
-        num_samples, num_vars = self.data.shape
+        num_samples, num_vars = count_samples(self.data), self.data.shape[1]
         corr = correlation_matrix(self.data[:, variables])
         return markov_boundaries_gaussian(corr, num_samples, num_vars)
 

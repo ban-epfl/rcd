@@ -110,11 +110,10 @@ def compute_mb_gaussian(data: np.ndarray | pd.DataFrame, sig_level: float | None
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
     num_samples, num_vars = count_samples(data), data.shape[1]
     if sig_level is None:
         sig_level = 1 / num_vars**2
-    return total_conditioning_gaussian(correlation_matrix(data), num_samples, sig_level)
+    return total_conditioning_gaussian(correlation_matrix(sanitize_data(data)), num_samples, sig_level)
 
 
 def compute_mb_gaussian_local(
@@ -136,13 +135,12 @@ def compute_mb_gaussian_local(
         Significance level to keep a variable. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
     num_samples, num_vars = count_samples(data), data.shape[1]
     if add_level is None:
         add_level = 0.5 / num_vars
     if keep_level is None:
         keep_level = 1 / num_vars**2
-    return local_search_gaussian(correlation_matrix(data), num_samples, add_level, keep_level)
+    return local_search_gaussian(correlation_matrix(sanitize_data(data)), num_samples, add_level, keep_level)
 
 
 def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
@@ -162,8 +160,7 @@ def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
-    reject_missing_values(data)
+    reject_missing_values(sanitize_data(data))
     if sig_level is None:
         sig_level = 1 / data.shape[1] ** 2
     return markov_boundaries_discrete(number_values(data), sig_level)

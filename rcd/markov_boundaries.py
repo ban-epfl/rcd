@@ -6,6 +6,7 @@ They start from the correlation matrix or from numbered values, so that these ar
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 from scipy.special import ndtri
 
 from rcd import _core
@@ -48,8 +49,6 @@ def local_search_gaussian(corr: np.ndarray, num_samples: int, add_level: float, 
     num_vars = len(corr)
     if num_samples < 5:
         raise ValueError(f"compute_mb_gaussian_local needs at least 5 samples, got {num_samples}.")
-    if not np.isfinite(corr).all():
-        raise ValueError("A variable is constant.")
 
     num_given = np.arange(min(num_vars - 1, num_samples - 4))
     searches = _core.local_markov_boundaries(
@@ -75,12 +74,14 @@ def _symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
     return matrix
 
 
-def number_values(data: np.ndarray) -> np.ndarray:
+def number_values(data: np.ndarray | pd.DataFrame) -> np.ndarray:
     """Number the different values of each variable. Returns one ROW per variable, unlike ``data``.
 
     Raises a ``ValueError`` if a variable has more than 256 different values.
     """
 
+    names = pd.DataFrame(data).columns.tolist()
+    data = np.asarray(data)
     if data.dtype.kind in "iub":
         # much faster than np.unique, and numbers that do not occur do no harm
         numbers = data.astype(np.int64) - data.min(axis=0).astype(np.int64)
@@ -91,7 +92,9 @@ def number_values(data: np.ndarray) -> np.ndarray:
     for var, column in enumerate(data.T):
         values, column_numbers = np.unique(column, return_inverse=True)
         if len(values) > 256:
-            raise ValueError(f"Column {var} has {len(values)} different values. Discrete data can have at most 256.")
+            raise ValueError(
+                f"Column {names[var]!r} has {len(values)} different values. Discrete data can have at most 256."
+            )
         numbers[var] = column_numbers
     return numbers
 

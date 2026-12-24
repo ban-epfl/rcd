@@ -6,8 +6,6 @@ estimated from all values that are there. No rows are removed, and no values are
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Sequence
-
 import numpy as np
 import pandas as pd
 
@@ -16,6 +14,7 @@ MIN_COMMON_ROWS = 5
 # The iterations stop when no entry of the covariance matrix of the standardized variables changes by more than this.
 # With 10,000 samples, the standard error of a correlation is up to 100 times larger.
 TOLERANCE = 1e-4
+MAX_ITERATIONS = 1000
 # Added to the variances, so that the covariance matrix has an inverse if variables are linearly dependent.
 RIDGE = 1e-8
 
@@ -27,25 +26,44 @@ def reject_missing_values(data: np.ndarray, way_out: str = "Remove these rows.")
         raise ValueError(f"The data have missing values, which only fisher_z and pearsonr can handle. {way_out}")
 
 
-def reject_constant_columns(data: np.ndarray, names: Sequence[Hashable]) -> None:
-    """Raise a ``ValueError`` if all values of a column are the same, because it then has no correlations."""
-
-    data = np.asarray(data, dtype=np.float64)
-    is_constant = np.fmin.reduce(data) == np.fmax.reduce(data)  # these ignore missing values
-    if is_constant.any():
-        raise ValueError(f"Column {names[is_constant.argmax()]!r} has the same value in all rows. Leave it out.")
-
-
-def count_samples(data: np.ndarray) -> int:
-    """Return the number of samples for tests on ``data``.
+def count_samples(data: np.ndarray | pd.DataFrame) -> int:
+    """Return the number of samples for the tests of Gaussian data.
 
     With missing values, this is the number of rows that have both values of a pair of variables, for the pair with the
     fewest such rows. A larger number leads to false links of the variables with many missing values.
+
+    All tests need this number, so this is also where we raise a ``ValueError`` if a column cannot be used.
     """
+
+    data = pd.DataFrame(data)
+    for name, column in data.select_dtypes(exclude=["number", "bool"]).infer_objects().items():
+        if not pd.api.types.is_numeric_dtype(column):
+            raise ValueError(
+                f"Column {name!r} does not consist of numbers. Leave it out, or use additive_regression. If it contains "
+                "numbers, convert it to a numeric type."
+            )
+
+    names = data.columns.tolist()
+    data = data.to_numpy(dtype=np.float64, na_value=np.nan)
+    lowest, highest = np.fmin.reduce(data), np.fmax.reduce(data)  # these ignore missing values
+    is_infinite = np.isinf(lowest) | np.isinf(highest)
+    if is_infinite.any():
+        raise ValueError(f"Column {names[is_infinite.argmax()]!r} has infinite values. Remove those rows or fill them.")
+    is_constant = lowest == highest
+    if is_constant.any():
+        raise ValueError(f"Column {names[is_constant.argmax()]!r} has the same value in all rows. Leave it out.")
 
     if not np.isnan(data.sum()):
         return len(data)
-    return int(count_common_rows(pd.isna(data)).min())
+    common_rows = count_common_rows(np.isnan(data))
+    np.fill_diagonal(common_rows, len(data))
+    i, j = np.unravel_index(common_rows.argmin(), common_rows.shape)
+    if common_rows[i, j] < MIN_COMMON_ROWS:
+        raise ValueError(
+            f"Only {common_rows[i, j]:.0f} rows have a value in both column {names[i]!r} and column {names[j]!r}. "
+            "Leave out one of them."
+        )
+    return int(common_rows[i, j])
 
 
 def count_common_rows(missing: np.ndarray) -> np.ndarray:
@@ -63,6 +81,9 @@ def estimate_correlation_matrix(data: np.ndarray) -> np.ndarray:
 
     The estimate is consistent if values are missing at random: whether a value is missing may depend on the values that
     are there in the same row, but not on the missing value itself.
+
+    If a variable has only about as many values as there are variables, the iterations hardly get anywhere. They stop at
+    ``MAX_ITERATIONS`` then, and the estimate for this variable is not reliable.
     """
 
     num_samples, num_vars = data.shape
@@ -72,13 +93,6 @@ def estimate_correlation_matrix(data: np.ndarray) -> np.ndarray:
             f"{num_vars} variables."
         )
     missing = np.isnan(data)
-    common_rows = count_common_rows(missing)
-    if common_rows.min() < MIN_COMMON_ROWS:
-        i, j = np.unravel_index(common_rows.argmin(), common_rows.shape)
-        raise ValueError(
-            f"Only {common_rows[i, j]:.0f} rows have a value in both column {i} and column {j}. Leave out one of them."
-        )
-    reject_constant_columns(data, range(num_vars))
     data = (data - np.nanmean(data, axis=0)) / np.nanstd(data, axis=0)
     data[missing] = 0
 
@@ -91,8 +105,7 @@ def estimate_correlation_matrix(data: np.ndarray) -> np.ndarray:
 
     mean = np.zeros(num_vars)
     cov = data.T @ data / num_samples + np.diag(missing.mean(axis=0))
-    change = np.inf
-    while change > TOLERANCE:
+    for _ in range(MAX_ITERATIONS):
         precision = np.linalg.inv(cov + RIDGE * np.eye(num_vars))
         centered = np.where(missing, 0, data - mean)
         weighted = centered @ precision
@@ -108,6 +121,8 @@ def estimate_correlation_matrix(data: np.ndarray) -> np.ndarray:
         new_cov = (centered.T @ centered + uncertainty) / num_samples
         change = np.abs(new_cov - cov).max()
         cov = new_cov
+        if change <= TOLERANCE:
+            break
 
     scales = np.sqrt(np.diag(cov))
     return cov / scales / scales[:, None]
