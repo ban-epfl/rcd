@@ -23,7 +23,7 @@ class BackgroundKnowledge:
     tiers : iterable of iterables, optional
         Groups of variables in the order of time. A variable cannot be a cause, direct or indirect, of a variable in an
         earlier tier. Variables of the same tier can cause each other. There is no restriction for variables that are
-        in no tier.
+        in no tier. If all variables are in tiers, the algorithms also use the order to find the edges, except ROL-HC.
     required : iterable of pairs, optional
         Each pair ``(a, b)`` is an edge ``a -> b`` that exists.
     forbidden : iterable of pairs, optional
@@ -72,6 +72,14 @@ class BackgroundKnowledge:
         skeleton.add_edges_from(self.required)
         if not has_latent_variables:
             skeleton.remove_edges_from([(a, b) for a, b in skeleton.edges if self.forbids(a, b) and self.forbids(b, a)])
+
+    def get_complete_tiers(self, variables: Iterable[Hashable]) -> list[set[Hashable]]:
+        """Return the tiers without the empty ones, or a single one if some of ``variables`` are in no tier."""
+
+        variables = set(variables)
+        if variables <= self.tier_of.keys():
+            return [set(tier) for tier in self.tiers if tier]
+        return [variables]
 
     def with_column_indices(self, data: np.ndarray | pd.DataFrame) -> BackgroundKnowledge:
         """Return the same knowledge with column indices instead of the column names of ``data``."""

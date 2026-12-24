@@ -160,10 +160,14 @@ exercise, and the data show that they are related.
 | `required` | Pairs `(a, b)` for which the edge `a -> b` exists. |
 | `forbidden` | Pairs `(a, b)` for which the edge `a -> b` does not exist. The edge `b -> a` is still possible, unless you forbid it too. |
 
-The edges are learned from the data as before. Required ones are then added, and those that are forbidden in both
+The edges are still learned from the data. Required ones are then added, and those that are forbidden in both
 directions are removed. The main gain is in the directions. We simulated 30 variables with 5,000 samples and used
 `rsl_d`: of the true edges that it found, 72% got the right direction without knowledge, and 97% when we gave the order
 in time as three groups.
+
+If every variable is in a group, there are also fewer false edges, because the algorithms then remove the variables of
+the last group first. Only `rol_hc` does not use this. With 50 variables, 100 true edges and 500 samples, `rsl_d` found
+4.5 false edges on average without knowledge, and 0.6 with five groups. It also missed slightly fewer true ones.
 
 The algorithms trust your knowledge more than the data, so only pass what you are sure of. When 3 of the 30 variables
 were in a wrong group, 6% of these edges got a wrong direction, instead of 1% without any knowledge.

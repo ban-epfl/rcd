@@ -1,5 +1,7 @@
 """Tests of what the learned graphs look like with background knowledge."""
 
+from functools import partial
+
 import networkx as nx
 import numpy as np
 import pandas as pd
@@ -8,10 +10,14 @@ from ground_truth import agrees, find_cpdag, random_graphs, random_knowledge
 from test_orientation import ALGORITHMS
 from test_pag import SKELETONS, get_equivalence_classes, make_graph
 
-from rcd import l_marvel
+from rcd import l_marvel, rsl_d
 from rcd.background_knowledge import BackgroundKnowledge
+from rcd.l_marvel.l_marvel import _LMarvel
+from rcd.marvel.marvel import _Marvel
+from rcd.rsl.rsl_d import _RSLDiamondFree
+from rcd.rsl.rsl_w import _RSLBoundedClique
 from rcd.utilities.ci_tests import fisher_z
-from rcd.utilities.data_graph_generation import gen_gaussian_data
+from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.orientation import dag_to_cpdag, orient_skeleton
 from rcd.utilities.pag import _get_directed_edges, dag_to_mag, mag_to_pag, orient_skeleton_with_latents
 from rcd.utilities.utils import get_clique_number
@@ -33,6 +39,12 @@ def test_forbidden_directions():
     variables = ["a", "b", "c", "d"]
     forbidden = {(x, y) for x in variables for y in variables if knowledge.forbids(x, y)}
     assert forbidden == {("c", "a"), ("c", "b"), ("b", "a"), ("b", "d")}
+
+
+def test_complete_tiers():
+    knowledge = BackgroundKnowledge(tiers=[["a", "b"], [], ["c"]])
+    assert knowledge.get_complete_tiers(["a", "b", "c"]) == [{"a", "b"}, {"c"}]
+    assert knowledge.get_complete_tiers(["a", "b", "c", "d"]) == [{"a", "b", "c", "d"}]
 
 
 def test_names_become_column_indices():
@@ -174,6 +186,40 @@ def test_pag_with_a_perfect_ci_test():
         knowledge = random_knowledge(_get_directed_edges(mag), rng, **SOME_IN_TIERS)
         pag = l_marvel.learn_and_get_pag(truth.prepare_fast_ci_test(), truth.data, background_knowledge=knowledge)
         assert nx.utils.graphs_equal(pag, mag_to_pag(mag, knowledge))
+
+
+@pytest.mark.parametrize(
+    "learner_class", [_RSLDiamondFree, partial(_RSLBoundedClique, clique_num=3), _Marvel, _LMarvel]
+)
+def test_the_last_tier_is_removed_first(learner_class):
+    rng = np.random.default_rng(2308)
+    num_graphs = 0
+    for truth in random_graphs(60, num_vars=8, edge_prob=0.3, num_latent=2 if learner_class is _LMarvel else 0):
+        if truth.has_diamond() or get_clique_number(truth.skeleton) > 3:
+            continue
+        mag = dag_to_mag(truth.dag, range(truth.num_observed))
+        knowledge = random_knowledge(_get_directed_edges(mag), rng, **ALL_IN_TIERS)
+        learner = learner_class(truth.prepare_fast_ci_test(), truth.data, background_knowledge=knowledge)
+        order = learner.run()
+        assert [knowledge.tier_of[var] for var in order] == sorted(knowledge.tier_of.values(), reverse=True)
+        assert truth.is_removal_order(order)
+        assert nx.utils.edges_equal(learner.skeleton.edges, truth.skeleton.edges)
+        num_graphs += 1
+    assert num_graphs > 20
+
+
+def test_tiers_prevent_false_edges():
+    np.random.seed(2308)
+    num_false = {"without": 0, "with": 0}
+    for _ in range(10):
+        adj_mat = gen_er_dag_adj_mat(30, 0.13)
+        data = gen_gaussian_data(adj_mat, 300)
+        order = list(nx.topological_sort(nx.from_numpy_array(adj_mat, create_using=nx.DiGraph)))
+        tiers = [order[:10], order[10:20], order[20:]]
+        for name, knowledge in [("without", BackgroundKnowledge()), ("with", BackgroundKnowledge(tiers))]:
+            skeleton = rsl_d.learn_and_get_skeleton(fisher_z, data, background_knowledge=knowledge)
+            num_false[name] += sum(not (adj_mat[a, b] or adj_mat[b, a]) for a, b in skeleton.edges)
+    assert num_false["with"] < num_false["without"]
 
 
 @pytest.mark.parametrize("name", [*ALGORITHMS, "l_marvel"])
