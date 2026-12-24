@@ -144,10 +144,10 @@ print(table.head())
 
 | a | b | link | `---` | `-->` | `<--` |
 | --- | --- | --- | --- | --- | --- |
-| 2 | 26 | 1.0 | 0.010 | 0.970 | 0.02 |
+| 2 | 26 | 1.0 | 0.005 | 0.995 | 0.0 |
 
-The most frequent links come first. This row says that all graphs link variables 2 and 26, and that 97% of the graphs
-have the edge `2 --> 26`. It works in the same way with every algorithm, and with `learn_and_get_skeleton` and
+The most frequent links come first. This row says that all graphs link variables 2 and 26, and that 99.5% of the
+graphs have the edge `2 --> 26`. It works in the same way with every algorithm, and with `learn_and_get_skeleton` and
 `learn_and_get_pag`.
 
 In our simulations with 20 variables, more than 99% of the links with a share of at least 95% were real. Of the links
