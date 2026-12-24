@@ -70,6 +70,7 @@ nav:
   - Guides:
       - What is causal discovery?: guide/causal-discovery.md
       - Quickstart: guide/quickstart.md
+      - Cookbook: guide/cookbook.md
       - Choose a CI test and prepare the data: guide/ci-tests.md
       - Read and improve the graph: guide/graphs.md
       - What you already know, and how stable the edges are: guide/knowledge-and-stability.md

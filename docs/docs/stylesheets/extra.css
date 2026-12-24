@@ -520,7 +520,7 @@
   font-size: 0.9rem;
 }
 
-.md-typeset :is(.lead, .small) a + a {
+.md-typeset :is(.lead, .links) a + a {
   margin-left: 0.9rem;
 }
 

@@ -45,8 +45,8 @@ cpdag = rsl_d.learn_and_get_cpdag("auto", data)
 # variables are numbers, and straight lines describe their relations.
 ```
 
-- **`rsl_d`** is the fastest algorithm, and a good first choice. [The others](../index.md#which-algorithm) have the same
-  functions.
+- **`rsl_d`** is the fastest algorithm, and a good first choice. The [cookbook](cookbook.md) says when to
+  use another one.
 - **`"auto"`** chooses a test that suits the data. You can also [choose it yourself](ci-tests.md).
 - **`cpdag`** is a [networkx](https://networkx.org) graph. Its nodes are the names of your columns.
 
@@ -82,5 +82,5 @@ the direction between age and exercise. [Why?](causal-discovery.md#why-some-edge
 - **Some directions are missing?** [Tell RCD what you know](knowledge-and-stability.md), for example that age comes
   first.
 - **Do you trust every edge?** [Check how stable they are](knowledge-and-stability.md#how-stable-is-each-edge).
-- **Could a common cause be missing?** [Learn a PAG](graphs.md#graphs-with-latent-variables).
+- **Could a common cause be missing?** [Use `l_marvel`](cookbook.md#a-common-cause-may-be-missing).
 - **How large is an effect?** [Continue in DoWhy](graphs.md#use-the-graph-in-other-packages).

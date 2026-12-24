@@ -120,21 +120,20 @@ print(cpdag.edges)
 
 ## Which algorithm? { #which-algorithm }
 
-Start with `rsl_d`. Every algorithm is a module with the same functions.
+Start with `rsl_d`.
+
+[Cookbook](guide/cookbook.md)
 
 </div>
 <div markdown>
 
-| Module | Assumptions | Notes |
+| Use | If | You get |
 | --- | --- | --- |
-| [`rsl_d`](code-reference/rsl-d.md) | no latent variables, no diamonds | The fastest one, and a good first choice. If there are diamonds, it can find extra edges and wrong directions. |
-| [`rsl_w`](code-reference/rsl-w.md) | no latent variables, no clique with more than `clique_num` variables | You have to pass `clique_num`. The larger it is, the slower. |
-| [`marvel`](code-reference/marvel.md) | no latent variables | Works for any graph structure. Slow if some variables have many neighbors. |
-| [`l_marvel`](code-reference/l-marvel.md) | latent variables are allowed | Has `learn_and_get_pag` instead of `learn_and_get_cpdag`. Even slower than `marvel`. |
-| [`rol_hc`](code-reference/rol-hc.md) | same as `rsl_d` | You have to pass `max_iters` and `max_swaps`. Slower than `rsl_d`, and rarely more accurate. |
+| [`rsl_d`](code-reference/rsl-d.md) | you are new, or do not know what to use | CPDAG |
+| [`l_marvel`](code-reference/l-marvel.md) | something you have not measured may influence several of your variables, and you have many rows | PAG |
 
-A latent variable is a common cause that is not in the data. A diamond consists of two non-adjacent causes of the same
-variable, and a third cause that is adjacent to both.
+The package also has the other algorithms of the paper: [`rsl_w`](code-reference/rsl-w.md),
+[`marvel`](code-reference/marvel.md) and [`rol_hc`](code-reference/rol-hc.md). You will rarely need them.
 { .small }
 
 </div>
@@ -216,7 +215,7 @@ the code.
 }
 ```
 
-<p class="small"><a id="examples" href="https://github.com/ban-epfl/rcd/tree/main/examples">Examples</a> <a id="contributing" href="https://github.com/ban-epfl/rcd#contributing">Contributing</a> <a id="license" href="https://github.com/ban-epfl/rcd/blob/main/LICENSE">BSD 2-Clause license</a></p>
+<p class="small links"><a id="examples" href="https://github.com/ban-epfl/rcd/tree/main/examples">Examples</a> <a id="contributing" href="https://github.com/ban-epfl/rcd#contributing">Contributing</a> <a id="license" href="https://github.com/ban-epfl/rcd/blob/main/LICENSE">BSD 2-Clause license</a></p>
 
 </div>
 </section>

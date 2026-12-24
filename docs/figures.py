@@ -1,7 +1,7 @@
 """Draw the figures of the documentation. Run `python docs/figures.py` after a change.
 
 The pages include the SVG files as text, so that the colors in `extra.css` apply to them. The graphs and the correlations
-come from the data of the quickstart.
+come from the data of the quickstart, and those of the beach from the cookbook.
 """
 
 import re
@@ -21,6 +21,13 @@ POSITIONS = {
     "calories": (150, 74),
     "weight": (98, 132),
     "blood_pressure": (98, 190),
+}
+BEACH = {
+    "temperature": (112, 16),
+    "ice_cream": (47, 88),
+    "drownings": (177, 88),
+    "price": (47, 160),
+    "lifeguards": (177, 160),
 }
 HALF_HEIGHT = 13
 PANEL = 230  # width and height of a scatter plot
@@ -44,10 +51,10 @@ def half_width(variable):
     return len(variable) * 3.7 + 10
 
 
-def end_of_edge(a, b):
+def end_of_edge(a, b, positions):
     """Return where the edge between a and b leaves the box of a."""
 
-    (x, y), (x2, y2) = POSITIONS[a], POSITIONS[b]
+    (x, y), (x2, y2) = positions[a], positions[b]
     dx, dy = x2 - x, y2 - y
     share = min((half + 2) / abs(d) for half, d in ((half_width(a), dx), (HALF_HEIGHT, dy)) if d)
     return np.array([x + dx * share, y + dy * share])
@@ -72,14 +79,14 @@ def draw_edge(start, end, marks="--", css=""):
     return f'<line class="edge {css}" x1="{x:.1f}" y1="{y:.1f}" x2="{x2:.1f}" y2="{y2:.1f}"/>' + "".join(shapes)
 
 
-def draw_graph(name, label, edges, now=None, gone=(), without=()):
+def draw_graph(name, label, edges, now=None, gone=(), without=(), positions=POSITIONS):
     """Edges are pairs of variables with their marks. `now` is being removed, `gone` were removed before."""
 
     shapes = []
     for (a, b), marks in edges.items():
         css = "now" if now in (a, b) and not {a, b} & set(gone) else ""
-        shapes.append(draw_edge(end_of_edge(a, b), end_of_edge(b, a), marks, css))
-    for variable, (x, y) in POSITIONS.items():
+        shapes.append(draw_edge(end_of_edge(a, b, positions), end_of_edge(b, a, positions), marks, css))
+    for variable, (x, y) in positions.items():
         if variable in without:
             continue
         css, half = "now" if variable == now else "gone" if variable in gone else "", half_width(variable)
@@ -87,11 +94,35 @@ def draw_graph(name, label, edges, now=None, gone=(), without=()):
             f'<g class="node {css}"><rect x="{x - half:.1f}" y="{y - HALF_HEIGHT}" width="{2 * half:.1f}" '
             f'height="{2 * HALF_HEIGHT}" rx="{HALF_HEIGHT}"/><text x="{x}" y="{y + 4.5}">{variable}</text></g>'
         )
-    save(name, label, 196, 206, shapes)
+    width = max(int(x + half_width(variable)) for variable, (x, _) in positions.items()) + 7
+    height = max(y for _, y in positions.values()) + 16
+    save(name, label, width, height, shapes)
 
 
 def cpdag_marks(cpdag):
     return {(a, b): "--" if cpdag.has_edge(b, a) else "->" for a, b in cpdag.edges if (b, a) not in cpdag.edges or a < b}
+
+
+def pag_marks(pag):
+    return {(a, b): pag[b][a]["mark"] + pag[a][b]["mark"] for a, b in pag.to_undirected().edges}
+
+
+def read_code(page):
+    text = (FOLDER.parent / f"docs/guide/{page}.md").read_text(encoding="utf-8")
+    return "\n".join(re.findall(r"```python\n(.*?)```", text, re.DOTALL))
+
+
+def draw_beach():
+    """Run the code of the cookbook, and compare its graph with the one of RSL-D and the true one."""
+
+    names = {"data": quickstart_data()}
+    exec(read_code("cookbook"), names)
+    causes = {"ice_cream": ("temperature", "price"), "drownings": ("temperature", "lifeguards")}
+    edges = {(cause, effect): "->" for effect in causes for cause in causes[effect]}
+    draw_graph("beach-true", "The true graph", edges, gone=["temperature"], positions=BEACH)
+    marks = cpdag_marks(rsl_d.learn_and_get_cpdag("fisher_z", names["beach"]))
+    draw_graph("beach-cpdag", "The CPDAG of RSL-D", marks, without=["temperature"], positions=BEACH)
+    draw_graph("beach-pag", "The PAG", pag_marks(names["pag"]), without=["temperature"], positions=BEACH)
 
 
 def draw_graphs(data):
@@ -117,8 +148,7 @@ def draw_graphs(data):
     draw_graph("known", "The graph with the order in time", cpdag_marks(known))
 
     pag = l_marvel.learn_and_get_pag("fisher_z", data.drop(columns="weight"))
-    marks = {(a, b): pag[b][a]["mark"] + pag[a][b]["mark"] for a, b in pag.to_undirected().edges}
-    draw_graph("pag", "The PAG without the weight", marks, without=["weight"])
+    draw_graph("pag", "The PAG without the weight", pag_marks(pag), without=["weight"])
 
     for name, marks in {"cause": "->", "latent": ">>", "not-a-cause": "o>", "unknown": "oo"}.items():
         ends = "".join(f'<text class="end" x="{x}" y="14.5">{variable}</text>' for variable, x in (("a", 7), ("b", 83)))
@@ -179,9 +209,8 @@ def draw_kinds_of_data():
 def draw_with_networkx():
     """Run the code of the quickstart, and keep its picture."""
 
-    page = (FOLDER.parent / "docs/guide/quickstart.md").read_text(encoding="utf-8")
     plt.figure(figsize=(6, 4), layout="constrained")
-    exec("\n".join(re.findall(r"```python\n(.*?)```", page, re.DOTALL)).replace("plt.show()", ""), {})
+    exec(read_code("quickstart").replace("plt.show()", ""), {})
     plt.savefig(FOLDER.parent / "docs/assets/quickstart.png", dpi=200)
 
 
@@ -190,4 +219,5 @@ if __name__ == "__main__":
     draw_graphs(quickstart_data())
     draw_correlations(quickstart_data())
     draw_kinds_of_data()
+    draw_beach()
     draw_with_networkx()

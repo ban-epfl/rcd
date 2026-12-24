@@ -24,6 +24,7 @@ EDGES = "('exercise', 'weight'), ('calories', 'weight'), ('weight', 'blood_press
 # how some of the lines start that the code of each guide prints
 OUTPUT = {
     "causal-discovery": [],
+    "cookbook": [],
     "quickstart": ["Chosen CI test: fisher_z"],
     "advanced": ["Precision 1.00, recall 1.00, F1 1.00", "0 wrong edges"],
     "ci-tests": [f"[('age', 'exercise'), {EDGES}"],
