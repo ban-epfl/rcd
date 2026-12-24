@@ -31,10 +31,40 @@ hide: [navigation, toc, footer]
 </div></section>
 
 <section class="wrap numbers">
-<div><p class="number">4.6 s</p><p>for 10,000 variables on one core, with an F1 score of 0.998.</p><p class="small">Linear relations, Gaussian data, 1,000 samples, sparse graphs with 1 neighbor per variable on average.</p></div>
-<div><p class="number">0.986</p><p>F1 score for 1,000 variables, numbers and categories together, in 49 s on one core.</p><p class="small">Lines and curves, 1,000 samples, a quarter of the variables categorical, 2 neighbors per variable on average.</p></div>
-<div><p class="number"><span class="placeholder">XX×</span></p><p>faster than <span class="placeholder">other package</span>, with an F1 score of <span class="placeholder">0.XX</span> against <span class="placeholder">0.XX</span>.</p><p class="small"><span class="placeholder">placeholder</span> The final benchmark is still running.</p></div>
-<p class="note">The F1 score combines the share of the true edges that were found with the share of the found edges that are true. A perfect graph has 1. Denser graphs are harder: with 7 neighbors per variable on average instead of 1, the F1 score is 0.74 (1,000 variables, 1,000 samples). All with <code>rsl_d</code> on simulated data, on an Intel Xeon Platinum 8360Y.</p>
+<div><p class="number">11 s</p><p>for 10,000 variables on one core, with an F1 score of 0.97.</p><p class="small"><code>rsl_d</code> with <code>"fisher_z"</code>. Linear relations, Gaussian data, 1,000 samples, 2 neighbors per variable on average.</p></div>
+<div><p class="number">52 s</p><p>for the same data, with an F1 score of 0.99.</p><p class="small">With <a href="guide/graphs/#search-for-a-better-graph"><code>search_orders</code></a> after <code>rsl_d</code>.</p></div>
+<div><p class="number">0.97</p><p>F1 score for 100 variables, numbers and categories together, in 2.3 s.</p><p class="small"><code>rsl_d</code> with <code>"auto"</code>. Half of the variables are categories, 2,000 samples, 3 neighbors per variable on average.</p></div>
+<p class="note">The F1 score combines the share of the true edges that were found with the share of the found edges that are true. An edge only counts if its direction is right, too. A perfect graph has 1. All on simulated data, on one core of an Intel Xeon Platinum 8360Y.</p>
+</section>
+
+<section class="wrap row compare" markdown>
+<div markdown>
+
+## Compared with other packages { #compared-with-other-packages }
+
+The 10,000 variables from above.
+
+</div>
+<div markdown>
+
+| | Time | F1 |
+| --- | --: | --: |
+| **`rsl_d`** | 11 s | 0.972 |
+| **`rsl_d`, then `search_orders`** | 52 s | 0.987 |
+| PC in [Andrey](https://github.com/Abel-ai-lab/Andrey) | 32 s | 0.840 |
+| XGES in [Andrey](https://github.com/Abel-ai-lab/Andrey) | 103 s | 0.984 |
+| XGES, [original version](https://github.com/ANazaret/XGES) | no&nbsp;graph | |
+| [FLOP](https://arxiv.org/abs/2510.04970) | no&nbsp;graph | |
+| [BOSS](https://arxiv.org/abs/2310.17679) in Tetrad | no&nbsp;graph | |
+
+Means of 3 random graphs. No graph: not finished after ten minutes, out of memory, or data refused. For the other
+packages, this is the fastest setting that is at most 0.02 less accurate than their best one. The most accurate setting
+of XGES in Andrey takes 113 s, with an F1 score of 0.990. PC is named after its authors, Peter Spirtes and Clark
+Glymour. XGES is short for [Extremely Greedy Equivalence Search](https://arxiv.org/abs/2502.19551), FLOP for Fast
+Learning of Order and Parents, and BOSS for Best Order Score Search.
+{ .small }
+
+</div>
 </section>
 
 <section class="wrap row" markdown>
@@ -107,11 +137,12 @@ print(cpdag.edges)
 
 </div>
 <div class="kinds">
-<div><strong>Numbers with linear relations</strong><code>"fisher_z"</code><b>F1 0.998</b><p class="small">10,000 variables, 1,000 samples, 1 neighbor per variable</p></div>
-<div><strong>Categories</strong><span><code>"chi_square"</code>, <code>"g_sq"</code></span><b>F1 0.89</b><p class="small">15 networks from <a href="https://arxiv.org/abs/0908.3817">bnlearn</a> with up to 109 variables, 10,000 samples, <code>"g_sq"</code></p></div>
-<div><strong>Curved relations, or numbers and categories together</strong><code>"additive_regression"</code><b>F1 0.986</b><p class="small">1,000 variables, 1,000 samples, 2 neighbors per variable</p></div>
-<div><strong>Missing values, if the relations are linear</strong><code>"fisher_z"</code><b>F1 0.95</b><p class="small">10% missing, 30 variables, 500 samples, 2 neighbors per variable</p></div>
-<div><strong>Missing common causes</strong><code>l_marvel</code><b>F1 0.91</b><p class="small">10% of the variables missing, 50 variables, 2,500 samples, 2 neighbors per variable</p></div>
+<div><strong>Numbers with linear relations</strong><code>"fisher_z"</code><b>F1 0.97</b><p class="small">10,000 variables, 1,000 samples, 2 neighbors per variable. With 10 neighbors, 0.88, or 0.99 with <code>search_orders</code> (1,000 variables)</p></div>
+<div><strong>Categories</strong><span><code>"chi_square"</code>, <code>"g_sq"</code></span><b>F1 0.80</b><p class="small">Mean of 16 known networks with 5 to 109 variables, from 0.25 to 1.00, 10,000 samples, <code>"chi_square"</code></p></div>
+<div><strong>Curved relations</strong><code>"additive_regression"</code><b>F1 0.95</b><p class="small">Waves, 100 variables, 2,000 samples, 3 neighbors per variable. Only 0.62 if the effects do not add up</p></div>
+<div><strong>Numbers and categories together</strong><code>"additive_regression"</code><b>F1 0.97</b><p class="small">100 variables, 2,000 samples, 3 neighbors per variable</p></div>
+<div><strong>Missing values, if the relations are linear</strong><code>"fisher_z"</code><b>F1 0.88</b><p class="small">10% missing, 30 variables, 500 samples, 2 neighbors per variable. 0.90 if nothing is missing</p></div>
+<div><strong>Missing common causes</strong><code>l_marvel</code><b>F1 0.87</b><p class="small">10% of the variables missing, 1,000 variables, 10,000 samples, 2 neighbors per variable. Only 0.70 with 1,000 samples</p></div>
 </div>
 </section>
 

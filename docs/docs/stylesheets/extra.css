@@ -46,7 +46,6 @@
   --link: #a8123a;
   --hot: #c2143f;
   --string: #0f6a4c;
-  --placeholder: #ffe59a;
 }
 
 [data-md-color-scheme="slate"] {
@@ -58,7 +57,6 @@
   --link: #ff8fa6;
   --hot: #ff6f8d;
   --string: #7fd0ae;
-  --placeholder: #5a4710;
 }
 
 /* Text */
@@ -594,12 +592,6 @@
   max-width: 42rem;
 }
 
-.placeholder {
-  background: var(--placeholder);
-  border-radius: 0.15rem;
-  padding: 0 0.15em;
-}
-
 .md-typeset .row {
   display: grid;
   gap: 0 2.2rem;
@@ -661,6 +653,12 @@
 .md-typeset .kinds p {
   grid-column: 1 / -1;
   margin: 0;
+}
+
+.md-typeset .compare .md-typeset__table,
+.md-typeset .compare table:not([class]) {
+  display: table;
+  width: 100%;
 }
 
 /* Tablets and phones */
@@ -747,20 +745,20 @@
   }
 
   /* One row of a table becomes a block */
-  .md-typeset .row table:not([class]) :is(tbody, tr, td) {
+  .md-typeset .row:not(.compare) table:not([class]) :is(tbody, tr, td) {
     display: block;
   }
 
-  .md-typeset .row table:not([class]) thead {
+  .md-typeset .row:not(.compare) table:not([class]) thead {
     display: none;
   }
 
-  .md-typeset .row table:not([class]) tr {
+  .md-typeset .row:not(.compare) table:not([class]) tr {
     border-bottom: 1px solid var(--line);
     padding: 0.5rem 0;
   }
 
-  .md-typeset .row table:not([class]) td {
+  .md-typeset .row:not(.compare) table:not([class]) td {
     border: 0;
     padding: 0;
   }
