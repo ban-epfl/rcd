@@ -1,4 +1,4 @@
-"""Shared helpers: Markov boundaries, data conversion and evaluation of learned skeletons."""
+"""Shared helpers: Markov boundaries, data conversion, names and evaluation of learned skeletons."""
 
 from __future__ import annotations
 
@@ -28,12 +28,22 @@ def sanitize_data(data: pd.DataFrame | np.ndarray) -> np.ndarray:
     """Return ``data`` as a two-dimensional NumPy array with one column per variable."""
 
     if isinstance(data, pd.DataFrame):
+        if not data.columns.is_unique:
+            raise ValueError(f"Several columns are called {data.columns[data.columns.duplicated()][0]!r}.")
         return data.to_numpy()
     if not isinstance(data, np.ndarray):
         raise TypeError("Input must be a pandas DataFrame or a numpy array.")
     if data.ndim != 2:
         raise ValueError("Input numpy array is not a matrix (2-dimensional).")
     return data
+
+
+def name_nodes(graph: nx.Graph, data: pd.DataFrame | np.ndarray) -> nx.Graph:
+    """Replace the column indices in ``graph`` by the column names of ``data``, if it has any."""
+
+    if not isinstance(data, pd.DataFrame) or data.columns.equals(pd.RangeIndex(data.shape[1])):
+        return graph
+    return nx.relabel_nodes(graph, dict(enumerate(data.columns)))
 
 
 def get_clique_number(graph: nx.Graph) -> int:

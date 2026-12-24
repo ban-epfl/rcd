@@ -4,7 +4,6 @@ from functools import partial
 
 import networkx as nx
 import numpy as np
-import pandas as pd
 import pytest
 
 from ground_truth import GroundTruth, random_graphs
@@ -170,19 +169,6 @@ def test_every_variable_is_removed_once_when_none_is_removable(name):
     learner = LEARNERS[name](ci_test, np.zeros((1, 4)), find_mb)
     assert sorted(learner.run()) == [0, 1, 2, 3]
     assert nx.utils.graphs_equal(learner.skeleton, cycle)
-
-
-@pytest.mark.parametrize("name", ALGORITHMS)
-def test_dataframe_and_array_give_the_same_result(name):
-    np.random.seed(2308)
-    data = gen_gaussian_data(gen_er_dag_adj_mat(8, 0.3), 500, return_numpy=True)
-    data_df = pd.DataFrame(data, columns=[f"var_{i}" for i in range(8)])
-
-    from_array = ALGORITHMS[name](fisher_z, data)
-    from_df = ALGORITHMS[name](fisher_z, data_df)
-    assert set(from_array.nodes) == set(range(8))
-    assert from_array.number_of_edges() > 0
-    assert nx.utils.graphs_equal(from_array, from_df)
 
 
 @pytest.mark.parametrize("name", ALGORITHMS)

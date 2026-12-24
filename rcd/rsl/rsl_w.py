@@ -14,7 +14,7 @@ import pandas as pd
 
 from rcd.recursive_learner import RecursiveLearner
 from rcd.utilities.orientation import orient_skeleton
-from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
 
 
 def learn_and_get_skeleton(
@@ -42,12 +42,12 @@ def learn_and_get_skeleton(
     Returns
     -------
     nx.Graph
-        The learned skeleton. Node ``i`` is the variable in column ``i``.
+        The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
     rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
     rsl_w.run()
-    return rsl_w.skeleton
+    return name_nodes(rsl_w.skeleton, data)
 
 
 def learn_and_get_cpdag(
@@ -64,13 +64,13 @@ def learn_and_get_cpdag(
     Returns
     -------
     nx.DiGraph
-        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
-        in each direction. See ``rcd.utilities.orientation``.
+        The learned CPDAG. Its nodes are the column names of a DataFrame, or the column indices of an array. An
+        undirected edge is stored as two edges, one in each direction. See ``rcd.utilities.orientation``.
     """
 
     rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
     rsl_w.run()
-    return orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set, rsl_w.ci_test)
+    return name_nodes(orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set, rsl_w.ci_test), data)
 
 
 class _RSLBoundedClique(RecursiveLearner):

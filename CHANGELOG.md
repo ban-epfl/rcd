@@ -21,6 +21,11 @@
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
 
 ### Changed
+- If the data are a DataFrame with column names, these names are the nodes of the learned graph. Before, the nodes were
+  the column indices, as they still are for arrays and for DataFrames without names. The old way to get names,
+  `nx.relabel_nodes(skeleton, dict(enumerate(data.columns)))`, does no harm if the names are texts, but it does if they
+  are integers. CI tests and `find_markov_boundary_matrix_fun` still get an array and column indices.
+- Two columns with the same name raise a `ValueError`.
 - With the tests for discrete data, the algorithms use `compute_mb_discrete` by default instead of
   `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results. They can be less accurate if the
   data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.
