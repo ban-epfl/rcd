@@ -180,8 +180,9 @@ to at least one causal graph, but not all of its edges then agree with all tests
 One wrong answer can cause several wrong directions. With `fisher_z`, `pearsonr` and the tests for discrete data, we
 therefore reverse edges afterwards, if that improves a score by more than noise can explain. The score measures how well
 the whole graph fits the data. The edges themselves stay the same. This usually gives better directions, and takes a few
-more seconds for thousands of variables. Pass `use_score=False` to only use the CI tests. `additive_regression` and your
-own CI tests have no such score, so nothing changes for them.
+more seconds for thousands of variables. The result still agrees with what you [already know](#what-you-already-know).
+Pass `use_score=False` to only use the CI tests. `additive_regression` and your own CI tests have no such score, so
+nothing changes for them.
 
 ### Search for a better graph
 
@@ -319,7 +320,9 @@ The algorithms trust your knowledge more than the data, so only pass what you ar
 were in a wrong group, 6% of these edges got a wrong direction, instead of 1% without any knowledge.
 
 All algorithms take background knowledge, but `l_marvel` only takes `tiers`. With latent variables, an edge can also
-stand for an indirect effect, so it is not clear what a required or forbidden edge would mean.
+stand for an indirect effect, so it is not clear what a required or forbidden edge would mean. The
+[search for a better graph](#search-for-a-better-graph) does not take your knowledge into account, so its result can
+contradict it.
 
 If only some of the variables are in `tiers`, an edge can sometimes stay undirected, or keep a circle, although its
 direction follows from your knowledge.
@@ -363,10 +366,10 @@ the edges that one run on all the data found, but fewer than half of the resampl
 
 ## Missing values
 
-`fisher_z` and `pearsonr` also work if some values are missing (`NaN`), with every algorithm. You do not have to remove
-rows or to fill in values. In simulations with 30 variables, 500 samples and 10% missing values in all variables, the F1
-score of `rsl_d` was 0.975, almost the same as without missing values (0.977). It was 0.82 when we filled in the means,
-and 0.69 when we removed all rows with missing values.
+`fisher_z` and `pearsonr` also work if some values are missing (`NaN`), with every algorithm, and so does
+`search_orders`. You do not have to remove rows or to fill in values. In simulations with 30 variables, 500 samples and
+10% missing values in all variables, the F1 score of `rsl_d` was 0.975, almost the same as without missing values
+(0.977). It was 0.82 when we filled in the means, and 0.69 when we removed all rows with missing values.
 
 RCD estimates the correlation matrix from all values that are there. This assumes that the data are Gaussian, and that
 whether a value is missing may depend on the values that are there, but not on the missing value itself. For example, the
