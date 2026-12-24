@@ -12,6 +12,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.utilities.orientation import orient_skeleton
@@ -25,6 +26,7 @@ def learn_and_get_skeleton(
     max_swaps: int,
     initial_r_order: Sequence[int] | None = None,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.Graph:
     """Learn the skeleton of a causal graph with ROL-HC.
 
@@ -53,6 +55,8 @@ def learn_and_get_skeleton(
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
         ROL-HC also calls it with only some of the columns, so it has to work from the data it is given.
+    background_knowledge : BackgroundKnowledge, optional
+        What you already know about the causal graph, see ``rcd.background_knowledge``.
 
     Returns
     -------
@@ -61,7 +65,9 @@ def learn_and_get_skeleton(
     """
 
     ci_test = prepare_ci_test(ci_test, data)
+    background_knowledge = background_knowledge.with_column_indices(data)
     skeleton, _ = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
+    background_knowledge.correct_links(skeleton, has_latent_variables=False)
     return name_nodes(skeleton, data)
 
 
@@ -72,6 +78,7 @@ def learn_and_get_cpdag(
     max_swaps: int,
     initial_r_order: Sequence[int] | None = None,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with ROL-HC, which is the skeleton with edge directions where possible.
 
@@ -87,8 +94,10 @@ def learn_and_get_cpdag(
     """
 
     ci_test = prepare_ci_test(ci_test, data)
+    background_knowledge = background_knowledge.with_column_indices(data)
     skeleton, get_sep_set = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
-    return name_nodes(orient_skeleton(skeleton, get_sep_set, ci_test.is_independent), data)
+    background_knowledge.correct_links(skeleton, has_latent_variables=False)
+    return name_nodes(orient_skeleton(skeleton, get_sep_set, ci_test.is_independent, background_knowledge), data)
 
 
 def _learn(

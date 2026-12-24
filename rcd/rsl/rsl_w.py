@@ -12,6 +12,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.recursive_learner import RecursiveLearner
 from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
@@ -22,6 +23,7 @@ def learn_and_get_skeleton(
     data: np.ndarray | pd.DataFrame,
     clique_num: int,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.Graph:
     """Learn the skeleton of a causal graph whose clique number is at most ``clique_num`` with RSL-W.
 
@@ -39,6 +41,8 @@ def learn_and_get_skeleton(
         is larger than needed, more CI tests are done.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+    background_knowledge : BackgroundKnowledge, optional
+        What you already know about the causal graph, see ``rcd.background_knowledge``.
 
     Returns
     -------
@@ -46,7 +50,7 @@ def learn_and_get_skeleton(
         The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
-    rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
+    rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun, background_knowledge)
     rsl_w.run()
     return name_nodes(rsl_w.skeleton, data)
 
@@ -56,6 +60,7 @@ def learn_and_get_cpdag(
     data: np.ndarray | pd.DataFrame,
     clique_num: int,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with RSL-W, which is the skeleton with edge directions where possible.
 
@@ -69,9 +74,10 @@ def learn_and_get_cpdag(
         undirected edge is stored as two edges, one in each direction. See ``rcd.utilities.orientation``.
     """
 
-    rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun)
+    rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun, background_knowledge)
     rsl_w.run()
-    return name_nodes(orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set, rsl_w.ci_test), data)
+    cpdag = orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set, rsl_w.ci_test, rsl_w.background_knowledge)
+    return name_nodes(cpdag, data)
 
 
 class _RSLBoundedClique(RecursiveLearner):
@@ -83,8 +89,9 @@ class _RSLBoundedClique(RecursiveLearner):
         data: np.ndarray | pd.DataFrame,
         clique_num: int,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+        background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
     ) -> None:
-        super().__init__(ci_test, data, find_markov_boundary_matrix_fun)
+        super().__init__(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
         self.clique_num = clique_num
 
     def is_removable(self, var: int) -> bool:

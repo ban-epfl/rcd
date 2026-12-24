@@ -10,6 +10,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.recursive_learner import RecursiveLearner
 from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
@@ -19,6 +20,7 @@ def learn_and_get_skeleton(
     ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.Graph:
     """Learn the skeleton of a diamond-free causal graph with RSL-D.
 
@@ -35,6 +37,8 @@ def learn_and_get_skeleton(
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+    background_knowledge : BackgroundKnowledge, optional
+        What you already know about the causal graph, see ``rcd.background_knowledge``.
 
     Returns
     -------
@@ -42,7 +46,7 @@ def learn_and_get_skeleton(
         The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
-    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
+    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
     rsl_d.run()
     return name_nodes(rsl_d.skeleton, data)
 
@@ -51,6 +55,7 @@ def learn_and_get_cpdag(
     ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with RSL-D, which is the skeleton with edge directions where possible.
 
@@ -65,9 +70,10 @@ def learn_and_get_cpdag(
         undirected edge is stored as two edges, one in each direction. See ``rcd.utilities.orientation``.
     """
 
-    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
+    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
     rsl_d.run()
-    return name_nodes(orient_skeleton(rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test), data)
+    cpdag = orient_skeleton(rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test, rsl_d.background_knowledge)
+    return name_nodes(cpdag, data)
 
 
 class _RSLDiamondFree(RecursiveLearner):

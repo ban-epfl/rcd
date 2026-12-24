@@ -26,9 +26,9 @@ from itertools import chain, combinations, pairwise
 
 import networkx as nx
 
-from rcd.background_knowledge import BackgroundKnowledge
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.utilities.ci_tests import is_d_separated
-from rcd.utilities.orientation import NO_KNOWLEDGE, _find_dag, _unshielded_triples
+from rcd.utilities.orientation import _find_dag, _unshielded_triples
 
 
 def orient_skeleton_with_latents(
@@ -257,7 +257,9 @@ def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KN
 
         not_required = [(cause, effect) for cause, effect in causal_edges if not nx.has_path(required, cause, effect)]
         if not not_required:
-            raise ValueError(f"No graph with the learned edges has the links {causal_edges} and no forbidden ones.")
+            raise ValueError(
+                f"No graph with the learned edges has these links between columns, and no forbidden ones: {causal_edges}"
+            )
         cause, effect = not_required[0]
         mag[effect][cause]["mark"] = ">"
         latent.add_edge(cause, effect)

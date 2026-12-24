@@ -2,13 +2,19 @@
 
 import networkx as nx
 import numpy as np
+import pandas as pd
 import pytest
 from ground_truth import agrees, find_cpdag, random_graphs, random_knowledge
+from test_orientation import ALGORITHMS
 from test_pag import SKELETONS, get_equivalence_classes, make_graph
 
+from rcd import l_marvel
 from rcd.background_knowledge import BackgroundKnowledge
+from rcd.utilities.ci_tests import fisher_z
+from rcd.utilities.data_graph_generation import gen_gaussian_data
 from rcd.utilities.orientation import dag_to_cpdag, orient_skeleton
-from rcd.utilities.pag import _get_directed_edges, mag_to_pag, orient_skeleton_with_latents
+from rcd.utilities.pag import _get_directed_edges, dag_to_mag, mag_to_pag, orient_skeleton_with_latents
+from rcd.utilities.utils import get_clique_number
 
 ALL_IN_TIERS = {"tiered": 1}
 SOME_IN_TIERS = {"tiered": 0.6, "known_links": 0.2}
@@ -34,10 +40,10 @@ def test_forbidden_directions():
 
 def test_names_become_column_indices():
     knowledge = BackgroundKnowledge([["age"], ["bmi", "smoking"]], [("age", "bmi")], [("bmi", "smoking")])
-    indexed = knowledge.with_column_indices(["bmi", "age", "smoking"])
+    indexed = knowledge.with_column_indices(pd.DataFrame(columns=["bmi", "age", "smoking"]))
     assert (indexed.tiers, indexed.required, indexed.forbidden) == ([[1], [0, 2]], {(1, 0)}, {(0, 2)})
     with pytest.raises(ValueError, match="smoking"):
-        knowledge.with_column_indices(["bmi", "age"])
+        knowledge.with_column_indices(pd.DataFrame(columns=["bmi", "age"]))
 
 
 @pytest.mark.parametrize(
@@ -143,3 +149,52 @@ def test_a_forbidden_link_can_still_have_a_latent_common_cause():
     knowledge = BackgroundKnowledge(forbidden=[(0, 1), (1, 0)])
     pag = orient_skeleton_with_latents(nx.path_graph(3), lambda x, y: set(), knowledge)
     assert nx.utils.graphs_equal(pag, make_graph("0<->1 1<-o2"))
+
+
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_cpdag_with_a_perfect_ci_test(name):
+    module, arguments = ALGORITHMS[name]
+    rng = np.random.default_rng(2308)
+    num_graphs = 0
+    for truth in random_graphs(40, num_vars=7, edge_prob=0.3):
+        if name in ("rsl_d", "rol_hc") and truth.has_diamond():
+            continue
+        if name == "rsl_w":
+            arguments = {"clique_num": get_clique_number(truth.skeleton)}
+        knowledge = random_knowledge(truth.dag, rng, **SOME_IN_TIERS)
+        learned = module.learn_and_get_cpdag(
+            truth.prepare_fast_ci_test(), truth.data, background_knowledge=knowledge, **arguments
+        )
+        assert nx.utils.graphs_equal(learned, dag_to_cpdag(truth.dag, knowledge))
+        num_graphs += 1
+    assert num_graphs > 20
+
+
+def test_pag_with_a_perfect_ci_test():
+    rng = np.random.default_rng(2308)
+    for truth in random_graphs(40, num_vars=8, edge_prob=0.3, num_latent=2):
+        mag = dag_to_mag(truth.dag, range(truth.num_observed))
+        knowledge = random_knowledge(_get_directed_edges(mag), rng, **SOME_IN_TIERS)
+        pag = l_marvel.learn_and_get_pag(truth.prepare_fast_ci_test(), truth.data, background_knowledge=knowledge)
+        assert nx.utils.graphs_equal(pag, mag_to_pag(mag, knowledge))
+
+
+@pytest.mark.parametrize("name", [*ALGORITHMS, "l_marvel"])
+def test_links_that_contradict_the_data(name):
+    """In the data, a -> b, and c has nothing to do with them. We require c -> b, and forbid any link of a and b."""
+
+    module, arguments = ALGORITHMS.get(name, (l_marvel, {}))
+    np.random.seed(2308)
+    adj_mat = np.array([[0, 1, 0], [0, 0, 0], [0, 0, 0]])
+    data = gen_gaussian_data(adj_mat, 1000).set_axis(["a", "b", "c"], axis=1)
+    knowledge = BackgroundKnowledge(required=[("c", "b")], forbidden=[("a", "b"), ("b", "a")])
+    learned = module.learn_and_get_skeleton(fisher_z, data, background_knowledge=knowledge, **arguments)
+    assert learned.has_edge("b", "c") and not learned.has_edge("a", "c")
+    assert learned.has_edge("a", "b") == (name == "l_marvel")
+
+    if name == "l_marvel":
+        pag = l_marvel.learn_and_get_pag(fisher_z, data, background_knowledge=knowledge)
+        assert pag["a"]["b"]["mark"] == pag["b"]["a"]["mark"] == ">"
+    else:
+        cpdag = module.learn_and_get_cpdag(fisher_z, data, background_knowledge=knowledge, **arguments)
+        assert list(cpdag.edges) == [("c", "b")]

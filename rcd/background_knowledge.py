@@ -6,6 +6,8 @@ import math
 from collections.abc import Hashable, Iterable
 
 import networkx as nx
+import numpy as np
+import pandas as pd
 
 
 class BackgroundKnowledge:
@@ -60,6 +62,17 @@ class BackgroundKnowledge:
         is_later = self.tier_of.get(a, -math.inf) > self.tier_of.get(b, math.inf)
         return is_later or (a, b) in self.forbidden or (b, a) in self.required
 
+    def correct_links(self, skeleton: nx.Graph, has_latent_variables: bool) -> None:
+        """Add the required links to ``skeleton``, and remove those that are forbidden in both directions.
+
+        With latent variables, a pair that is forbidden in both directions keeps its link, because it can have a latent
+        common cause.
+        """
+
+        skeleton.add_edges_from(self.required)
+        if not has_latent_variables:
+            skeleton.remove_edges_from([(a, b) for a, b in skeleton.edges if self.forbids(a, b) and self.forbids(b, a)])
+
     def find_possibly_last(self, variables: Iterable[Hashable]) -> list[Hashable]:
         """Return those of ``variables`` that can come last in time: the last tier, and all that are in no tier.
 
@@ -70,9 +83,10 @@ class BackgroundKnowledge:
         last = max((self.tier_of[var] for var in variables if var in self.tier_of), default=None)
         return [var for var in variables if self.tier_of.get(var, last) == last]
 
-    def with_column_indices(self, columns: Iterable[Hashable]) -> BackgroundKnowledge:
-        """Return the same knowledge with column indices instead of column names."""
+    def with_column_indices(self, data: np.ndarray | pd.DataFrame) -> BackgroundKnowledge:
+        """Return the same knowledge with column indices instead of the column names of ``data``."""
 
+        columns = data.columns if isinstance(data, pd.DataFrame) else range(data.shape[1])
         index_of = {name: index for index, name in enumerate(columns)}
         links = self.required | self.forbidden
         unknown = (self.tier_of.keys() | {var for link in links for var in link}) - index_of.keys()
@@ -84,3 +98,6 @@ class BackgroundKnowledge:
             required=[(index_of[a], index_of[b]) for a, b in self.required],
             forbidden=[(index_of[a], index_of[b]) for a, b in self.forbidden],
         )
+
+
+NO_KNOWLEDGE = BackgroundKnowledge()

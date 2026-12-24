@@ -16,6 +16,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.prepared_ci_test import prepare_ci_test
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
@@ -32,17 +33,24 @@ class RecursiveLearner(ABC):
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+    background_knowledge : BackgroundKnowledge, optional
+        What is already known about the causal graph.
     """
+
+    has_latent_variables = False
+    """Whether the algorithm allows latent variables. Two neighbors can then have a latent common cause."""
 
     def __init__(
         self,
         ci_test: CiTest | str,
         data: np.ndarray | pd.DataFrame,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+        background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
     ) -> None:
         self.prepared_ci_test = prepare_ci_test(ci_test, data)
         self.data = self.prepared_ci_test.data
         self.num_vars = self.data.shape[1]
+        self.background_knowledge = background_knowledge.with_column_indices(data)
 
         if find_markov_boundary_matrix_fun is None:
             markov_boundary_matrix = self.prepared_ci_test.find_markov_boundaries(range(self.num_vars))
@@ -80,6 +88,7 @@ class RecursiveLearner(ABC):
             self.position[var] = position
 
         self.position |= {var: self.num_vars - 1 for var in np.flatnonzero(self.is_remaining).tolist()}
+        self.background_knowledge.correct_links(self.skeleton, self.has_latent_variables)
         return list(self.position)
 
     def get_sep_set(self, x: int, y: int) -> set[int]:
