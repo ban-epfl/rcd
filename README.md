@@ -150,8 +150,8 @@ The most frequent links come first. This row says that all graphs link variables
 graphs have the edge `2 --> 26`. It works in the same way with every algorithm, and with `learn_and_get_skeleton` and
 `learn_and_get_pag`.
 
-In our simulations with 20 variables, more than 99% of the links with a share of at least 95% were real. Of the links
-that one run on all the data found, but fewer than half of the resamples, at most 44% were real.
+In our simulations with `rsl_d` and 20 variables, more than 99% of the links with a share of at least 95% were real. Of
+the links that one run on all the data found, but fewer than half of the resamples, at most 44% were real.
 
 - **The shares are not probabilities.** They show how much a link depends on the samples that you happen to have. A
   mistake that all resamples have in common, for example because of a latent variable, can have a share of 100%.
