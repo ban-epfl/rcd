@@ -72,8 +72,8 @@ def test_with_gaussian_data():
 
 @pytest.mark.parametrize("ci_test", ["auto", additive_regression])
 def test_pag_with_numbers_and_text(ci_test):
-    """The PAG is 0 o-> 2 <-o 1 and 2 --> 3."""
+    """The PAG is x o-> z <-o y and z --> w."""
 
     pag = l_marvel.learn_and_get_pag(ci_test, gen_mixed_data())
-    marks = {(0, 2, ">"), (2, 0, "o"), (1, 2, ">"), (2, 1, "o"), (2, 3, ">"), (3, 2, "-")}
+    marks = {("x", "z", ">"), ("z", "x", "o"), ("y", "z", ">"), ("z", "y", "o"), ("z", "w", ">"), ("w", "z", "-")}
     assert set(pag.edges(data="mark")) == marks

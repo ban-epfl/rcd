@@ -30,7 +30,6 @@ data = pd.DataFrame(
     {"age": age, "city": city, "smoker": smoker, "income": income, "rent": rent, "blood pressure": blood_pressure}
 )
 skeleton = rsl_d.learn_and_get_skeleton("auto", data)
-skeleton = nx.relabel_nodes(skeleton, dict(enumerate(data.columns)))
 
 for x, y in skeleton.edges:
     print(f"{x} - {y}")

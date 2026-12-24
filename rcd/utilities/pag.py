@@ -26,11 +26,16 @@ from itertools import combinations
 
 import networkx as nx
 
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.utilities.ci_tests import is_d_separated
 from rcd.utilities.orientation import _find_dag, _unshielded_triples
 
 
-def orient_skeleton_with_latents(skeleton: nx.Graph, get_sep_set: Callable[[int, int], set[int]]) -> nx.DiGraph:
+def orient_skeleton_with_latents(
+    skeleton: nx.Graph,
+    get_sep_set: Callable[[int, int], set[int]],
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
+) -> nx.DiGraph:
     """Turn a skeleton into a PAG.
 
     With a perfect CI test, this is the PAG of the causal graph. On real data the tests make mistakes, and there may be
@@ -44,6 +49,8 @@ def orient_skeleton_with_latents(skeleton: nx.Graph, get_sep_set: Callable[[int,
     get_sep_set : Callable[[int, int], set[int]]
         ``get_sep_set(x, y)`` returns a set that separates ``x`` and ``y``. It is only called for variables that are
         not adjacent.
+    background_knowledge : BackgroundKnowledge, optional
+        The ``time_order`` of the variables in the skeleton. Required and forbidden edges raise a ``ValueError``.
 
     Returns
     -------
@@ -51,7 +58,14 @@ def orient_skeleton_with_latents(skeleton: nx.Graph, get_sep_set: Callable[[int,
         The PAG, with the marks as edge attributes.
     """
 
-    return mag_to_pag(_find_mag(_orient(skeleton, get_sep_set)))
+    mag = _find_mag(_orient(skeleton, get_sep_set))
+    pag = mag_to_pag(mag, background_knowledge)
+    if nx.is_directed_acyclic_graph(nx.compose(_get_directed_edges(pag), background_knowledge.order)):
+        return pag
+
+    # what the tests say contradicts the tiers
+    mag = _find_mag(_orient(skeleton, get_sep_set, background_knowledge), background_knowledge)
+    return mag_to_pag(mag, background_knowledge)
 
 
 def dag_to_mag(dag: nx.DiGraph, observed: Collection[int]) -> nx.DiGraph:
@@ -67,7 +81,7 @@ def dag_to_mag(dag: nx.DiGraph, observed: Collection[int]) -> nx.DiGraph:
     return mag
 
 
-def mag_to_pag(mag: nx.DiGraph) -> nx.DiGraph:
+def mag_to_pag(mag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE) -> nx.DiGraph:
     """Return the PAG of a MAG, for example to compare it with a learned one."""
 
     skeleton = nx.empty_graph(mag.nodes)
@@ -75,16 +89,24 @@ def mag_to_pag(mag: nx.DiGraph) -> nx.DiGraph:
 
     # in a MAG, two variables that are not adjacent are separated by their ancestors
     ancestors = _get_ancestors(mag)
-    return _orient(skeleton, lambda x, y: ancestors[x] | ancestors[y])
+    return _orient(skeleton, lambda x, y: ancestors[x] | ancestors[y], background_knowledge)
 
 
-def _orient(skeleton: nx.Graph, get_sep_set: Callable[[int, int], set[int]]) -> nx.DiGraph:
+def _orient(
+    skeleton: nx.Graph,
+    get_sep_set: Callable[[int, int], set[int]],
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
+) -> nx.DiGraph:
     """Apply the orientation rules of the FCI algorithm until nothing changes.
 
     These are the rules R0 to R4 and R8 to R10 of Zhang (2008), "On the completeness of orientation rules for causal
     discovery in the presence of latent confounders and selection bias". They find all arrowheads and tails that the
     MAGs of the class have in common. R5 to R7 are only needed with selection bias.
+
+    Then we add what follows from the tiers. If only some variables are in tiers, the rules can miss something.
     """
+
+    background_knowledge.check_only_tiers()
 
     graph = nx.empty_graph(skeleton.nodes, create_using=nx.DiGraph)
     graph.add_edges_from(skeleton.to_directed().edges, mark="o")
@@ -192,20 +214,27 @@ def _orient(skeleton: nx.Graph, get_sep_set: Callable[[int, int], set[int]]) -> 
                 if mark == "-":
                     pag[b][a]["mark"] = ">"  # without selection bias, the other end of a tail is an arrowhead
                 changed = True
+
+        if not changed:  # the tiers come last, so that they do not hide a tail that contradicts them
+            for a, b in graph.edges:
+                if pag[b][a]["mark"] == "o" and background_knowledge.forbids(a, b):
+                    pag[b][a]["mark"] = ">"
+                    changed = True
     return graph
 
 
-def _find_mag(pag: nx.DiGraph) -> nx.DiGraph:
+def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE) -> nx.DiGraph:
     """Return a MAG of the class, or a MAG that is close to ``pag`` if that is not a valid PAG.
 
     For a valid PAG, it is enough to turn ``o->`` into ``-->`` and to direct the ``o-o`` edges without cycles or new
     unshielded colliders (Zhang, 2008). If ``pag`` is not valid, this can put a second arrowhead on some edges, which
-    makes them ``<->``. We then direct ``<->`` edges along the causal order until the graph is a MAG.
+    makes them ``<->``. We then direct ``<->`` edges along the causal order until the graph is a MAG. All ``-->`` edges
+    follow this order, and the order follows the tiers. So no variable is a cause of one in an earlier tier.
     """
 
     not_bidirected = nx.empty_graph(pag.nodes, create_using=nx.DiGraph)
     not_bidirected.add_edges_from((a, b) for a, b in pag.edges if pag[b][a]["mark"] != ">")
-    dag = _find_dag(not_bidirected)
+    dag = _find_dag(not_bidirected, background_knowledge)
 
     mag = pag.copy()
     for a, b in pag.edges:
@@ -215,7 +244,7 @@ def _find_mag(pag: nx.DiGraph) -> nx.DiGraph:
     ancestors = _get_ancestors(mag)
     latent = nx.empty_graph(mag.nodes)
     latent.add_edges_from((a, b) for a, b in mag.edges if mag[a][b]["mark"] == mag[b][a]["mark"] == ">")
-    position = {v: i for i, v in enumerate(nx.topological_sort(dag))}
+    position = {v: i for i, v in enumerate(nx.topological_sort(nx.compose(dag, background_knowledge.order)))}
     while (edge := _find_invalid_edge(mag, ancestors, latent)) is not None:
         cause, effect = sorted(edge, key=position.get)
         mag[effect][cause]["mark"] = "-"
@@ -260,11 +289,18 @@ def _find_invalid_edge(mag: nx.DiGraph, ancestors: dict[int, set[int]], latent: 
     return None
 
 
-def _get_ancestors(mag: nx.DiGraph) -> dict[int, set[int]]:
-    """Return the direct and indirect causes of every variable, including the variable itself."""
+def _get_directed_edges(mag: nx.DiGraph) -> nx.DiGraph:
+    """Return the graph of all ``-->`` edges."""
 
     directed = nx.empty_graph(mag.nodes, create_using=nx.DiGraph)
     directed.add_edges_from((a, b) for a, b in mag.edges if mag[b][a]["mark"] == "-")
+    return directed
+
+
+def _get_ancestors(mag: nx.DiGraph) -> dict[int, set[int]]:
+    """Return the direct and indirect causes of every variable, including the variable itself."""
+
+    directed = _get_directed_edges(mag)
     ancestors = {}
     for v in nx.topological_sort(directed):
         ancestors[v] = {v}.union(*(ancestors[u] for u in directed.pred[v]))

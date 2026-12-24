@@ -34,8 +34,17 @@ plugins:
             separate_signature: true
             show_signature_annotations: true
 
+validation:
+  links:
+    anchors: warn
+
 nav:
   - Home: index.md
+  - Guides:
+      - Choose a CI test and prepare the data: guide/ci-tests.md
+      - Read and improve the graph: guide/graphs.md
+      - What you already know, and how stable the edges are: guide/knowledge-and-stability.md
+      - Large problems and advanced use: guide/advanced.md
   - Code reference:
       - reference.md
       - RSL-D: code-reference/rsl-d.md
@@ -43,10 +52,14 @@ nav:
       - MARVEL: code-reference/marvel.md
       - L-MARVEL: code-reference/l-marvel.md
       - ROL-HC: code-reference/rol-hc.md
+      - Background knowledge: code-reference/background-knowledge.md
       - Edge directions: code-reference/orientation.md
+      - Search over orders: code-reference/order-search.md
       - Edge directions with latent variables: code-reference/pag.md
+      - Stability of the edges: code-reference/stability.md
       - CI tests: code-reference/ci-tests.md
       - Prepared CI tests: code-reference/prepared-ci-tests.md
+      - Missing values: code-reference/missing-values.md
       - Data generation: code-reference/data-generation.md
       - Utilities: code-reference/utilities.md
       - Recursive learner: code-reference/recursive-learner.md

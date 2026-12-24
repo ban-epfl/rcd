@@ -419,7 +419,7 @@ fn search(
     }
 
     (0..size).try_for_each(|k| block.sweep(k))?;
-    block.is_accurate_inverse().then_some(())?;
+    block.is_accurate_inverse(MIN_VARIANCE).then_some(())?;
     let precision = Matrix::from_block(&block, size, -1.0);
     let root = Node { chosen: vec![], open: (0..num_candidates).collect(), covariance, precision };
 

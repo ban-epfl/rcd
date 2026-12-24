@@ -1,4 +1,4 @@
-"""Shared helpers: Markov boundaries, data conversion and evaluation of learned skeletons."""
+"""Shared helpers: Markov boundaries, data conversion, names and evaluation of learned skeletons."""
 
 from __future__ import annotations
 
@@ -11,11 +11,14 @@ import pandas as pd
 
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import (
+    discrete_boundary_search,
+    local_search_critical_values,
     local_search_gaussian,
-    markov_boundaries_discrete,
     number_values,
+    symmetric_matrix,
     total_conditioning_gaussian,
 )
+from rcd.missing_values import count_samples, reject_missing_values
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
 """``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
@@ -28,12 +31,22 @@ def sanitize_data(data: pd.DataFrame | np.ndarray) -> np.ndarray:
     """Return ``data`` as a two-dimensional NumPy array with one column per variable."""
 
     if isinstance(data, pd.DataFrame):
-        return data.to_numpy()
+        if not data.columns.is_unique:
+            raise ValueError(f"Several columns are called '{data.columns[data.columns.duplicated()][0]}'.")
+        return data.to_numpy(na_value=np.nan)
     if not isinstance(data, np.ndarray):
         raise TypeError("Input must be a pandas DataFrame or a numpy array.")
     if data.ndim != 2:
         raise ValueError("Input numpy array is not a matrix (2-dimensional).")
     return data
+
+
+def name_nodes(graph: nx.Graph, data: pd.DataFrame | np.ndarray) -> nx.Graph:
+    """Replace the column indices in ``graph`` by the column names of ``data``, if it has any."""
+
+    if not isinstance(data, pd.DataFrame) or data.columns.equals(pd.RangeIndex(data.shape[1])):
+        return graph
+    return nx.relabel_nodes(graph, dict(enumerate(data.columns)))
 
 
 def get_clique_number(graph: nx.Graph) -> int:
@@ -109,11 +122,10 @@ def compute_mb_gaussian(data: np.ndarray | pd.DataFrame, sig_level: float | None
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
-    num_samples, num_vars = data.shape
+    num_samples, num_vars = count_samples(data), data.shape[1]
     if sig_level is None:
         sig_level = 1 / num_vars**2
-    return total_conditioning_gaussian(correlation_matrix(data), num_samples, sig_level)
+    return total_conditioning_gaussian(correlation_matrix(sanitize_data(data)), num_samples, sig_level)
 
 
 def compute_mb_gaussian_local(
@@ -135,13 +147,9 @@ def compute_mb_gaussian_local(
         Significance level to keep a variable. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
-    num_samples, num_vars = data.shape
-    if add_level is None:
-        add_level = 0.5 / num_vars
-    if keep_level is None:
-        keep_level = 1 / num_vars**2
-    return local_search_gaussian(correlation_matrix(data), num_samples, add_level, keep_level)
+    num_samples = count_samples(data)
+    corr = correlation_matrix(sanitize_data(data))
+    return local_search_gaussian(corr, local_search_critical_values(corr, num_samples, add_level, keep_level))
 
 
 def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
@@ -161,7 +169,5 @@ def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
-    if sig_level is None:
-        sig_level = 1 / data.shape[1] ** 2
-    return markov_boundaries_discrete(number_values(data), sig_level)
+    reject_missing_values(sanitize_data(data))
+    return symmetric_matrix(discrete_boundary_search(number_values(data), sig_level).find_all())

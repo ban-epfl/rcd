@@ -32,7 +32,9 @@ fn count_common(a: &[u64], b: &[u64]) -> u32 {
     a.iter().zip(b).map(|(a, b)| (a & b).count_ones()).sum()
 }
 
-struct Search {
+/// A data set, prepared for these searches.
+#[pyclass]
+pub struct DiscreteBoundarySearch {
     table: Table,
     /// For each variable, the rows with each of its values. Empty for variables with many values.
     rows_with_value: Vec<Vec<Bitset>>,
@@ -52,15 +54,15 @@ fn strength(score: Score) -> f64 {
     root + ((statistic - dof) / (2.0 * dof).sqrt() / root).ln() / root
 }
 
-impl Search {
-    fn new(table: Table, critical: f64) -> Search {
+impl DiscreteBoundarySearch {
+    fn from_table(table: Table, critical: f64) -> Self {
         let num_rows = table.weights.len();
         let rows_with_value = table.columns.iter().map(|column| {
             let num_values = if column.num_values <= MAX_CELLS_FOR_BITSETS { column.num_values } else { 0 };
             let has_value = |value: usize| (0..num_rows).filter(move |&row| column.values[row] as usize == value);
             (0..num_values).map(|value| bitset(num_rows, has_value(value))).collect()
         });
-        Search { rows_with_value: rows_with_value.collect(), table, critical }
+        DiscreteBoundarySearch { rows_with_value: rows_with_value.collect(), table, critical }
     }
 
     /// Test the target against each candidate given the chosen variables.
@@ -154,13 +156,24 @@ impl Search {
         threads::for_each_interruptible(boundaries.iter_mut().enumerate(), |(target, boundary)| work(target, boundary))
     }
 
+    fn first_run(&self, target: usize, candidates: Vec<usize>) -> Vec<usize> {
+        let mut chosen = Vec::new();
+        self.grow(target, &mut chosen, candidates, 0);
+        self.shrink(target, &mut chosen);
+        chosen
+    }
+
+    fn second_run(&self, target: usize, chosen: &mut Vec<usize>, mut candidates: Vec<usize>) {
+        candidates.retain(|v| *v != target && !chosen.contains(v));
+        self.grow(target, chosen, candidates, MIN_SAMPLES_PER_DOF);
+        self.shrink(target, chosen);
+    }
+
     fn run(&self) -> PyResult<Vec<Vec<usize>>> {
         let num_vars = self.table.columns.len();
         let mut boundaries = vec![Vec::new(); num_vars];
         self.for_each_target(&mut boundaries, |target, chosen| {
-            let others = (0..num_vars).filter(|&v| v != target).collect();
-            self.grow(target, chosen, others, 0);
-            self.shrink(target, chosen);
+            *chosen = self.first_run(target, (0..num_vars).filter(|&v| v != target).collect());
         })?;
 
         let mut near = boundaries.clone();
@@ -172,22 +185,33 @@ impl Search {
             candidates.extend(&near[target]);
             candidates.sort_unstable();
             candidates.dedup();
-            candidates.retain(|v| *v != target && !chosen.contains(v));
-            self.grow(target, chosen, candidates, MIN_SAMPLES_PER_DOF);
-            self.shrink(target, chosen);
+            self.second_run(target, chosen, candidates);
         })?;
         Ok(boundaries)
     }
 }
 
-/// The Markov boundary that the search finds for each variable. `values` has one ROW per variable, with its values
-/// numbered from 0 on. `critical` is the normal quantile of the significance level.
-#[pyfunction]
-pub fn discrete_markov_boundaries(
-    py: Python,
-    values: PyReadonlyArray2<u8>,
-    critical: f64,
-) -> PyResult<Vec<Vec<usize>>> {
-    let table = Table::new(values);
-    py.detach(|| Search::new(table, critical).run())
+#[pymethods]
+impl DiscreteBoundarySearch {
+    /// `values` has one ROW per variable, with its values numbered from 0 on. `critical` is the normal quantile of the
+    /// significance level.
+    #[new]
+    fn new(py: Python, values: PyReadonlyArray2<u8>, critical: f64) -> Self {
+        let table = Table::new(values);
+        py.detach(|| Self::from_table(table, critical))
+    }
+
+    /// The Markov boundary that the search finds for each variable.
+    fn find_all(&self, py: Python) -> PyResult<Vec<Vec<usize>>> {
+        py.detach(|| self.run())
+    }
+
+    /// The same for one variable, when only `candidates` exist besides it.
+    fn find(&self, py: Python, target: usize, candidates: Vec<usize>) -> PyResult<Vec<usize>> {
+        // this is called many times, and the user may have pressed Ctrl-C
+        py.check_signals()?;
+        let mut chosen = self.first_run(target, candidates.clone());
+        self.second_run(target, &mut chosen, candidates);
+        Ok(chosen)
+    }
 }

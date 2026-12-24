@@ -10,6 +10,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.background_knowledge import BackgroundKnowledge
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.utilities.ci_tests import get_perfect_ci_test
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat
@@ -48,11 +49,11 @@ class GroundTruth:
         noise = np.linalg.qr(noise).Q[:, 1:]  # now all correlations and means are zero
         data = noise @ np.linalg.inv(np.eye(len(weights)) - weights)
 
-        prepared = PreparedPartialCorrelationTest(
-            self.ci_test, data[:, : self.num_observed], critical=np.full(self.num_observed, 1e-6)
-        )
         # the tests for the Markov boundaries find any dependence if there are this many samples
-        prepared.data = np.broadcast_to(self.data, (10**12, self.num_observed))
+        prepared = PreparedPartialCorrelationTest(
+            self.ci_test, data[:, : self.num_observed], num_samples=10**12, critical=np.full(self.num_observed, 1e-6)
+        )
+        prepared.data = prepared.original_data = self.data
         return prepared
 
     def find_mb(self, data: np.ndarray) -> np.ndarray:
@@ -98,8 +99,8 @@ class GroundTruth:
         )
 
 
-def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
-    """Return the CPDAG of ``dag``, by going through all equivalent DAGs.
+def find_cpdag(dag: nx.DiGraph, background_knowledge: BackgroundKnowledge | None = None) -> nx.DiGraph:
+    """Return the CPDAG of ``dag``, by going through all equivalent DAGs, or through those that agree with the knowledge.
 
     Two DAGs are equivalent if and only if reversing covered edges, one at a time, turns one into the other
     (Chickering, 1995). An edge a -> b is covered if b has the same parents as a, plus a itself. Unlike the code we
@@ -117,13 +118,50 @@ def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
                 equivalent_dags.add(reversed_dag)
                 to_visit.append(reversed_dag)
 
+    if background_knowledge is not None:
+        equivalent_dags = [edges for edges in equivalent_dags if agrees(nx.DiGraph(edges), background_knowledge)]
+
     cpdag = nx.empty_graph(dag.nodes, create_using=nx.DiGraph)
     cpdag.add_edges_from(edge for edges in equivalent_dags for edge in edges)
     return cpdag
 
 
+def agrees(causes: nx.DiGraph, background_knowledge: BackgroundKnowledge) -> bool:
+    """Return whether a graph of ``->`` edges has the required edges, no forbidden ones, and no effect before a cause."""
+
+    tier_of = background_knowledge.tier_of
+    return (
+        causes.edges >= background_knowledge.required
+        and causes.edges.isdisjoint(background_knowledge.forbidden)
+        and all(
+            tier_of[cause] <= tier_of[var]
+            for var in tier_of.keys() & causes.nodes
+            for cause in tier_of.keys() & nx.ancestors(causes, var)
+        )
+    )
+
+
+def random_knowledge(
+    causes: nx.DiGraph, rng: np.random.Generator, tiered: float = 1, known_edges: float = 0
+) -> BackgroundKnowledge:
+    """Return random knowledge that agrees with a graph of ``->`` edges.
+
+    ``tiered`` is the share of variables that are in one of three tiers, and ``known_edges`` the share of the required and
+    of the forbidden edges that are known.
+    """
+
+    order = list(nx.topological_sort(causes))
+    first, second = sorted(rng.integers(len(order) + 1, size=2))
+    tiers = [order[:first], order[first:second], order[second:]]
+    return BackgroundKnowledge(
+        time_order=[[var for var in tier if rng.random() < tiered] for tier in tiers],
+        required=[edge for edge in causes.edges if rng.random() < known_edges],
+        forbidden=[edge for edge in nx.complement(causes).edges if rng.random() < known_edges],
+    )
+
+
 def gen_mixed_data() -> pd.DataFrame:
-    """Generate numbers and text for the graph 0 -> 2 <- 1 and 2 -> 3. The effect of 0 is curved."""
+    """Generate numbers and text for the graph x -> z <- y and z -> w. The effect of x is curved."""
 
     rng = np.random.default_rng(0)
     x, y, noise, other_noise = rng.normal(size=(4, 1000))

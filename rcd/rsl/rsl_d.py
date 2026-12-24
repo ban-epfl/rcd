@@ -10,15 +10,16 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.recursive_learner import RecursiveLearner
-from rcd.utilities.orientation import orient_skeleton
-from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
 
 
 def learn_and_get_skeleton(
     ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.Graph:
     """Learn the skeleton of a diamond-free causal graph with RSL-D.
 
@@ -28,46 +29,55 @@ def learn_and_get_skeleton(
 
     Parameters
     ----------
-    ci_test : CiTest or "auto"
-        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``. With ``"auto"``,
-        ``rcd.utilities.ci_tests.choose_ci_test`` chooses one that suits the data.
+    ci_test : CiTest or str
+        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``, or the name of a test in
+        ``rcd.utilities.ci_tests``, such as ``"fisher_z"``. ``"auto"`` chooses one that suits the data, see
+        ``choose_ci_test`` there.
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``.
+    background_knowledge : BackgroundKnowledge, optional
+        What you already know about the causal graph, see ``rcd.background_knowledge``.
 
     Returns
     -------
     nx.Graph
-        The learned skeleton. Node ``i`` is the variable in column ``i``.
+        The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
-    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
+    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
     rsl_d.run()
-    return rsl_d.skeleton
+    return name_nodes(rsl_d.skeleton, data)
 
 
 def learn_and_get_cpdag(
     ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
+    use_score: bool = True,
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with RSL-D, which is the skeleton with edge directions where possible.
 
-    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
-    additional CI tests, all given at most one variable. If the graph has diamonds, there can be extra
+    Takes the same arguments as ``learn_and_get_skeleton``, and also ``use_score``. It makes the same assumptions. It
+    needs some additional CI tests, all given at most one variable. If the graph has diamonds, there can be extra
     edges, and then also wrong directions.
+
+    Parameters
+    ----------
+    use_score : bool, optional
+        Whether to improve the directions with a score, if ``ci_test`` has one. See the documentation.
 
     Returns
     -------
     nx.DiGraph
-        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
-        in each direction. See ``rcd.utilities.orientation``.
+        The learned CPDAG. Its nodes are the column names of a DataFrame, or the column indices of an array. An
+        undirected edge is stored as two edges, one in each direction. See ``rcd.utilities.orientation``.
     """
 
-    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
-    rsl_d.run()
-    return orient_skeleton(rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test)
+    rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
+    return name_nodes(rsl_d.learn_cpdag(use_score), data)
 
 
 class _RSLDiamondFree(RecursiveLearner):

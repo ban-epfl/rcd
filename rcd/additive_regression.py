@@ -12,19 +12,23 @@ means usually are not sums, and the test would find dependencies that do not exi
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 from numpy.polynomial.legendre import legvander
-from scipy.special import fdtrc, ndtri
+from scipy.special import digamma, fdtrc, ndtri
 from scipy.stats import rankdata
 
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
-from rcd.markov_boundaries import MarkovBoundarySearches
+from rcd.markov_boundaries import MarkovBoundarySearches, symmetric_matrix
+from rcd.missing_values import warn_about_constant_columns
 from rcd.prepared_ci_test import PreparedCiTest
-from rcd.utilities.utils import CiTest
+from rcd.utilities.directions import improve_directions
+from rcd.utilities.orientation import _find_dag
+from rcd.utilities.utils import CiTest, sanitize_data
 
 MAX_CATEGORIES = 6
 """Numbers with at most this many different values can be codes for categories, and are used to form groups."""
@@ -33,27 +37,44 @@ MIN_GROUP_SIZE = 5
 """Groups of samples need at least this many samples on average. The same number is in `src/additive_regression.rs`."""
 
 CURVE_LEVEL = 0.01
-"""Significance level of ``find_curve``, for all pairs of variables together."""
+"""Significance level of ``find_curves``, for all pairs of variables together."""
+
+MAX_TARGETS = 500
+"""``find_curves`` only looks at this many variables, chosen at random, and at how they depend on all others."""
+
+NUM_SCORE_COLUMNS = 4
+"""The score for the edge directions uses this many columns of a number: values, normal scores, ranks, and a U-shape."""
+
+SAMPLES_PER_COLUMN = 5
+"""With fewer samples for each column that is involved, the score is not reliable."""
 
 
 class PreparedAdditiveRegression(PreparedCiTest):
     """The test ``additive_regression``, prepared for a data set."""
 
+    searches_again = True
+
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, significance_level: float = 0.01) -> None:
         super().__init__(ci_test, data)
         self.log_level = np.log(significance_level)
 
-        blocks, variables = [], []
+        blocks, variables, self.score_columns, start = [], [], [], 0
         for column in read_columns(data):
-            block, *description = _prepare(column)
+            block, responses, *description = _prepare(column)
             blocks.append(block.T)
-            variables.append((len(block.T), *description))
+            variables.append((len(block.T), responses, *description))
+            num_tested = responses.shape[2]
+            num_used = min(num_tested, NUM_SCORE_COLUMNS) if is_number(column) else num_tested
+            self.score_columns.append(np.arange(start, start + num_used))
+            start += len(block.T)
         columns = np.concatenate(blocks, out=np.empty((sum(map(len, blocks)), len(data))))
         corr = correlation_matrix(columns.T)
         # this keeps the matrix invertible if variables determine each other
         corr[np.diag_indices(len(corr))] += 1e-9
+        self.block_corr = corr
         self.test = _core.AdditiveRegression(columns, corr, variables)
 
+        # the rules of ``compute_mb_gaussian_local``, but with this test
         num_vars = len(variables)
         levels = np.log(0.5 / num_vars), np.log(1 / num_vars**2)
         test = self.test  # with a reference to self, the memory would only be freed by the garbage collector
@@ -69,31 +90,66 @@ class PreparedAdditiveRegression(PreparedCiTest):
 
         return self.test.log_p_values(x, others, cond_set)
 
-    def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
-        """Search for each Markov boundary by the rules of ``compute_mb_gaussian_local``, but with this test."""
+    def find_markov_boundaries(self) -> np.ndarray:
+        variables = range(self.data.shape[1])
+        boundaries = self.searches.find(variables, variables)
+        return symmetric_matrix([list(boundaries[v]) for v in variables])
 
-        return self.searches.find_all(variables)
+    def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
+        return list(self.searches.find([var], [var, *candidates])[var])
 
-    def find_markov_boundary(self, x: int, variables: Sequence[int]) -> list[int]:
-        return self.searches.find_one(x, variables)
+    def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
+        return improve_directions(dag, self._parent_gains, len(self.data), fixed)
+
+    def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
+        """Return what each candidate adds as another parent of ``var``, see ``ParentGains``.
+
+        A variable is a few columns of its block here, and the columns of all variables together are treated as normal.
+        This score is the same for all graphs of a CPDAG, like the one for ``fisher_z``. The score of a regression on
+        the parents is not. It prefers one direction of every edge, and often the wrong one if the noise does not simply
+        add to the effects. Instead of the number of parameters, we return by how much the likelihood increases on
+        average if there is no effect. With few samples, that is more than 1 for each parameter.
+        """
+
+        corr, own, num_samples = self.block_corr, self.score_columns[var], len(self.data)
+        given = np.concatenate([np.arange(0), *(self.score_columns[parent] for parent in parents)])
+        inverse_factor = np.linalg.inv(np.linalg.cholesky(corr[np.ix_(given, given)]))
+        gains = np.full((2, len(candidates)), np.nan)
+        for i, candidate in enumerate(candidates):
+            columns = np.concatenate([own, self.score_columns[candidate]])
+            if SAMPLES_PER_COLUMN * (len(given) + len(columns)) > num_samples:
+                continue
+            explained = inverse_factor @ corr[np.ix_(given, columns)]
+            rest = corr[np.ix_(columns, columns)] - explained.T @ explained
+            parts = rest, rest[: len(own), : len(own)], rest[len(own) :, len(own) :]
+            together, var_alone, candidate_alone = (np.linalg.slogdet(part)[1] for part in parts)
+            # the mean of Wilks' lambda on a log scale
+            dof = num_samples - 1 - len(given) - np.arange(len(columns) - len(own))
+            means = digamma(dof / 2) - digamma((dof - len(own)) / 2)
+            gains[:, i] = num_samples * np.array([var_alone + candidate_alone - together, means.sum()])
+        return gains
 
 
 def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
     """Return every variable as an array: floats for numbers, and integers that number the categories of all others.
 
-    A variable with only two values counts as categorical. Raises a ``ValueError`` if a variable cannot be used.
+    A variable with one or two values counts as categorical. Raises a ``ValueError`` if a variable cannot be used.
     """
 
-    columns = []
+    sanitize_data(data)  # raises an error if two columns have the same name
+    columns, constant = [], []
     for name, column in pd.DataFrame(data).infer_objects().items():
         if (column.isna() | column.isin([np.inf, -np.inf])).any():
-            raise ValueError(f"Column {name!r} has missing or infinite values. Remove those rows or fill them.")
+            raise ValueError(
+                f"Column {name!r} has missing or infinite values. Remove those rows or fill them. If all relations are "
+                "linear, you can also use fisher_z, which works with missing values."
+            )
         is_numeric = pd.api.types.is_numeric_dtype(column)
         if is_numeric:
             column = column.astype(float)
         num_values = column.nunique()
-        if num_values < 2:
-            raise ValueError(f"Column {name!r} has the same value in all rows. Leave it out.")
+        if num_values == 1:
+            constant.append(name)
         if is_numeric and num_values > 2:
             columns.append(column.to_numpy())
         elif num_values <= max(MAX_CATEGORIES, len(column) / MIN_GROUP_SIZE):
@@ -103,6 +159,7 @@ def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
                 f"Column {name!r} has {num_values} categories in {len(column)} rows, which is too many. Leave it out "
                 "or merge categories. If it contains numbers, convert it to a numeric type."
             )
+    warn_about_constant_columns(constant)
     return columns
 
 
@@ -112,43 +169,81 @@ def is_number(column: np.ndarray) -> bool:
     return column.dtype == float
 
 
-def find_curve(columns: list[np.ndarray]) -> tuple[int, int] | None:
-    """Find the two numeric variables whose relation is most clearly not a straight line.
+def find_curves(columns: list[np.ndarray], cpdag: nx.DiGraph) -> list[tuple[int, int]]:
+    """Find the numeric variables that depend on others in ways that are not straight lines.
 
-    For each variable X and each other variable Y, this tests if functions of the ranks of X help to predict Y beyond a
-    straight line. That has to be true for the values and for the normal scores of Y. Returns ``None`` if it is not
-    significant for any X and Y.
+    For each variable Y, we subtract the straight lines that its neighbors in ``cpdag`` explain, except for its known
+    effects. If all effects are linear, the rest does not depend on other variables, except for the effects of Y. So we
+    test if functions of the ranks of any other variable X help to predict it.
+
+    Effects of Y are left out, because even in a linear model, the best prediction of a cause from its effect is a curve
+    if the noise is not Gaussian. For the same reason, if ``cpdag`` does not tell which one of two neighbors is the
+    effect, we avoid directions that lead to a curve.
+
+    Returns the pairs (X, Y) with the smallest p-value for each Y, if it is significant. With many variables, this only
+    looks at ``MAX_TARGETS`` of them as Y.
+    """
+
+    num_vars = len(columns)
+    checked = np.sort(np.random.default_rng(0).permutation(num_vars)[:MAX_TARGETS]).tolist()
+    level = CURVE_LEVEL / (num_vars * len(checked))
+    undirected = {y: [x for x in cpdag.pred[y] if cpdag.has_edge(y, x)] for y in cpdag}
+    targets = sorted({*checked, *(x for y in checked for x in undirected[y])})  # to look at edges from both sides
+    p_values = dict(zip(targets, _test_curves(columns, cpdag, targets).T))
+
+    possible = cpdag.copy()
+    possible.remove_edges_from([(x, y) for y in targets for x in undirected[y] if p_values[y][x] < level])
+    components = nx.condensation(possible)
+    order = [y for component in nx.topological_sort(components) for y in components.nodes[component]["members"]]
+    # of the variables that can come last in the causal order, _find_dag takes the first one of the graph
+    graph = nx.empty_graph(order[::-1], create_using=nx.DiGraph)
+    graph.add_edges_from(cpdag.edges)
+    dag = _find_dag(graph)
+
+    curves = []
+    for y in checked:
+        p_values[y][[y, *nx.descendants(dag, y)]] = 1
+        x = int(p_values[y].argmin())
+        if p_values[y][x] < level:
+            curves.append((x, y))
+    return curves
+
+
+def _test_curves(columns: list[np.ndarray], cpdag: nx.DiGraph, targets: list[int]) -> np.ndarray:
+    """Return the p-value for each variable X (row) and target Y (column), see ``find_curves``.
+
+    It is only small if there is a curve for the values and for the normal scores of Y.
     """
 
     values = _standardize(np.column_stack(columns))
     ranks = _ranks(values)
-    scales = [
-        _standardize(np.column_stack([_limit_outliers(column) for column in columns])),
-        _standardize(ndtri(ranks)),
-    ]
     num_samples, num_vars = values.shape
+    num_given = np.array([cpdag.in_degree(y) for y in targets])
 
-    smallest, curve = CURVE_LEVEL / num_vars**2, None
+    scales = []
+    for responses in (np.column_stack([_limit_outliers(columns[y]) for y in targets]), ndtri(ranks[:, targets])):
+        rest = _standardize(responses)
+        for i in np.flatnonzero(num_given):
+            given = values[:, list(cpdag.pred[targets[i]])]
+            rest[:, i] -= given @ np.linalg.lstsq(given, rest[:, i])[0]
+        scales.append(rest / np.maximum(rest.std(axis=0), 1e-9))
+
+    p_values = np.ones((num_vars, len(targets)))
     # one large matrix product is much faster than one for each variable
     for chunk in np.array_split(np.arange(num_vars), num_vars // 50 + 1):
         blocks = [np.column_stack([values[:, x], _rank_functions(ranks[:, x], max_polynomials=5)]) for x in chunk]
-        curves = [_orthogonalize(block)[0][:, 1:] for block in blocks]
+        curves = [_orthogonalize(block)[0][:, 1:] for block in blocks]  # without the first column, the straight line
         num_curves = np.array([block.shape[1] for block in curves])
         curves, starts = np.hstack(curves), np.cumsum(num_curves) - num_curves
 
-        ratios = np.full((len(chunk), num_vars), np.inf)
-        for responses in scales:
-            line = np.square(values[:, chunk].T @ responses / num_samples)
-            explained = np.add.reduceat(np.square(curves.T @ responses / num_samples), starts, axis=0)
+        ratios = np.full((len(chunk), len(targets)), np.inf)
+        for rest in scales:
+            line = np.square(values[:, chunk].T @ rest / num_samples)
+            explained = np.add.reduceat(np.square(curves.T @ rest / num_samples), starts, axis=0)
             ratios = np.minimum(ratios, explained / np.maximum(1 - line - explained, 1e-12))
-        ratios[np.arange(len(chunk)), chunk] = 0  # a variable and itself
-
-        dof = num_samples - 2 - num_curves
-        p_values = fdtrc(num_curves, dof, ratios.max(axis=1) * dof / num_curves)
-        if p_values.min() < smallest:
-            best = np.argmin(p_values)
-            smallest, curve = p_values[best], (int(chunk[best]), int(np.argmax(ratios[best])))
-    return curve
+        dof = num_samples - 2 - num_curves[:, None] - num_given
+        p_values[chunk] = fdtrc(num_curves[:, None], dof, ratios * dof / num_curves[:, None])
+    return np.nan_to_num(p_values, nan=1)  # it is NaN if there are not enough samples
 
 
 def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarray | None]:
@@ -160,6 +255,8 @@ def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarra
       scales are the same.
     - How many of these also have to be predicted by the curves of other variables.
     - The category of every sample, if the variable can form groups.
+
+    A variable with the same value in all samples is a column of zeros, which is not correlated with anything.
     """
 
     if is_number(column):
@@ -171,6 +268,8 @@ def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarra
         block, num_tested = _orthogonalize(columns, only_given)
         return block, (columns[:, :2].T @ block[:, :num_tested])[:, None, :], 1, categories
 
+    if not column.any():
+        return np.zeros((len(column), 1)), np.eye(1)[None], 1, None
     indicators, rare_indicators = _indicators(column)
     block, num_tested = _orthogonalize(indicators, rare_indicators)
     # the F-test is not accurate for curves and rare categories, which are the last ones

@@ -7,16 +7,22 @@ counts. The counting is done in Rust, see ``src/discrete.rs``.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 from scipy.special import chdtri
 
 from rcd import _core
-from rcd.markov_boundaries import markov_boundaries_discrete, number_values
+from rcd.markov_boundaries import discrete_boundary_search, number_values, symmetric_matrix
+from rcd.missing_values import warn_about_constant_columns
 from rcd.prepared_ci_test import PreparedCiTest
+from rcd.utilities.directions import improve_directions
 from rcd.utilities.utils import CiTest
+
+# The score of a graph only uses tables with at least this many samples per cell on average.
+SAMPLES_PER_CELL = 5
 
 
 class PreparedPowerDivergenceTest(PreparedCiTest):
@@ -34,12 +40,17 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
         Significance level of the test.
     """
 
+    searches_again = True
+
     def __init__(
         self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, lambda_: float, significance_level: float
     ) -> None:
         super().__init__(ci_test, data)
-        self.values = number_values(self.data)
-        self.test = _core.PowerDivergenceTest(self.values, lambda_, lambda dof: chdtri(dof, significance_level))
+        values = number_values(self.data)
+        self.num_values = np.array([np.count_nonzero(np.bincount(column)) for column in values], dtype=float)
+        warn_about_constant_columns(pd.DataFrame(data).columns[self.num_values == 1].tolist())
+        self.test = _core.PowerDivergenceTest(values, lambda_, lambda dof: chdtri(dof, significance_level))
+        self.boundary_search = discrete_boundary_search(values)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         return self.test.is_independent(x, y, cond_set)
@@ -55,5 +66,28 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
     ) -> set[int] | None:
         return self.test.find_sep_set(x, y, candidates, list(given))
 
-    def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
-        return markov_boundaries_discrete(self.values[variables], sig_level=1 / len(self.values) ** 2)
+    def find_markov_boundaries(self) -> np.ndarray:
+        return symmetric_matrix(self.boundary_search.find_all())
+
+    def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
+        return self.boundary_search.find(var, candidates)
+
+    def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
+        return improve_directions(dag, self._parent_gains, len(self.data), fixed)
+
+    def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
+        """Return what each candidate adds as another parent of ``var``, see ``ParentGains``.
+
+        The increase is the statistic of the G-test. Each combination of values of the parents has its own parameters,
+        also if it does not occur in the data.
+        """
+
+        num_strata = self.num_values[parents].prod()
+        num_cells = num_strata * self.num_values[var] * self.num_values[candidates]
+        num_parameters = num_strata * (self.num_values[var] - 1) * (self.num_values[candidates] - 1)
+        log_likelihoods = np.full(len(candidates), np.nan)
+        is_large_enough = SAMPLES_PER_CELL * num_cells <= len(self.data)
+        if is_large_enough.any():
+            large_enough = np.array(candidates)[is_large_enough].tolist()
+            log_likelihoods[is_large_enough] = self.test.g_statistics(var, parents, large_enough)
+        return np.array([log_likelihoods, num_parameters])

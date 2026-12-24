@@ -16,16 +16,28 @@ import pandas as pd
 from scipy import stats
 from scipy.special import ndtri
 
-from rcd.additive_regression import MAX_CATEGORIES, PreparedAdditiveRegression, find_curve, is_number, read_columns
+from rcd.additive_regression import (
+    MAX_CATEGORIES,
+    MAX_TARGETS,
+    PreparedAdditiveRegression,
+    find_curves,
+    is_number,
+    read_columns,
+)
 from rcd.discrete import PreparedPowerDivergenceTest
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.markov_boundaries import fisher_z_critical_value
+from rcd.missing_values import count_samples, reject_missing_values
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
-from rcd.utilities.utils import CiTest, sanitize_data
+from rcd.utilities.utils import CiTest, compute_mb, sanitize_data
 
 
 MIN_SAMPLES_PER_CELL = 5
 """``choose_ci_test`` only chooses ``chi_square`` if a typical table of two variables has this many samples per cell."""
+
+MAX_SHARE_OF_CURVES = 0.1
+"""``choose_ci_test`` only chooses ``fisher_z`` if at most this share of the variables depend on others in curves. A few
+wrong edge directions are normal, and can look like curves."""
 
 
 def is_d_separated(graph: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
@@ -55,6 +67,9 @@ def is_m_separated(mag: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
 def get_perfect_ci_test(adj_mat: np.ndarray) -> CiTest:
     """Return a CI test that never makes mistakes, because it reads the answer from the true causal graph.
 
+    This is to check an algorithm. The values in the data do not matter, only the number of columns. If there are fewer
+    than variables in the graph, the last variables are latent.
+
     Parameters
     ----------
     adj_mat : np.ndarray
@@ -66,7 +81,18 @@ def get_perfect_ci_test(adj_mat: np.ndarray) -> CiTest:
     def perfect_ci_test(x_idx: int, y_idx: int, cond_set: list[int], data: np.ndarray | None = None) -> bool:
         return is_d_separated(dag, x_idx, y_idx, cond_set)
 
+    perfect_ci_test.prepare = partial(_PreparedPerfectCiTest, perfect_ci_test)
     return perfect_ci_test
+
+
+class _PreparedPerfectCiTest(PreparedCiTest):
+    """Also finds the Markov boundaries with the perfect test, and not in the data."""
+
+    def find_markov_boundaries(self) -> np.ndarray:
+        return compute_mb(self.data, self)
+
+    def find_markov_boundary(self, var: int, candidates: list[int]) -> list[int]:
+        return [v for v in candidates if not self.is_independent(var, v, [u for u in candidates if u != v])]
 
 
 def fisher_z(
@@ -76,22 +102,27 @@ def fisher_z(
     data: np.ndarray | pd.DataFrame,
     significance_level: float = 0.01,
 ) -> bool:
-    """Fisher's z-test of zero partial correlation, for data with a joint Gaussian distribution."""
+    """Fisher's z-test of zero partial correlation, for data with a joint Gaussian distribution.
 
-    data_mat = sanitize_data(data)
-    partial_corr = _partial_correlation(x_idx, y_idx, cond_set, data_mat)
+    The data can have missing values (NaN). The test then uses the rows that have a value in all of its variables. The
+    learning algorithms use all values instead, see ``rcd.missing_values``. This assumes that whether a value is missing
+    may depend on the values that are there, but not on the missing value itself.
+    """
 
-    dof = max(len(data_mat) - len(cond_set) - 3, 1)
+    rows = _complete_rows([x_idx, y_idx, *cond_set], data)
+    partial_corr = _partial_correlation(rows)
+
+    dof = max(len(rows) - len(cond_set) - 3, 1)
     return bool(abs(np.arctanh(partial_corr)) < ndtri(1 - significance_level / 2) / np.sqrt(dof))
 
 
 def _prepare_fisher_z(
-    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01, local_search: bool = False
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01
 ) -> PreparedPartialCorrelationTest:
-    data = sanitize_data(data)
-    critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), significance_level)
+    num_samples = count_samples(data)
+    critical = fisher_z_critical_value(num_samples, np.arange(data.shape[1]), significance_level)
     test = partial(fisher_z, significance_level=significance_level)
-    return PreparedPartialCorrelationTest(test, data, critical, local_search)
+    return PreparedPartialCorrelationTest(test, data, num_samples, critical)
 
 
 fisher_z.prepare = _prepare_fisher_z
@@ -108,12 +139,14 @@ def pearsonr(
     """Student's t-test of zero partial correlation, for data with a joint Gaussian distribution.
 
     If ``return_statistic`` is ``True``, returns ``(partial correlation, p-value)``.
+
+    Missing values are handled in the same way as in ``fisher_z``.
     """
 
-    data_mat = sanitize_data(data)
-    partial_corr = _partial_correlation(x_idx, y_idx, cond_set, data_mat)
+    rows = _complete_rows([x_idx, y_idx, *cond_set], data)
+    partial_corr = _partial_correlation(rows)
 
-    dof = len(data_mat) - len(cond_set) - 2
+    dof = len(rows) - len(cond_set) - 2
     p_value = 2 * stats.t.sf(abs(partial_corr) * np.sqrt(dof / (1 - partial_corr**2)), dof)
 
     if return_statistic:
@@ -124,14 +157,15 @@ def pearsonr(
 def _prepare_pearsonr(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.05
 ) -> PreparedPartialCorrelationTest:
-    data = sanitize_data(data)
-    dof = len(data) - np.arange(data.shape[1]) - 2
+    num_samples = count_samples(data)
+    dof = num_samples - np.arange(data.shape[1]) - 2
     largest_t = stats.t.isf(significance_level / 2, np.maximum(dof, 1))
     # this is t / sqrt(t^2 + dof), also for an infinite t
     critical = np.sin(np.arctan2(largest_t, np.sqrt(np.maximum(dof, 1))))
     # without degrees of freedom there is no p-value, and nothing counts as independent
     critical = np.where(dof > 0, critical, -1)
-    return PreparedPartialCorrelationTest(partial(pearsonr, significance_level=significance_level), data, critical)
+    test = partial(pearsonr, significance_level=significance_level)
+    return PreparedPartialCorrelationTest(test, data, num_samples, critical)
 
 
 pearsonr.prepare = _prepare_pearsonr
@@ -165,13 +199,14 @@ def power_divergence(
     The test needs enough samples per table. With many small tables it finds dependencies that do not exist.
 
     If a variable has more than 256 different values, the algorithms are much slower with this test, and by default they
-    find the Markov boundaries with ``compute_mb_gaussian`` instead of ``compute_mb_discrete``.
+    find the Markov boundaries as for Gaussian data, instead of with ``compute_mb_discrete``.
 
     ``lambda_`` selects the statistic, see ``scipy.stats.power_divergence``. The common choices are available as
     ``chi_square``, ``g_sq``, ``freeman_tuckey``, ``modified_log_likelihood``, ``neyman`` and ``cressie_read``.
     """
 
     data_mat = sanitize_data(data)
+    reject_missing_values(data_mat[:, [x_idx, y_idx, *cond_set]])
     codes = [_number_rows(data_mat[:, columns]) for columns in ([*cond_set], [x_idx], [y_idx])]
     shape = [code.max() + 1 for code in codes]
     observed = np.bincount(np.ravel_multi_index(codes, shape), minlength=np.prod(shape)).reshape(shape)
@@ -202,6 +237,7 @@ def _prepare_power_divergence(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.05, *, lambda_: float | str = "cressie-read"
 ) -> PreparedCiTest:
     test = partial(power_divergence, significance_level=significance_level, lambda_=lambda_)
+    reject_missing_values(sanitize_data(data))
     try:
         return PreparedPowerDivergenceTest(test, data, _LAMBDAS.get(lambda_, lambda_), significance_level)
     except ValueError:  # a variable has too many different values
@@ -274,6 +310,16 @@ def _prepare_additive_regression(
 additive_regression.prepare = _prepare_additive_regression
 
 
+CI_TESTS: dict[str, CiTest] = {
+    "fisher_z": fisher_z,
+    "pearsonr": pearsonr,
+    "chi_square": chi_square,
+    "g_sq": g_sq,
+    "additive_regression": additive_regression,
+}
+"""The tests that the learning algorithms also accept by name, with their default options."""
+
+
 @dataclass(frozen=True)
 class ChosenCiTest:
     """The CI test that ``choose_ci_test`` chose. It works like any other CI test, and printing it says why."""
@@ -294,48 +340,50 @@ class ChosenCiTest:
     def prepare(self, data: np.ndarray | pd.DataFrame) -> PreparedCiTest:
         """Return the fast version of the test for ``data``."""
 
-        data = self._convert(data)
-        if self.function is fisher_z:
-            # with more samples than this, total conditioning is slightly more accurate
-            local_search = len(data) < 20 * data.shape[1]
-            return fisher_z.prepare(data, self.significance_level, local_search)
-        return prepare_ci_test(partial(self.function, significance_level=self.significance_level), data)
+        return prepare_ci_test(partial(self.function, significance_level=self.significance_level), self._convert(data))
 
     def _convert(self, data: np.ndarray | pd.DataFrame) -> np.ndarray | pd.DataFrame:
         # only additive_regression accepts columns of any type
-        return data if self.function is additive_regression else np.column_stack(read_columns(data))
+        if self.function is additive_regression:
+            return data
+        return pd.DataFrame(np.column_stack(read_columns(data)), columns=pd.DataFrame(data).columns)
 
 
-def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | None = None) -> ChosenCiTest:
+def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float = 0.01) -> ChosenCiTest:
     """Choose a CI test that suits the data. The learning algorithms do this if their ``ci_test`` is ``"auto"``.
 
-    The choice only depends on the variables and on how pairs of them are related. A variable counts as categorical if
-    it does not consist of numbers, or if it has only two values.
+    The choice only depends on the data. A variable counts as categorical if it does not consist of numbers, or if it
+    has only two values. Variables with the same value in all rows do not count.
 
     1. ``chi_square`` if no numbers have more than 6 different values, and if there are at least ``5 * m**2`` samples,
        where ``m`` is the number of different values that a variable has on average.
-    2. ``additive_regression`` if some variables are categorical, or if a straight line does not describe the relation
-       between two variables.
-    3. ``fisher_z`` otherwise.
+    2. ``additive_regression`` if some variables are categorical.
+    3. Otherwise, a graph is learned with ``fisher_z``. If straight lines do not describe how variables depend on others
+       that are not their effects, for more than 10% of the variables, the choice is ``additive_regression``. If
+       there are more than 500 variables, this looks at 500 of them, chosen at random.
+    4. ``fisher_z`` otherwise.
 
     Parameters
     ----------
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     significance_level : float, optional
-        Significance level of the chosen test. Defaults to ``2 / num_vars**2``, but at most 0.05. It is lower for more
-        variables, because learning a larger graph takes more tests. The search for Markov boundaries has its own level.
+        Significance level of the chosen test. In our simulations, a level that decreases with the number of variables
+        missed more edges and gave fewer correct directions. The search for Markov boundaries has its own level.
     """
 
-    columns, names = read_columns(data), list(pd.DataFrame(data).columns)
-    num_samples, num_vars = len(columns[0]), len(columns)
-    if significance_level is None:
-        significance_level = min(0.05, 2 / num_vars**2)
+    columns, names = read_columns(data), pd.DataFrame(data).columns
+    num_values = np.array([len(np.unique(column)) for column in columns])
+    varying = np.flatnonzero(num_values > 1)
+    columns, names, num_values = [columns[i] for i in varying], names[varying].tolist(), num_values[varying]
+    num_samples, num_vars = len(data), len(columns)
 
     are_numbers = np.array([is_number(column) for column in columns])
-    num_values = np.array([len(np.unique(column)) for column in columns])
     categorical = np.flatnonzero(~are_numbers)
     maybe_codes = np.flatnonzero(are_numbers & (num_values <= MAX_CATEGORIES))
+    num_checked = min(num_vars, MAX_TARGETS)
+    max_curves = MAX_SHARE_OF_CURVES * num_checked
+    checked = f"{num_checked} checked variables" if num_checked < num_vars else f"{num_vars} variables"
 
     if len(categorical) + len(maybe_codes) == num_vars and num_samples >= MIN_SAMPLES_PER_CELL * num_values.mean() ** 2:
         name, function = "chi_square", chi_square
@@ -348,22 +396,56 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | 
     elif len(categorical) > 0:
         name, function = "additive_regression", additive_regression
         reason = f"{len(categorical)} of {num_vars} variables are categorical, such as {names[categorical[0]]!r}"
-    elif curve := find_curve(columns):
+    elif len(curves := _find_curves(columns, max_curves)) > max_curves:
         name, function = "additive_regression", additive_regression
-        reason = f"a straight line does not describe the relation between {names[curve[0]]!r} and {names[curve[1]]!r}"
+        x, y = curves[0]
+        reason = (
+            f"for {len(curves)} of {checked}, straight lines do not describe how they depend on others, "
+            f"such as {names[y]!r} on {names[x]!r}"
+        )
+        if num_vars >= 1000:
+            reason += ". This can take minutes. If you know that all relations are linear, fisher_z takes seconds"
     else:
         name, function = "fisher_z", fisher_z
         reason = "all variables are numbers, and straight lines describe their relations"
+        if curves:
+            reason += f", except for {len(curves)} of {checked}, such as {names[curves[0][1]]!r}"
     if len(maybe_codes) > 0 and function is not chi_square:
         example = names[maybe_codes[0]]
         reason += f". {example!r} counts as an amount. If its numbers are codes for categories, store them as text"
     return ChosenCiTest(name, function, significance_level, reason)
 
 
-def _partial_correlation(x_idx: int, y_idx: int, cond_set: list[int], data_mat: np.ndarray) -> float:
-    """Return the partial correlation of two columns given the columns in ``cond_set``."""
+def _find_curves(columns: list[np.ndarray], max_curves: float) -> list[tuple[int, int]]:
+    """Learn a graph as if all effects were linear, and return the result of ``find_curves`` for it.
 
-    corr = np.corrcoef(data_mat[:, [x_idx, y_idx, *cond_set]], rowvar=False)
+    Wrong directions look like curves. So if there are more than ``max_curves``, we look again with a better graph,
+    which takes longer.
+    """
+
+    # these import this module
+    from rcd import rsl_d
+    from rcd.utilities.order_search import search_orders
+
+    data = np.column_stack(columns)
+    cpdag = rsl_d.learn_and_get_cpdag(fisher_z, data, use_score=False)
+    curves = find_curves(columns, cpdag)
+    if len(curves) > max_curves:
+        curves = find_curves(columns, search_orders(cpdag, data, num_restarts=0))
+    return curves
+
+
+def _complete_rows(columns: list[int], data: np.ndarray | pd.DataFrame) -> np.ndarray:
+    """Return ``columns`` of the data, without the rows in which one of their values is missing."""
+
+    rows = sanitize_data(data)[:, columns].astype(np.float64)
+    return rows[~np.isnan(rows).any(axis=1)]
+
+
+def _partial_correlation(rows: np.ndarray) -> float:
+    """Return the partial correlation of the first two columns given all others."""
+
+    corr = np.corrcoef(rows, rowvar=False)
     precision = np.linalg.pinv(corr)
     return -precision[0, 1] / np.sqrt(precision[0, 0] * precision[1, 1])
 

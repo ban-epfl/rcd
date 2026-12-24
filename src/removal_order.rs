@@ -10,10 +10,12 @@
 
 use std::collections::HashMap;
 
+use numpy::ndarray::s;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 
 use crate::gaussian::Block;
+use crate::local_search::search;
 
 struct HillClimb<'a> {
     corr: PyReadonlyArray2<'a, f64>,
@@ -218,24 +220,33 @@ pub fn improve_removal_order(
     Ok((climb.variables, num_swaps))
 }
 
-/// The Markov boundary of each variable among the variables that are removed after it. `inverse_factor` is the inverse
-/// Cholesky factor for the REVERSED `order`.
+/// The Markov boundary of each variable among the variables that are removed after it. `corr` and `inverse_factor` are
+/// the correlation matrix and its inverse Cholesky factor for the REVERSED `order`. The factor gives the result of total
+/// conditioning, from which the search starts, and the variance inflations.
 #[pyfunction]
 pub fn markov_boundaries_along(
+    corr: PyReadonlyArray2<f64>,
     inverse_factor: PyReadonlyArray2<f64>,
-    boundary_critical: PyReadonlyArray1<f64>,
+    add_critical: PyReadonlyArray1<f64>,
+    keep_critical: PyReadonlyArray1<f64>,
+    min_inflation: f64,
     order: Vec<usize>,
 ) -> PyResult<Vec<Vec<usize>>> {
     let n = order.len();
     let w = inverse_factor.as_slice()?;
-    let critical = boundary_critical.as_array();
+    let (add_critical, keep_critical) = (add_critical.as_slice()?, keep_critical.as_slice()?);
     let mut sums = vec![0.0; n];
     let mut boundaries = Vec::new();
     for k in 0..n {
+        corr.py().check_signals()?;
         let row = &w[k * n..k * n + k + 1];
         sums.iter_mut().zip(row).for_each(|(sum, value)| *sum += value * value);
-        let is_strong = |j: &usize| row[*j].powi(2) > critical[k - 1].powi(2) * sums[*j];
-        let mut mb: Vec<usize> = (0..k).filter(is_strong).map(|j| order[n - 1 - j]).collect();
+        let critical = if k > 0 { *keep_critical.get(k - 1).unwrap_or(&f64::INFINITY) } else { 0.0 };
+        let start = (0..k).filter(|&j| row[j].powi(2) > critical.powi(2) * sums[j]).collect();
+        let left = corr.as_array().slice_move(s![..=k, ..=k]);
+        let can_choose = |j: usize| sums[k] > min_inflation || sums[j] > min_inflation;
+        let (chosen, _) = search(left, k, start, can_choose, add_critical, keep_critical);
+        let mut mb: Vec<usize> = chosen.into_iter().map(|j| order[n - 1 - j]).collect();
         mb.sort_unstable();
         boundaries.push(mb);
     }

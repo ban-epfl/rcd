@@ -9,24 +9,46 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 
 import numpy as np
+import pandas as pd
 from scipy.special import ndtri
 
 from rcd import _core
-from rcd.linear_algebra import strong_partial_correlations
+from rcd.linear_algebra import strong_partial_correlations, strong_partial_correlations_if_regular
+
+# With fewer samples, tests given almost all variables are too weak to be of use. It is then also slightly better to
+# update the Markov boundaries with CI tests after a removal, as in the paper, than to search for them again.
+MIN_SAMPLES_PER_VARIABLE = 2
+# With many samples, total conditioning misses little. The search would then do more harm than good if a hidden variable
+# influences many others: these all become dependent on each other, given only a few of them. Total conditioning is still
+# weak for a variable that the others almost determine, such as a near copy of another one, so we search for these.
+MANY_SAMPLES_PER_VARIABLE = 30
+HIGH_INFLATION = 10
 
 
-def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int, num_all_vars: int) -> np.ndarray:
+def min_inflation_to_search(num_samples: int, num_vars: int) -> float:
+    """Return which variance inflation factor one of two variables must exceed for the search to connect them."""
+
+    return HIGH_INFLATION if num_samples >= MANY_SAMPLES_PER_VARIABLE * num_vars else 0
+
+
+def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int) -> np.ndarray:
     """Compute the Markov boundary matrix that the algorithms use by default, from the correlation matrix.
 
-    With enough samples, this is ``compute_mb_gaussian``, and otherwise ``compute_mb_gaussian_local``. This choice and the
-    significance levels depend on the number of all variables, also when ``corr`` has only some of them. ROL-HC looks at
-    fewer and fewer variables, and would otherwise use less and less strict tests, and change to ``compute_mb_gaussian``
-    as soon as there are just enough samples for it, when it misses most dependencies.
+    This is ``compute_mb_gaussian_local``. With enough samples, the search starts from the result of
+    ``compute_mb_gaussian``, because it could otherwise miss variables that only matter together with others. We do not
+    use that result if some variables depend linearly on others, since it is then arbitrary. With many samples, the search
+    only adds what ``compute_mb_gaussian`` is likely to miss.
     """
 
-    if num_samples > num_all_vars + 1:
-        return total_conditioning_gaussian(corr, num_samples, sig_level=1 / num_all_vars**2)
-    return local_search_gaussian(corr, num_samples, add_level=0.5 / num_all_vars, keep_level=1 / num_all_vars**2)
+    num_vars = len(corr)
+    start = is_inflated = None
+    if num_samples >= MIN_SAMPLES_PER_VARIABLE * num_vars:
+        critical = fisher_z_critical_value(num_samples, num_vars - 2, 1 / num_vars**2)
+        result = strong_partial_correlations_if_regular(corr, critical)
+        if result is not None:
+            start = [np.flatnonzero(row).tolist() for row in result[0]]
+            is_inflated = (result[1] > min_inflation_to_search(num_samples, num_vars)).tolist()
+    return local_search_gaussian(corr, local_search_critical_values(corr, num_samples), start, is_inflated)
 
 
 def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: float) -> np.ndarray:
@@ -45,33 +67,49 @@ def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: f
     return strong_partial_correlations(corr, critical)
 
 
-def local_search_gaussian(corr: np.ndarray, num_samples: int, add_level: float, keep_level: float) -> np.ndarray:
-    """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix."""
+def local_search_critical_values(
+    corr: np.ndarray, num_samples: int, add_level: float | None = None, keep_level: float | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the critical values to add and to keep a variable, by the number of variables that are given.
 
-    return local_searches_gaussian(corr, num_samples, add_level, keep_level).find_all(range(len(corr)))
-
-
-def local_searches_gaussian(
-    corr: np.ndarray, num_samples: int, add_level: float, keep_level: float
-) -> MarkovBoundarySearches:
-    """Return the searches of ``compute_mb_gaussian_local``, given the correlation matrix."""
+    The significance levels are those of ``compute_mb_gaussian_local``. Every search needs these values, so this is also
+    where we raise a ``ValueError`` if there are too few samples.
+    """
 
     if num_samples < 5:
         raise ValueError(f"compute_mb_gaussian_local needs at least 5 samples, got {num_samples}.")
-    if not np.isfinite(corr).all():
-        raise ValueError("The data have missing values or a variable that is constant.")
 
-    num_given = np.arange(min(len(corr) - 1, num_samples - 4))
-    critical = [fisher_z_critical_value(num_samples, num_given, level) for level in (add_level, keep_level)]
-    return MarkovBoundarySearches(
-        lambda targets, variables: _core.search_markov_boundaries(corr, targets, variables, *critical)
+    num_vars = len(corr)
+    num_given = np.arange(min(num_vars - 1, num_samples - 4))
+    return (
+        fisher_z_critical_value(num_samples, num_given, 0.5 / num_vars if add_level is None else add_level),
+        fisher_z_critical_value(num_samples, num_given, 1 / num_vars**2 if keep_level is None else keep_level),
     )
 
 
-class MarkovBoundarySearches:
-    """Local searches for Markov boundaries, among all or some of the variables.
+def local_search_gaussian(
+    corr: np.ndarray,
+    critical: tuple[np.ndarray, np.ndarray],
+    start: list[list[int]] | None = None,
+    is_inflated: list[bool] | None = None,
+) -> np.ndarray:
+    """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix and the critical values.
 
-    Two variables are in each other's Markov boundary if the search for one of them has found the other.
+    ``start[i]`` has the variables that are already chosen for variable ``i`` when the search starts, by default none.
+    The search only connects two variables if ``is_inflated`` is true for one of them, by default for all.
+    """
+
+    variables = range(len(corr))
+    searches = _core.search_markov_boundaries(corr, variables, variables, *critical, start, is_inflated)
+    return symmetric_matrix([boundary for boundary, _ in searches])
+
+
+class MarkovBoundarySearches:
+    """Searches for Markov boundaries among some of the variables, which are remembered.
+
+    A search that starts from nothing does not change if we leave out variables that it never added. So the next
+    searches among other variables are often known already. This is not true for a search that starts from total
+    conditioning, since that depends on all variables.
 
     Parameters
     ----------
@@ -82,28 +120,17 @@ class MarkovBoundarySearches:
 
     def __init__(self, search: Callable[[Sequence[int], Sequence[int]], list[tuple[list[int], list[int]]]]) -> None:
         self.search = search
-        # The searches for each target that ``find_one`` has done, with sets of variables as the bits of a number: those
-        # that did not exist, those that were in the Markov boundary at some point, and the Markov boundary.
+        # The searches for each target, with sets of variables as the bits of a number: those that did not exist, those
+        # that were in the Markov boundary at some point, and the Markov boundary.
         self.known: dict[int, list[tuple[int, int, set[int]]]] = defaultdict(list)
 
-    def find_all(self, variables: Sequence[int]) -> np.ndarray:
-        """Return the Markov boundary matrix of ``variables``, when no other variables exist."""
-
-        position = {var: i for i, var in enumerate(variables)}
-        searches = self.search(variables, variables)
-        return _symmetric_matrix([[position[var] for var in boundary] for boundary, _ in searches])
-
-    def find_one(self, x: int, variables: Sequence[int]) -> list[int]:
-        """Return the Markov boundary of ``x`` when only ``variables`` exist.
-
-        This remembers all searches. A search does not change if we leave out variables that were never in the Markov
-        boundary, so the next searches among other variables are often known already.
-        """
+    def find(self, targets: Sequence[int], variables: Sequence[int]) -> dict[int, set[int]]:
+        """Return what the search for each target finds when only ``variables`` exist."""
 
         exist = _to_bits(variables)
         not_exist = ~exist
         boundaries = {}
-        for target in variables:
+        for target in targets:
             known = self.known[target]
             for i, (missing, ever_chosen, boundary) in enumerate(known):
                 if not exist & missing and not ever_chosen & not_exist:
@@ -111,11 +138,11 @@ class MarkovBoundarySearches:
                     known.insert(0, known.pop(i))  # the next question is probably similar
                     break
 
-        new_targets = [target for target in variables if target not in boundaries]
+        new_targets = [target for target in targets if target not in boundaries]
         for target, (boundary, ever_chosen) in zip(new_targets, self.search(new_targets, variables)):
             boundaries[target] = set(boundary)
             self.known[target].append((not_exist, _to_bits(ever_chosen), boundaries[target]))
-        return [y for y in variables if y in boundaries[x] or x in boundaries[y]]
+        return boundaries
 
 
 def _to_bits(variables: Sequence[int]) -> int:
@@ -125,13 +152,15 @@ def _to_bits(variables: Sequence[int]) -> int:
     return bits
 
 
-def markov_boundaries_discrete(values: np.ndarray, sig_level: float) -> np.ndarray:
-    """Do the work of ``compute_mb_discrete``, given the result of ``number_values``."""
+def discrete_boundary_search(values: np.ndarray, sig_level: float | None = None) -> _core.DiscreteBoundarySearch:
+    """Prepare the searches of ``compute_mb_discrete``, given the result of ``number_values``."""
 
-    return _symmetric_matrix(_core.discrete_markov_boundaries(values, -ndtri(sig_level)))
+    if sig_level is None:
+        sig_level = 1 / len(values) ** 2
+    return _core.DiscreteBoundarySearch(values, -ndtri(sig_level))
 
 
-def _symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
+def symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
     """Return the matrix that is true for two variables if the search for one of them has found the other."""
 
     matrix = np.zeros((len(searches), len(searches)), dtype=bool)
@@ -140,12 +169,14 @@ def _symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
     return matrix
 
 
-def number_values(data: np.ndarray) -> np.ndarray:
+def number_values(data: np.ndarray | pd.DataFrame) -> np.ndarray:
     """Number the different values of each variable. Returns one ROW per variable, unlike ``data``.
 
     Raises a ``ValueError`` if a variable has more than 256 different values.
     """
 
+    names = pd.DataFrame(data).columns.tolist()
+    data = np.asarray(data)
     if data.dtype.kind in "iub":
         # much faster than np.unique, and numbers that do not occur do no harm
         numbers = data.astype(np.int64) - data.min(axis=0).astype(np.int64)
@@ -154,9 +185,12 @@ def number_values(data: np.ndarray) -> np.ndarray:
 
     numbers = np.empty(data.shape[::-1], dtype=np.uint8)
     for var, column in enumerate(data.T):
-        values, column_numbers = np.unique(column, return_inverse=True)
+        # np.unique would sort all values, which takes long for text. Missing values were rejected before.
+        column_numbers, values = pd.factorize(column, sort=True)
         if len(values) > 256:
-            raise ValueError(f"Column {var} has {len(values)} different values. Discrete data can have at most 256.")
+            raise ValueError(
+                f"Column {names[var]!r} has {len(values)} different values. Discrete data can have at most 256."
+            )
         numbers[var] = column_numbers
     return numbers
 

@@ -11,13 +11,18 @@ Every algorithm is a module with the public functions `learn_and_get_skeleton` a
 
 The functions they work with:
 
+- [Background knowledge](code-reference/background-knowledge.md), the order in time, and edges that must or cannot exist
 - [Edge directions](code-reference/orientation.md), from a skeleton to a CPDAG
+- [Search over orders](code-reference/order-search.md), to improve the CPDAG of linear data
 - [Edge directions with latent variables](code-reference/pag.md), from a skeleton to a PAG
+- [Stability of the edges](code-reference/stability.md), how often each edge is found in random parts of the data
 - [CI tests](code-reference/ci-tests.md), for numeric and categorical data, and the automatic choice between them
 - [Prepared CI tests](code-reference/prepared-ci-tests.md), which make the algorithms fast, and can do that for your own tests
+- [Missing values](code-reference/missing-values.md), how the tests for Gaussian data handle them
 - [Data generation](code-reference/data-generation.md), random graphs and synthetic data
 - [Utilities](code-reference/utilities.md), Markov boundaries and evaluation
 
 RSL-D, RSL-W, MARVEL and L-MARVEL share the same recursion, the [recursive learner](code-reference/recursive-learner.md).
 A new recursive algorithm only has to define when a variable is removable, and optionally a faster way to find its
-neighbors.
+neighbors. That method also has to fill in `sep_sets`: a separating set for each variable in the Markov boundary that is
+not a neighbor. The edge directions depend on it.
