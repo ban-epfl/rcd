@@ -2,8 +2,10 @@
 
 use pyo3::prelude::*;
 
+mod additive_regression;
 mod discrete;
 mod discrete_boundaries;
+mod f_test;
 mod gaussian;
 mod linear_algebra;
 mod local_search;
@@ -15,6 +17,8 @@ mod threads;
 #[pymodule]
 mod _core {
     #[pymodule_export]
+    use crate::additive_regression::AdditiveRegression;
+    #[pymodule_export]
     use crate::discrete::PowerDivergenceTest;
     #[pymodule_export]
     use crate::discrete_boundaries::discrete_markov_boundaries;
@@ -25,7 +29,7 @@ mod _core {
         add_products, inverse_cholesky_factor, num_kernels, scale_to_correlations, strong_partial_correlations,
     };
     #[pymodule_export]
-    use crate::local_search::local_markov_boundaries;
+    use crate::local_search::search_markov_boundaries;
     #[pymodule_export]
     use crate::removal_order::{improve_removal_order, markov_boundaries_along};
     #[pymodule_export]

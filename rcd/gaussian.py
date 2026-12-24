@@ -8,13 +8,19 @@ therefore answers a question about every pair in V. The arithmetic is done in Ru
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import cached_property
 
 import numpy as np
 import pandas as pd
 
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
-from rcd.markov_boundaries import fisher_z_critical_value, local_search_gaussian, markov_boundaries_gaussian
+from rcd.markov_boundaries import (
+    MarkovBoundarySearches,
+    fisher_z_critical_value,
+    local_searches_gaussian,
+    markov_boundaries_gaussian,
+)
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -49,7 +55,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
     ) -> None:
         super().__init__(ci_test, data)
         self.critical = critical
-        self.local_search = local_search
+        self.local_search = local_search or len(self.data) <= self.data.shape[1] + 1
         self.corr = correlation_matrix(self.data)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
@@ -71,13 +77,21 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         return sep_set if is_reliable else super().find_sep_set(x, y, candidates, given, smallest)
 
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
+        if self.local_search:
+            return self._searches.find_all(variables)
         num_samples, num_vars = self.data.shape
         corr = self.corr
         if variables != range(num_vars):  # otherwise do not copy the matrix, because it can take many GB
             corr = corr[np.ix_(variables, variables)]
-        if self.local_search:
-            return local_search_gaussian(corr, num_samples, add_level=0.5 / num_vars, keep_level=1 / num_vars**2)
         return markov_boundaries_gaussian(corr, num_samples, num_vars)
+
+    def find_markov_boundary(self, x: int, variables: Sequence[int]) -> list[int]:
+        return self._searches.find_one(x, variables) if self.local_search else super().find_markov_boundary(x, variables)
+
+    @cached_property
+    def _searches(self) -> MarkovBoundarySearches:
+        num_samples, num_vars = self.data.shape
+        return local_searches_gaussian(self.corr, num_samples, add_level=0.5 / num_vars, keep_level=1 / num_vars**2)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         factor = self._inverse_factor(order)
@@ -113,8 +127,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         the only thing that the factor is for.
         """
 
-        num_samples, num_vars = self.data.shape
-        if self.local_search or num_samples <= num_vars + 1:
+        if self.local_search:
             return None
         reverse = order[::-1]
         # The limit is lower than MAX_INFLATION, because ROL-HC updates the factor many times, and every update adds

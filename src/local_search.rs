@@ -22,7 +22,7 @@ const TARGETS_PER_TASK: usize = 64;
 struct Conditional {
     /// Covariance of each variable with the target.
     covariance: Vec<f64>,
-    /// Variance of each variable. Zero for the target and the chosen ones, which cannot be chosen (again).
+    /// Variance of each variable. Zero for those that cannot be chosen (again).
     variance: Vec<f64>,
     target_variance: f64,
     /// For each chosen variable, the covariances of all variables with the part of it that the variables chosen before
@@ -33,9 +33,9 @@ struct Conditional {
 }
 
 impl Conditional {
-    fn new(corr: &[f64], target: usize) -> Self {
-        let n = corr.len().isqrt();
-        let mut variance = vec![1.0; n];
+    fn new(corr: &[f64], target: usize, exists: &[bool]) -> Self {
+        let n = exists.len();
+        let mut variance: Vec<f64> = exists.iter().map(|&exists| if exists { 1.0 } else { 0.0 }).collect();
         variance[target] = 0.0;
         let covariance = corr[target * n..(target + 1) * n].to_vec();
         let mut given_nothing = Conditional {
@@ -67,8 +67,9 @@ impl Conditional {
     }
 }
 
+/// Subtract the part of a direction that the earlier ones explain, and scale the rest.
 #[multiversion(targets = "simd")]
-fn subtract_and_scale(direction: &mut [f64], earlier: &[Vec<f64>], chosen: usize, scale: f64) {
+pub fn subtract_and_scale(direction: &mut [f64], earlier: &[Vec<f64>], chosen: usize, scale: f64) {
     for (i, direction) in direction.chunks_mut(CHUNK).enumerate() {
         for earlier in earlier {
             let weight = earlier[chosen];
@@ -125,11 +126,18 @@ fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep
     *chosen = members.iter().map(|i| chosen[i - 1]).collect();
 }
 
-fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_critical: &[f64]) -> Vec<usize> {
+/// Returns the Markov boundary of the target, and all variables that were in it at some point.
+fn search(
+    corr: ArrayView2<f64>,
+    target: usize,
+    exists: &[bool],
+    add_critical: &[f64],
+    keep_critical: &[f64],
+) -> (Vec<usize>, Vec<usize>) {
     let values = corr.to_slice().expect("the caller has checked that it is contiguous");
-    let mut chosen = Vec::new();
+    let (mut chosen, mut ever_chosen) = (Vec::new(), Vec::new());
     for _ in 0..MAX_ROUNDS {
-        let mut conditional = Conditional::new(values, target);
+        let mut conditional = Conditional::new(values, target, exists);
         chosen.iter().for_each(|&v| conditional.choose(values, v));
 
         let num_before = chosen.len();
@@ -143,6 +151,7 @@ fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_criti
             }
             conditional.choose(values, variable);
             chosen.push(variable);
+            ever_chosen.push(variable);
         }
         let num_after = chosen.len();
         if num_after == num_before {
@@ -153,30 +162,36 @@ fn search(corr: ArrayView2<f64>, target: usize, add_critical: &[f64], keep_criti
             break;
         }
     }
-    chosen
+    (chosen, ever_chosen)
 }
 
-/// The Markov boundary that the search finds for each variable. Entry `k` of the critical values is the smallest
-/// significant partial correlation given `k` variables, for adding a variable and for keeping it. Their length is the
-/// largest number of variables that are chosen.
+/// Search for the Markov boundary of each target when only `variables` exist. Returns the boundary, and all variables
+/// that were in it at some point. Entry `k` of the critical values is the smallest significant partial correlation given
+/// `k` variables, for adding a variable and for keeping it. Their length is the largest number of variables that are
+/// chosen.
 #[pyfunction]
-pub fn local_markov_boundaries(
+pub fn search_markov_boundaries(
     py: Python,
     corr: PyReadonlyArray2<f64>,
+    targets: Vec<usize>,
+    variables: Vec<usize>,
     add_critical: PyReadonlyArray1<f64>,
     keep_critical: PyReadonlyArray1<f64>,
-) -> PyResult<Vec<Vec<usize>>> {
-    let n = corr.as_array().nrows();
+) -> PyResult<Vec<(Vec<usize>, Vec<usize>)>> {
     corr.as_slice()?;
     let (add_critical, keep_critical) = (add_critical.as_slice()?, keep_critical.as_slice()?);
     let corr = corr.as_array();
-    let mut boundaries = vec![Vec::new(); n];
+    let mut exists = vec![false; corr.nrows()];
+    variables.iter().for_each(|&v| exists[v] = true);
+
+    let mut results = vec![(Vec::new(), Vec::new()); targets.len()];
+    let tasks = targets.chunks(TARGETS_PER_TASK).zip(results.chunks_mut(TARGETS_PER_TASK));
     py.detach(|| {
-        threads::for_each(boundaries.chunks_mut(TARGETS_PER_TASK).enumerate(), |(task, boundaries)| {
-            for (i, boundary) in boundaries.iter_mut().enumerate() {
-                *boundary = search(corr, task * TARGETS_PER_TASK + i, add_critical, keep_critical);
+        threads::for_each_interruptible(tasks, |(targets, results)| {
+            for (&target, result) in targets.iter().zip(results) {
+                *result = search(corr, target, &exists, add_critical, keep_critical);
             }
         })
-    });
-    Ok(boundaries)
+    })?;
+    Ok(results)
 }
