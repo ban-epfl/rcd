@@ -88,7 +88,7 @@ class RecursiveLearner(ABC):
             self.position[var] = position
 
         self.position |= {var: self.num_vars - 1 for var in np.flatnonzero(self.is_remaining).tolist()}
-        self.background_knowledge.correct_links(self.skeleton, self.has_latent_variables)
+        self.background_knowledge.correct_edges(self.skeleton, self.has_latent_variables)
         return list(self.position)
 
     def get_sep_set(self, x: int, y: int) -> set[int]:

@@ -127,7 +127,7 @@ def find_cpdag(dag: nx.DiGraph, background_knowledge: BackgroundKnowledge | None
 
 
 def agrees(causes: nx.DiGraph, background_knowledge: BackgroundKnowledge) -> bool:
-    """Return whether a graph of ``->`` edges has the required links, no forbidden ones, and no effect before a cause."""
+    """Return whether a graph of ``->`` edges has the required edges, no forbidden ones, and no effect before a cause."""
 
     tier_of = background_knowledge.tier_of
     return (
@@ -142,12 +142,12 @@ def agrees(causes: nx.DiGraph, background_knowledge: BackgroundKnowledge) -> boo
 
 
 def random_knowledge(
-    causes: nx.DiGraph, rng: np.random.Generator, tiered: float = 1, known_links: float = 0
+    causes: nx.DiGraph, rng: np.random.Generator, tiered: float = 1, known_edges: float = 0
 ) -> BackgroundKnowledge:
     """Return random knowledge that agrees with a graph of ``->`` edges.
 
-    ``tiered`` is the share of variables that are in one of three tiers, and ``known_links`` the share of the required and
-    of the forbidden links that are known.
+    ``tiered`` is the share of variables that are in one of three tiers, and ``known_edges`` the share of the required and
+    of the forbidden edges that are known.
     """
 
     order = list(nx.topological_sort(causes))
@@ -155,8 +155,8 @@ def random_knowledge(
     tiers = [order[:first], order[first:second], order[second:]]
     return BackgroundKnowledge(
         tiers=[[var for var in tier if rng.random() < tiered] for tier in tiers],
-        required=[edge for edge in causes.edges if rng.random() < known_links],
-        forbidden=[edge for edge in nx.complement(causes).edges if rng.random() < known_links],
+        required=[edge for edge in causes.edges if rng.random() < known_edges],
+        forbidden=[edge for edge in nx.complement(causes).edges if rng.random() < known_edges],
     )
 
 

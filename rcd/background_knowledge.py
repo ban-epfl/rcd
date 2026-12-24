@@ -1,4 +1,4 @@
-"""What you already know about the causal graph: the order in time, and links that must or cannot exist."""
+"""What you already know about the causal graph: the order in time, and edges that must or cannot exist."""
 
 from __future__ import annotations
 
@@ -25,9 +25,9 @@ class BackgroundKnowledge:
         earlier tier. Variables of the same tier can cause each other. There is no restriction for variables that are
         in no tier.
     required : iterable of pairs, optional
-        Each pair ``(a, b)`` is a link ``a -> b`` that exists.
+        Each pair ``(a, b)`` is an edge ``a -> b`` that exists.
     forbidden : iterable of pairs, optional
-        Each pair ``(a, b)`` is a link ``a -> b`` that does not exist. The link ``b -> a`` can still exist, unless you
+        Each pair ``(a, b)`` is an edge ``a -> b`` that does not exist. The edge ``b -> a`` can still exist, unless you
         forbid it too.
     """
 
@@ -45,16 +45,16 @@ class BackgroundKnowledge:
         if len(self.tier_of) < sum(map(len, self.tiers)):
             raise ValueError("A variable can only be in one tier.")
         if self.required & self.forbidden:
-            raise ValueError(f"These links are both required and forbidden: {self.required & self.forbidden}")
+            raise ValueError(f"These edges are both required and forbidden: {self.required & self.forbidden}")
 
-        # required links and the order of the tiers must not form a cycle
+        # required edges and the order of the tiers must not form a cycle
         order = nx.DiGraph(self.required)
         for number, tier in enumerate(self.tiers):
             order.add_edges_from((("end of tier", number - 1), var) for var in tier)
             order.add_edges_from((var, ("end of tier", number)) for var in tier)
             order.add_edge(("end of tier", number - 1), ("end of tier", number))
         if not nx.is_directed_acyclic_graph(order):
-            raise ValueError("The required links form a cycle, or lead from a tier to an earlier one.")
+            raise ValueError("The required edges form a cycle, or lead from a tier to an earlier one.")
 
     def forbids(self, a: Hashable, b: Hashable) -> bool:
         """Return whether ``a -> b`` is impossible."""
@@ -62,10 +62,10 @@ class BackgroundKnowledge:
         is_later = self.tier_of.get(a, -math.inf) > self.tier_of.get(b, math.inf)
         return is_later or (a, b) in self.forbidden or (b, a) in self.required
 
-    def correct_links(self, skeleton: nx.Graph, has_latent_variables: bool) -> None:
-        """Add the required links to ``skeleton``, and remove those that are forbidden in both directions.
+    def correct_edges(self, skeleton: nx.Graph, has_latent_variables: bool) -> None:
+        """Add the required edges to ``skeleton``, and remove those that are forbidden in both directions.
 
-        With latent variables, a pair that is forbidden in both directions keeps its link, because it can have a latent
+        With latent variables, a pair that is forbidden in both directions keeps its edge, because it can have a latent
         common cause.
         """
 
@@ -88,8 +88,8 @@ class BackgroundKnowledge:
 
         columns = data.columns if isinstance(data, pd.DataFrame) else range(data.shape[1])
         index_of = {name: index for index, name in enumerate(columns)}
-        links = self.required | self.forbidden
-        unknown = (self.tier_of.keys() | {var for link in links for var in link}) - index_of.keys()
+        edges = self.required | self.forbidden
+        unknown = (self.tier_of.keys() | {var for edge in edges for var in edge}) - index_of.keys()
         if unknown:
             raise ValueError(f"The background knowledge has variables that are not in the data: {unknown}")
 

@@ -17,8 +17,8 @@ from rcd.utilities.pag import _get_directed_edges, dag_to_mag, mag_to_pag, orien
 from rcd.utilities.utils import get_clique_number
 
 ALL_IN_TIERS = {"tiered": 1}
-SOME_IN_TIERS = {"tiered": 0.6, "known_links": 0.2}
-LINKS = {"tiered": 0, "known_links": 0.2}
+SOME_IN_TIERS = {"tiered": 0.6, "known_edges": 0.2}
+EDGES = {"tiered": 0, "known_edges": 0.2}
 
 
 def random_sep_sets(skeleton, rng):
@@ -61,7 +61,7 @@ def test_knowledge_that_contradicts_itself(arguments):
         BackgroundKnowledge(**arguments)
 
 
-@pytest.mark.parametrize("kind", [ALL_IN_TIERS, LINKS, SOME_IN_TIERS], ids=["tiers", "links", "both"])
+@pytest.mark.parametrize("kind", [ALL_IN_TIERS, EDGES, SOME_IN_TIERS], ids=["tiers", "edges", "both"])
 def test_cpdag_has_all_directions_that_follow(kind):
     rng = np.random.default_rng(2308)
     for edge_prob in (0.4, 0.7):
@@ -83,7 +83,7 @@ def test_fourth_meek_rule():
     assert cpdag.has_edge(0, 1) and not cpdag.has_edge(1, 0)
 
 
-@pytest.mark.parametrize("kind", [ALL_IN_TIERS, LINKS, SOME_IN_TIERS], ids=["tiers", "links", "both"])
+@pytest.mark.parametrize("kind", [ALL_IN_TIERS, EDGES, SOME_IN_TIERS], ids=["tiers", "edges", "both"])
 def test_knowledge_wins_against_the_tests_in_a_cpdag(kind):
     rng = np.random.default_rng(2308)
     for truth in random_graphs(60, num_vars=6, edge_prob=0.5):
@@ -106,7 +106,7 @@ def equivalence_classes(request):
     return [mags for mags, _, _ in get_equivalence_classes(SKELETONS[request.param])]
 
 
-@pytest.mark.parametrize("kind", [ALL_IN_TIERS, LINKS, SOME_IN_TIERS], ids=["tiers", "links", "both"])
+@pytest.mark.parametrize("kind", [ALL_IN_TIERS, EDGES, SOME_IN_TIERS], ids=["tiers", "edges", "both"])
 def test_pag_has_no_wrong_marks(equivalence_classes, kind):
     rng = np.random.default_rng(2308)
     for index in rng.integers(len(equivalence_classes), size=30):
@@ -117,11 +117,11 @@ def test_pag_has_no_wrong_marks(equivalence_classes, kind):
         possible_mags = [other for other in mags if agrees(_get_directed_edges(other), knowledge)]
         for a, b, mark in pag.edges(data="mark"):
             possible_marks = {other[a][b]["mark"] for other in possible_mags}
-            # with links, all marks are correct, but some can be missing
+            # with edges, all marks are correct, but some can be missing
             assert possible_marks == {mark} or (mark == "o" and (len(possible_marks) == 2 or kind is not ALL_IN_TIERS))
 
 
-@pytest.mark.parametrize("kind", [ALL_IN_TIERS, LINKS, SOME_IN_TIERS], ids=["tiers", "links", "both"])
+@pytest.mark.parametrize("kind", [ALL_IN_TIERS, EDGES, SOME_IN_TIERS], ids=["tiers", "edges", "both"])
 def test_knowledge_wins_against_the_tests_in_a_pag(equivalence_classes, kind):
     rng = np.random.default_rng(2308)
     skeleton = nx.Graph(equivalence_classes[0][0])
@@ -139,11 +139,11 @@ def test_knowledge_wins_against_the_tests_in_a_pag(equivalence_classes, kind):
 
 def test_no_mag_has_these_edges_and_agrees_with_the_knowledge():
     knowledge = BackgroundKnowledge(required=[(0, 1), (1, 2)], forbidden=[(0, 2)])
-    with pytest.raises(ValueError, match="No graph"):
+    with pytest.raises(ValueError, match="does not fit"):
         orient_skeleton_with_latents(nx.complete_graph(3), None, knowledge)
 
 
-def test_a_forbidden_link_can_still_have_a_latent_common_cause():
+def test_a_forbidden_edge_can_still_have_a_latent_common_cause():
     """If neither of two neighbors is a cause of the other, they keep their edge, unlike in a CPDAG."""
 
     knowledge = BackgroundKnowledge(forbidden=[(0, 1), (1, 0)])
@@ -180,8 +180,8 @@ def test_pag_with_a_perfect_ci_test():
 
 
 @pytest.mark.parametrize("name", [*ALGORITHMS, "l_marvel"])
-def test_links_that_contradict_the_data(name):
-    """In the data, a -> b, and c has nothing to do with them. We require c -> b, and forbid any link of a and b."""
+def test_edges_that_contradict_the_data(name):
+    """In the data, a -> b, and c has nothing to do with them. We require c -> b, and forbid any edge of a and b."""
 
     module, arguments = ALGORITHMS.get(name, (l_marvel, {}))
     np.random.seed(2308)

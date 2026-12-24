@@ -11,6 +11,7 @@ Every algorithm is a module with the public functions `learn_and_get_skeleton` a
 
 The functions they work with:
 
+- [Background knowledge](code-reference/background-knowledge.md), the order in time, and edges that must or cannot exist
 - [Edge directions](code-reference/orientation.md), from a skeleton to a CPDAG
 - [Edge directions with latent variables](code-reference/pag.md), from a skeleton to a PAG
 - [CI tests](code-reference/ci-tests.md), for numeric and categorical data, and the automatic choice between them

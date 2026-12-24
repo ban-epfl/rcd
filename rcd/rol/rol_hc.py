@@ -67,7 +67,7 @@ def learn_and_get_skeleton(
     ci_test = prepare_ci_test(ci_test, data)
     background_knowledge = background_knowledge.with_column_indices(data)
     skeleton, _ = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
-    background_knowledge.correct_links(skeleton, has_latent_variables=False)
+    background_knowledge.correct_edges(skeleton, has_latent_variables=False)
     return name_nodes(skeleton, data)
 
 
@@ -96,7 +96,7 @@ def learn_and_get_cpdag(
     ci_test = prepare_ci_test(ci_test, data)
     background_knowledge = background_knowledge.with_column_indices(data)
     skeleton, get_sep_set = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
-    background_knowledge.correct_links(skeleton, has_latent_variables=False)
+    background_knowledge.correct_edges(skeleton, has_latent_variables=False)
     return name_nodes(orient_skeleton(skeleton, get_sep_set, ci_test.is_independent, background_knowledge), data)
 
 

@@ -222,7 +222,7 @@ def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KN
 
     not_bidirected = nx.empty_graph(pag.nodes, create_using=nx.DiGraph)
     not_bidirected.add_edges_from((a, b) for a, b in pag.edges if pag[b][a]["mark"] != ">")
-    # forbidden links are left out here, because they never need a certain order: an edge can always be <->
+    # forbidden edges are left out here, because they never need a certain order: an edge can always be <->
     dag = _find_dag(not_bidirected, BackgroundKnowledge(background_knowledge.tiers, background_knowledge.required))
 
     mag = pag.copy()
@@ -258,7 +258,8 @@ def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KN
         not_required = [(cause, effect) for cause, effect in causal_edges if not nx.has_path(required, cause, effect)]
         if not not_required:
             raise ValueError(
-                f"No graph with the learned edges has these links between columns, and no forbidden ones: {causal_edges}"
+                f"The background knowledge does not fit the learned edges. {causal_edges} are required, but with these "
+                "edges between columns, a forbidden one has to exist too."
             )
         cause, effect = not_required[0]
         mag[effect][cause]["mark"] = ">"
