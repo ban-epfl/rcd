@@ -11,8 +11,6 @@ import numpy as np
 import pandas as pd
 
 from rcd.background_knowledge import BackgroundKnowledge
-
-
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.utilities.ci_tests import get_perfect_ci_test
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat

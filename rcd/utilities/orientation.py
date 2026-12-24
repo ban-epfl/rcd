@@ -15,7 +15,8 @@ We store a CPDAG as a ``networkx.DiGraph``, in which an undirected edge ``a - b`
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from heapq import heappop, heappush
 from itertools import combinations
 
 import networkx as nx
@@ -172,18 +173,31 @@ def _find_dag(graph: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_
         )
         return num_reversed + num_v_structures
 
-    def can_be_last(v: int) -> bool:
-        return not any(background_knowledge.forbids(u, v) for u in nx.all_neighbors(rest, v))
+    position = {v: i for i, v in enumerate(rest)}  # to choose the first one of equally good variables
+    changes, queue = {}, []  # the queue also has old entries, with a number that is wrong by now
 
-    changes = {v: count_changes(v) for v in rest}
-    while changes:
-        candidates = filter(can_be_last, background_knowledge.find_possibly_last(changes))
-        last = min(candidates, key=changes.get, default=None)
-        if last is None:
+    def enqueue(variables: Iterable[int]) -> None:
+        for v in variables:
+            changes[v] = count_changes(v)
+            heappush(queue, (changes[v], position[v], v))
+
+    # Variables without a tier can always come last, and those of a tier as soon as the later tiers are empty.
+    enqueue(v for v in rest if v not in background_knowledge.tier_of)
+    tiers = [{v for v in tier if v in rest} for tier in background_knowledge.tiers]
+    tier = set()
+    while len(rest) > 0:
+        while tiers and not tier:
+            tier = tiers.pop()
+            enqueue(tier)
+        if not queue:
             raise ValueError(f"The background knowledge directs some edges between {set(rest)} in a cycle.")
-        neighbors = set(nx.all_neighbors(rest, last))
+        num_changes, _, last = heappop(queue)
+        neighbors = set(nx.all_neighbors(rest, last)) if last in rest else set()
+        if changes.get(last) != num_changes or any(background_knowledge.forbids(u, last) for u in neighbors):
+            continue  # if a neighbor cannot be a cause, last gets into the queue again when a neighbor is removed
         dag.add_edges_from((u, last) for u in neighbors)
         rest.remove_node(last)
+        tier.discard(last)
         del changes[last]
-        changes.update((u, count_changes(u)) for u in neighbors)
+        enqueue(neighbors & changes.keys())
     return dag

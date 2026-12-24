@@ -96,8 +96,9 @@ def _orient(
     MAGs of the class have in common. R5 to R7 are only needed with selection bias.
     """
 
-    pag = nx.empty_graph(skeleton.nodes, create_using=nx.DiGraph)
-    pag.add_edges_from(skeleton.to_directed().edges, mark="o")
+    graph = nx.empty_graph(skeleton.nodes, create_using=nx.DiGraph)
+    graph.add_edges_from(skeleton.to_directed().edges, mark="o")
+    pag = dict(graph.adjacency())  # the same edges and marks, which are found faster in a dictionary
 
     def is_edge(a: int, edge: str, b: int) -> bool:
         """Return whether ``a`` and ``b`` have this type of edge, where ``*`` stands for any mark."""
@@ -187,7 +188,7 @@ def _orient(
 
         return "-" if is_edge(b, "o->", a) and is_cause(b, a) else "o"
 
-    for a, b in pag.edges:
+    for a, b in graph.edges:
         if background_knowledge.forbids(a, b):
             pag[b][a]["mark"] = ">"
         elif (a, b) in background_knowledge.required:
@@ -201,13 +202,13 @@ def _orient(
     changed = True
     while changed:
         changed = False
-        for a, b in pag.edges:
+        for a, b in graph.edges:
             if pag[a][b]["mark"] == "o" and (mark := get_mark(a, b)) != "o":
                 pag[a][b]["mark"] = mark
                 if mark == "-":
                     pag[b][a]["mark"] = ">"  # without selection bias, the other end of a tail is an arrowhead
                 changed = True
-    return pag
+    return graph
 
 
 def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE) -> nx.DiGraph:
@@ -229,13 +230,15 @@ def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KN
         if pag[a][b]["mark"] != ">":
             mag[a][b]["mark"] = ">" if dag.has_edge(a, b) else "-"
 
+    ancestors = _get_ancestors(mag)
+    latent = nx.empty_graph(mag.nodes)
+    latent.add_edges_from((a, b) for a, b in mag.edges if mag[a][b]["mark"] == mag[b][a]["mark"] == ">")
     position = {v: i for i, v in enumerate(nx.topological_sort(dag))}
     required = nx.empty_graph(mag.nodes, create_using=nx.DiGraph)
     required.add_edges_from(background_knowledge.required)
     undone = set()  # never direct an edge again in the same way, so that this comes to an end
-    while (problem := _find_problem(mag)) is not None:
+    while (problem := _find_problem(mag, ancestors, latent)) is not None:
         solutions, causal_edges = problem
-        ancestors = _get_ancestors(mag)
         solutions = [
             (cause, effect)
             for cause, effect in solutions
@@ -246,6 +249,10 @@ def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KN
         if solutions:
             cause, effect = min(solutions, key=lambda edge: position[edge[0]] > position[edge[1]])
             mag[effect][cause]["mark"] = "-"
+            latent.remove_edge(cause, effect)
+            for causes in ancestors.values():
+                if effect in causes:
+                    causes |= ancestors[cause]
             continue
 
         not_required = [(cause, effect) for cause, effect in causal_edges if not nx.has_path(required, cause, effect)]
@@ -253,23 +260,24 @@ def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KN
             raise ValueError(f"No graph with the learned edges has the links {causal_edges} and no forbidden ones.")
         cause, effect = not_required[0]
         mag[effect][cause]["mark"] = ">"
+        latent.add_edge(cause, effect)
+        ancestors = _get_ancestors(mag)
         undone.add((cause, effect))
     return mag
 
 
-def _find_problem(mag: nx.DiGraph) -> tuple[list[tuple[int, int]], list[tuple[int, int]]] | None:
+def _find_problem(
+    mag: nx.DiGraph, ancestors: dict[int, set[int]], latent: nx.Graph
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]]] | None:
     """Return why a graph without directed cycles is not a MAG, or ``None`` if it is one.
 
     The reason consists of some ``<->`` edges and some ``-->`` edges. We return all ``(a, b)`` for which it helps to turn
-    ``a <-> b`` into ``a --> b``, and all ``(a, b)`` for which it helps to turn ``a --> b`` into ``a <-> b``.
+    ``a <-> b`` into ``a --> b``, and all ``(a, b)`` for which it helps to turn ``a --> b`` into ``a <-> b``. ``latent``
+    has the ``<->`` edges of the graph.
     """
 
     def get_causal_edges(cause: int, effect: int) -> list[tuple[int, int]]:
         return list(pairwise(nx.shortest_path(_get_directed_edges(mag), cause, effect)))
-
-    ancestors = _get_ancestors(mag)
-    latent = nx.empty_graph(mag.nodes)
-    latent.add_edges_from((a, b) for a, b in mag.edges if mag[a][b]["mark"] == mag[b][a]["mark"] == ">")
 
     # ancestral: a and b cannot have a <-> edge if one is a cause of the other
     for a, b in latent.edges:
@@ -279,16 +287,27 @@ def _find_problem(mag: nx.DiGraph) -> tuple[list[tuple[int, int]], list[tuple[in
 
     # maximal: variables that are not adjacent can be separated. This fails if there is an inducing path between them,
     # on which all other variables are colliders and causes of x or y.
-    for x, y in nx.non_edges(nx.Graph(mag)):
-        colliders = latent.subgraph((ancestors[x] | ancestors[y]) - {x, y})
-        starts = [v for v in mag[x] if v in colliders and mag[x][v]["mark"] == ">"]
-        ends = {v for v in mag[y] if v in colliders and mag[y][v]["mark"] == ">"}
-        for start in starts:
-            for end in ends & nx.node_connected_component(colliders, start):
-                path = nx.shortest_path(colliders, start, end)
-                edges = [edge for a, b in pairwise(path) for edge in [(a, b), (b, a)]] + [(start, x), (end, y)]
-                causal_edges = chain.from_iterable(get_causal_edges(v, x if v in ancestors[x] else y) for v in path)
-                return [edge for edge in edges if latent.has_edge(*edge)], list(causal_edges)
+    components = {v: component for component in nx.connected_components(latent) for v in component}
+    for x in mag:
+        # The first variable v on the path cannot be a cause of x, so it is one of y. The last one is a cause of x.
+        possible = {
+            y
+            for v in mag[x]
+            if mag[x][v]["mark"] == ">"
+            for last in components[v] & ancestors[x]
+            for y in mag[last]
+            if mag[y][last]["mark"] == ">" and v in ancestors[y] and y not in mag[x]
+        }
+        for y in sorted(possible):
+            colliders = latent.subgraph((ancestors[x] | ancestors[y]) - {x, y})
+            starts = [v for v in mag[x] if v in colliders and mag[x][v]["mark"] == ">"]
+            ends = {v for v in mag[y] if v in colliders and mag[y][v]["mark"] == ">"}
+            for start in starts:
+                for end in ends & nx.node_connected_component(colliders, start):
+                    path = nx.shortest_path(colliders, start, end)
+                    edges = [edge for a, b in pairwise(path) for edge in [(a, b), (b, a)]] + [(start, x), (end, y)]
+                    causal_edges = chain.from_iterable(get_causal_edges(v, x if v in ancestors[x] else y) for v in path)
+                    return [edge for edge in edges if latent.has_edge(*edge)], list(causal_edges)
     return None
 
 
@@ -304,4 +323,7 @@ def _get_ancestors(mag: nx.DiGraph) -> dict[int, set[int]]:
     """Return the direct and indirect causes of every variable, including the variable itself."""
 
     directed = _get_directed_edges(mag)
-    return {v: nx.ancestors(directed, v) | {v} for v in directed}
+    ancestors = {}
+    for v in nx.topological_sort(directed):
+        ancestors[v] = {v}.union(*(ancestors[u] for u in directed.pred[v]))
+    return ancestors
