@@ -737,6 +737,48 @@
   margin: 0;
 }
 
+/* The switch between Python and Julia. Without these rules, the page shows both. */
+
+[name="language"] {
+  opacity: 0;
+  pointer-events: none;
+  position: fixed;
+}
+
+body:has(#python:checked) .jl,
+body:has(#julia:checked) .py {
+  display: none;
+}
+
+.md-typeset .row > div > :is(.py, .jl) > :first-child,
+.md-typeset .row > div > :is(.py, .jl) > .highlight:first-child pre {
+  margin-top: 0;
+}
+
+.md-typeset .switch {
+  border: 1px solid var(--ink);
+  border-radius: 0.25rem;
+  display: inline-flex;
+  font-size: 0.8rem;
+  overflow: hidden;
+}
+
+.switch label {
+  cursor: pointer;
+  padding: 0.3rem 0.9rem;
+}
+
+body:has(#python:checked) label[for="python"],
+body:has(#julia:checked) label[for="julia"] {
+  background: var(--ink);
+  color: var(--page);
+}
+
+body:has([name="language"]:focus-visible) .switch {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
 /* Tablets and phones */
 
 @media screen and (max-width: 59.9375em) {

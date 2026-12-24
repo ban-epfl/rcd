@@ -1,5 +1,7 @@
 # Quickstart
 
+This page is for Python. The Julia package has [its own documentation](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/).
+
 ## 1. Install
 
 ```bash

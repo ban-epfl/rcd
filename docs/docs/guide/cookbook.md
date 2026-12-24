@@ -1,5 +1,7 @@
 # Cookbook
 
+This page is for Python. The Julia package has [its own documentation](https://sepehrelahi.com/RecursiveCausalDiscovery.jl/).
+
 ## Which algorithm?
 
 There are five, but you only need two:
