@@ -70,18 +70,18 @@ and the significance level.
 
 ## Which algorithm?
 
-Every algorithm is a module with the same functions as `rsl_d`:
+You only need two. Both are modules with the same functions:
 
-| Module | Assumptions | Notes |
+| Module | When | Good to know |
 | --- | --- | --- |
-| `rsl_d` | no latent variables, no diamonds | The fastest one, and a good first choice. If there are diamonds, it can find extra edges and wrong directions. |
-| `rsl_w` | no latent variables, no clique with more than `clique_num` variables | You have to pass `clique_num`. The larger it is, the slower. |
-| `marvel` | no latent variables | Works for any graph structure. Slow if some variables have many neighbors. |
-| `l_marvel` | latent variables are allowed | Has `learn_and_get_pag` instead of `learn_and_get_cpdag`. Even slower than `marvel`. |
-| `rol_hc` | same as `rsl_d` | You have to pass `max_iters` and `max_swaps`. Slower than `rsl_d`, and rarely more accurate. |
+| `rsl_d` | If you do not know what to use, start here | The fastest one. It assumes that there are no latent variables and no diamonds. If there are, it can find extra edges and wrong directions. |
+| `l_marvel` | If there may be latent variables | Has `learn_and_get_pag` instead of `learn_and_get_cpdag`. It is slower, and needs many samples, better 100 or more per variable. |
 
 A latent variable is a common cause that is not in the data. A diamond consists of two non-adjacent causes of the same
 variable, and a third cause that is adjacent to both.
+
+The other three algorithms of the paper are also in the package: `rsl_w`, `marvel` and `rol_hc`. In our tests, none of
+them was better than `rsl_d` overall. See the [code reference](https://sepehrelahi.com/rcd/reference/).
 
 ## What else it can do
 
