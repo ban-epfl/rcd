@@ -5,6 +5,9 @@ They start from the correlation matrix or from numbered values, so that these ar
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+
 import numpy as np
 from scipy.special import ndtri
 
@@ -45,19 +48,81 @@ def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: f
 def local_search_gaussian(corr: np.ndarray, num_samples: int, add_level: float, keep_level: float) -> np.ndarray:
     """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix."""
 
-    num_vars = len(corr)
+    return local_searches_gaussian(corr, num_samples, add_level, keep_level).find_all(range(len(corr)))
+
+
+def local_searches_gaussian(
+    corr: np.ndarray, num_samples: int, add_level: float, keep_level: float
+) -> MarkovBoundarySearches:
+    """Return the searches of ``compute_mb_gaussian_local``, given the correlation matrix."""
+
     if num_samples < 5:
         raise ValueError(f"compute_mb_gaussian_local needs at least 5 samples, got {num_samples}.")
     if not np.isfinite(corr).all():
         raise ValueError("The data have missing values or a variable that is constant.")
 
-    num_given = np.arange(min(num_vars - 1, num_samples - 4))
-    searches = _core.local_markov_boundaries(
-        corr,
-        fisher_z_critical_value(num_samples, num_given, add_level),
-        fisher_z_critical_value(num_samples, num_given, keep_level),
+    num_given = np.arange(min(len(corr) - 1, num_samples - 4))
+    critical = [fisher_z_critical_value(num_samples, num_given, level) for level in (add_level, keep_level)]
+    return MarkovBoundarySearches(
+        lambda targets, variables: _core.search_markov_boundaries(corr, targets, variables, *critical)
     )
-    return _symmetric_matrix(searches)
+
+
+class MarkovBoundarySearches:
+    """Local searches for Markov boundaries, among all or some of the variables.
+
+    Two variables are in each other's Markov boundary if the search for one of them has found the other.
+
+    Parameters
+    ----------
+    search : Callable
+        ``search(targets, variables)`` searches for the Markov boundary of each target when only ``variables`` exist. It
+        returns pairs of the Markov boundary, and of all variables that were in it at some point.
+    """
+
+    def __init__(self, search: Callable[[Sequence[int], Sequence[int]], list[tuple[list[int], list[int]]]]) -> None:
+        self.search = search
+        # The searches for each target that ``find_one`` has done, with sets of variables as the bits of a number: those
+        # that did not exist, those that were in the Markov boundary at some point, and the Markov boundary.
+        self.known: dict[int, list[tuple[int, int, set[int]]]] = defaultdict(list)
+
+    def find_all(self, variables: Sequence[int]) -> np.ndarray:
+        """Return the Markov boundary matrix of ``variables``, when no other variables exist."""
+
+        position = {var: i for i, var in enumerate(variables)}
+        searches = self.search(variables, variables)
+        return _symmetric_matrix([[position[var] for var in boundary] for boundary, _ in searches])
+
+    def find_one(self, x: int, variables: Sequence[int]) -> list[int]:
+        """Return the Markov boundary of ``x`` when only ``variables`` exist.
+
+        This remembers all searches. A search does not change if we leave out variables that were never in the Markov
+        boundary, so the next searches among other variables are often known already.
+        """
+
+        exist = _to_bits(variables)
+        not_exist = ~exist
+        boundaries = {}
+        for target in variables:
+            known = self.known[target]
+            for i, (missing, ever_chosen, boundary) in enumerate(known):
+                if not exist & missing and not ever_chosen & not_exist:
+                    boundaries[target] = boundary
+                    known.insert(0, known.pop(i))  # the next question is probably similar
+                    break
+
+        new_targets = [target for target in variables if target not in boundaries]
+        for target, (boundary, ever_chosen) in zip(new_targets, self.search(new_targets, variables)):
+            boundaries[target] = set(boundary)
+            self.known[target].append((not_exist, _to_bits(ever_chosen), boundaries[target]))
+        return [y for y in variables if y in boundaries[x] or x in boundaries[y]]
+
+
+def _to_bits(variables: Sequence[int]) -> int:
+    bits = 0
+    for var in variables:
+        bits |= 1 << int(var)  # the integers of NumPy only have 64 bits
+    return bits
 
 
 def markov_boundaries_discrete(values: np.ndarray, sig_level: float) -> np.ndarray:

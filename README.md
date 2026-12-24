@@ -146,7 +146,7 @@ Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, 
 | `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
 | `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
 | `l_marvel` | latent variables are allowed | Learns the maximal ancestral graph (MAG) over the observed variables, as far as CI tests can determine it. Needs even more CI tests than `marvel`. |
-| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations with sparse graphs, it was slightly more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with fewer than 10. In denser graphs it can be much less accurate. It is slower, and very slow with fewer samples than variables. |
+| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations with sparse graphs, it was slightly more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with fewer than 10. In denser graphs it can be much less accurate. It is slower, above all with fewer samples than variables. |
 
 All algorithms also assume that the causal graph has no cycles, that there is no selection bias, and that the data are
 faithful to the graph (every independence in the data follows from the graph). A diamond consists of two non-adjacent
@@ -196,7 +196,7 @@ The tests are in `rcd.utilities.ci_tests`:
 | --- | --- | --- |
 | Numbers with linear relations | `fisher_z` or `pearsonr` | They can miss relations like a U-shape, or relations that a few extreme values hide. If the effects of Z are curved, they find dependencies that do not exist. |
 | Categories, with enough rows (see above) | `chi_square` or `g_sq` | They compare X and Y within every combination of values of Z, so they need several samples for each. Otherwise they are not reliable. |
-| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Much slower than the others: learning a graph of 30 variables takes seconds, and one of 100 variables with many edges can take about a minute. Memory grows with the square of the number of variables, to a few GB for 1,000. |
+| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Slower than the others: with 1,000 rows, `rsl_d` takes about 0.5 s for 100 variables and a minute for 1,000 on one core. Memory grows with the square of the number of variables. For 1,000 it is about 1 GB, and 7 GB with 10,000 rows. |
 | The true causal graph, to check an algorithm | `get_perfect_ci_test(adj_mat)` | Reads the answers from the graph and makes no mistakes. |
 
 No CI test works for all data ([Shah and Peters, 2020](https://doi.org/10.1214/19-AOS1857)), so `"auto"` can be wrong
@@ -234,7 +234,7 @@ All algorithms start from the Markov boundary of every variable. How these are f
 - For discrete data, `compute_mb_discrete` does a similar search. If a variable has more than 256 different values, the
   Gaussian functions are used.
 - `additive_regression` does this search as well. So does `fisher_z` if `"auto"` chose it and there are fewer than 20
-  samples per variable, because the search is more accurate then. It makes `rol_hc` much slower.
+  samples per variable, because the search is more accurate then. It makes `rol_hc` slower.
 - For your own CI tests, the Gaussian functions are used as well. If your data are not Gaussian, pass your own function
   as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test, but it conditions on all other
   variables at once, which only works for a small number of variables.

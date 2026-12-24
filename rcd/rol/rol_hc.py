@@ -151,11 +151,7 @@ class _ROLHillClimb:
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:
         self.ci_test = ci_test
-        self.find_markov_boundary_matrix = ci_test.find_markov_boundaries
-        if find_markov_boundary_matrix_fun is not None:
-            self.find_markov_boundary_matrix = lambda variables: find_markov_boundary_matrix_fun(
-                ci_test.data[:, variables]
-            )
+        self.find_markov_boundary_matrix_fun = find_markov_boundary_matrix_fun
 
         # Markov boundaries and co-parents that were already computed, since the hill climbing looks at the same
         # situations many times
@@ -167,21 +163,24 @@ class _ROLHillClimb:
         num_vars = len(r_order)
         costs = self.compute_costs(r_order, 0, num_vars - 1)
 
-        def find_better_swap() -> tuple[int, int, list[int]] | None:
-            for a in range(num_vars):
+        def find_better_swap(start: int) -> tuple[int, int, list[int]] | None:
+            for a in range(start, num_vars):
                 for b in range(a + 1, min(a + max_swaps + 1, num_vars)):
                     new_costs = self.compute_costs(swap(r_order, a, b), a, b)
                     if sum(new_costs) < sum(costs[a : b + 1]):
                         return a, b, new_costs
             return None
 
+        start = 0
         for _ in range(max_iters):
-            better_swap = find_better_swap()
+            better_swap = find_better_swap(start)
             if better_swap is None:
                 break
             a, b, new_costs = better_swap
             r_order = swap(r_order, a, b)
             costs[a : b + 1] = new_costs
+            # nothing has changed for swaps at positions before a, and they were not better
+            start = max(a - max_swaps, 0)
 
         return r_order
 
@@ -207,8 +206,12 @@ class _ROLHillClimb:
         if len(remaining) == 1:
             return [], {}
         if key not in self.known_co_parents:
-            is_in_boundary = self.find_markov_boundary_matrix(remaining)[remaining.index(var)]
-            mb = [remaining[i] for i in np.flatnonzero(is_in_boundary) if remaining[i] != var]
+            if self.find_markov_boundary_matrix_fun is None:
+                mb = self.ci_test.find_markov_boundary(var, remaining)
+            else:
+                matrix = self.find_markov_boundary_matrix_fun(self.ci_test.data[:, remaining])
+                is_in_boundary = matrix[remaining.index(var)]
+                mb = [remaining[i] for i in np.flatnonzero(is_in_boundary) if remaining[i] != var]
             self.known_co_parents[key] = mb, self.ci_test.find_co_parents(var, mb, num_left_out=1)
         return self.known_co_parents[key]
 

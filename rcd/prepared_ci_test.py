@@ -92,15 +92,16 @@ class PreparedCiTest:
         corr = correlation_matrix(self.data[:, variables])
         return markov_boundaries_gaussian(corr, num_samples, num_vars)
 
+    def find_markov_boundary(self, x: int, variables: Sequence[int]) -> list[int]:
+        """Return the Markov boundary of ``x`` that ``find_markov_boundaries(variables)`` contains."""
+
+        is_in_boundary = self.find_markov_boundaries(variables)[variables.index(x)]
+        return [variables[i] for i in np.flatnonzero(is_in_boundary)]
+
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         """Return the Markov boundary of each variable in ``order`` among itself and the variables after it."""
 
-        markov_boundaries = [[] for _ in order]
-        for t, var in enumerate(order[:-1]):
-            remaining = sorted(order[t:])
-            is_in_boundary = self.find_markov_boundaries(remaining)[remaining.index(var)]
-            markov_boundaries[t] = [remaining[i] for i in np.flatnonzero(is_in_boundary)]
-        return markov_boundaries
+        return [self.find_markov_boundary(var, sorted(order[t:])) for t, var in enumerate(order[:-1])] + [[]]
 
     def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:
         """Do the hill climbing of ROL-HC. Returns ``None`` if there is no fast version of it for this test."""
