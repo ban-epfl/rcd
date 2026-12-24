@@ -13,6 +13,7 @@ The functions they work with:
 
 - [Background knowledge](code-reference/background-knowledge.md), the order in time, and edges that must or cannot exist
 - [Edge directions](code-reference/orientation.md), from a skeleton to a CPDAG
+- [Search over orders](code-reference/order-search.md), to improve the CPDAG of linear data
 - [Edge directions with latent variables](code-reference/pag.md), from a skeleton to a PAG
 - [Stability of the edges](code-reference/stability.md), how often each edge is found in random parts of the data
 - [CI tests](code-reference/ci-tests.md), for numeric and categorical data, and the automatic choice between them

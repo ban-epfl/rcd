@@ -183,6 +183,33 @@ the whole graph fits the data. The edges themselves stay the same. This usually 
 more seconds for thousands of variables. Pass `use_score=False` to only use the CI tests. `additive_regression` and your
 own CI tests have no such score, so nothing changes for them.
 
+### Search for a better graph
+
+For numbers with linear relations, a search can improve the CPDAG further. It also adds and removes edges:
+
+```python
+from rcd.utilities.order_search import search_orders
+
+better_cpdag = search_orders(cpdag, data)
+```
+
+- **When to use it:** if `fisher_z` suits your data. In our tests, the F1 score of the edges with their directions rose
+  from 0.86 to 0.97 on average for simulated linear data with 20 to 1,000 variables, and from 0.30 to 0.36 for data
+  simulated from four networks from genetics. For three real systems with known answers, it rose from 0.49 to 0.61 (a
+  light tunnel) and from 0.22 to 0.27 (a wind tunnel, but it fell for 4 of 10 data sets), and stayed at 0.52 (the cell
+  data of Sachs et al.).
+- **When not to use it:** if relations are curved, or if variables are categories. It then adds edges that do not exist.
+  The result can also be worse if there are few variables and their effects are weak: with 10 variables in a chain and
+  200 samples, the F1 score fell from 0.80 to 0.69. The search does not always find the best graph.
+- **Time:** with 1,000 samples and up to 4 neighbors on average, learning and searching together took less than a second
+  for 100 variables, and up to 6 seconds for 1,000. For 10,000 it was up to 3 minutes, but 13 if some variables have
+  very many neighbors. Up to 400 variables, the search is repeated 20 times, so 400 take almost as long as 1,000. More
+  samples also take longer: 3,000 such variables with 30,000 samples took up to 45 minutes.
+
+The search over orders is an idea of [Teyssier and Koller (2005)](https://arxiv.org/abs/1207.1429). Moving variables to
+their best place in the order is from [BOSS](https://arxiv.org/abs/2310.17679), and the restarts are from
+[FLOP](https://arxiv.org/abs/2510.04970).
+
 ### Use the graph in other packages
 
 Other packages can continue from the learned CPDAG, for example to estimate the size of an effect. This code uses the

@@ -27,29 +27,32 @@ const CHUNK: usize = 1024;
 const TARGETS_PER_TASK: usize = 64;
 
 /// Covariances and variances of all variables given those that were chosen so far.
-struct Conditional {
+pub struct Conditional {
     /// Covariance of each variable with the target.
-    covariance: Vec<f64>,
-    /// Variance of each variable. Zero for those that cannot be chosen (again).
-    variance: Vec<f64>,
-    target_variance: f64,
+    pub covariance: Vec<f64>,
+    /// Variance of each variable. Zero for the target and the chosen ones, which cannot be chosen (again).
+    pub variance: Vec<f64>,
+    pub target_variance: f64,
     /// For each chosen variable, the covariances of all variables with the part of it that the variables chosen before
     /// do not explain, scaled to variance one.
-    directions: Vec<Vec<f64>>,
+    pub directions: Vec<Vec<f64>>,
     /// The variable with the largest squared partial correlation, and that value times the target's variance.
-    strongest: (usize, f64),
+    pub strongest: (usize, f64),
+    /// Variables with less variance than this cannot be chosen.
+    min_variance: f64,
 }
 
 impl Conditional {
-    fn new(corr: ArrayView2<f64>, target: usize) -> Self {
+    pub fn new(corr: ArrayView2<f64>, target: usize, min_variance: f64) -> Self {
         let n = corr.nrows();
         let mut variance = vec![1.0; n];
         variance[target] = 0.0;
         let covariance = corr.row(target).to_vec();
-        Conditional { covariance, variance, target_variance: 1.0, directions: Vec::new(), strongest: (target, 0.0) }
+        let strongest = (target, 0.0);
+        Conditional { covariance, variance, target_variance: 1.0, directions: Vec::new(), strongest, min_variance }
     }
 
-    fn choose(&mut self, corr: ArrayView2<f64>, chosen: usize) {
+    pub fn choose(&mut self, corr: ArrayView2<f64>, chosen: usize) {
         let scale = 1.0 / self.variance[chosen].sqrt();
         let mut direction = corr.row(chosen).to_vec();
         subtract_and_scale(&mut direction, &self.directions, chosen, scale);
@@ -62,14 +65,15 @@ impl Conditional {
     }
 
     /// Only these variables can still be chosen.
-    fn limit_to(&mut self, can_choose: impl Fn(usize) -> bool) {
+    pub fn limit_to(&mut self, can_choose: impl Fn(usize) -> bool) {
         let n = self.variance.len();
         (0..n).filter(|&v| !can_choose(v)).for_each(|v| self.variance[v] = 0.0);
         self.update(&vec![0.0; n], 0.0);
     }
 
     fn update(&mut self, direction: &[f64], weight: f64) {
-        self.strongest = update_and_find_strongest(&mut self.covariance, &mut self.variance, direction, weight);
+        let (covariance, variance) = (&mut self.covariance, &mut self.variance);
+        self.strongest = update_and_find_strongest(covariance, variance, direction, weight, self.min_variance);
     }
 }
 
@@ -93,6 +97,7 @@ fn update_and_find_strongest(
     variance: &mut [f64],
     direction: &[f64],
     weight: f64,
+    min_variance: f64,
 ) -> (usize, f64) {
     let mut strongest = (0, 0.0);
     let mut strength = [0.0; CHUNK];
@@ -102,7 +107,7 @@ fn update_and_find_strongest(
         for (((c, v), d), s) in covariance.iter_mut().zip(variance.iter_mut()).zip(direction).zip(&mut strength) {
             *c -= weight * d;
             *v -= d * d;
-            *s = if *v > MIN_VARIANCE { *c * *c / *v } else { 0.0 };
+            *s = if *v > min_variance { *c * *c / *v } else { 0.0 };
             largest = if *s > largest { *s } else { largest };
         }
         if largest > strongest.1 {
@@ -114,9 +119,15 @@ fn update_and_find_strongest(
 }
 
 /// Remove the weakest member until all are dependent on the target given the others.
-fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep_critical: &[f64]) {
+pub fn drop_weak(
+    corr: ArrayView2<f64>,
+    target: usize,
+    chosen: &mut Vec<usize>,
+    keep_critical: &[f64],
+    min_variance: f64,
+) {
     let mut inverse = Block::new(corr, &[&[target], &chosen[..]].concat());
-    if inverse.invert_above(MIN_VARIANCE).is_none() {
+    if inverse.invert_above(min_variance).is_none() {
         return;
     }
     let mut members: Vec<usize> = (1..=chosen.len()).collect();
@@ -144,7 +155,7 @@ pub fn search(
 ) -> (Vec<usize>, Vec<usize>) {
     let mut ever_added = Vec::new();
     for round in 0..MAX_ROUNDS {
-        let mut conditional = Conditional::new(corr, target);
+        let mut conditional = Conditional::new(corr, target, MIN_VARIANCE);
         chosen.iter().for_each(|&v| conditional.choose(corr, v));
         conditional.limit_to(&can_choose);
 
@@ -165,7 +176,7 @@ pub fn search(
         if round > 0 && num_after == num_before {
             break;
         }
-        drop_weak(corr, target, &mut chosen, keep_critical);
+        drop_weak(corr, target, &mut chosen, keep_critical, MIN_VARIANCE);
         if chosen.len() == num_after {
             break;
         }

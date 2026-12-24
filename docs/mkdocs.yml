@@ -45,6 +45,7 @@ nav:
       - ROL-HC: code-reference/rol-hc.md
       - Background knowledge: code-reference/background-knowledge.md
       - Edge directions: code-reference/orientation.md
+      - Search over orders: code-reference/order-search.md
       - Edge directions with latent variables: code-reference/pag.md
       - Stability of the edges: code-reference/stability.md
       - CI tests: code-reference/ci-tests.md
