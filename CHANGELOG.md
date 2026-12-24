@@ -21,6 +21,7 @@
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
 - `additive_regression`, a CI test for numbers with any distribution, categories, and any mix of them. It can follow
   curves, and it finds Markov boundaries itself.
+- The README shows how to use the learned CPDAG in pgmpy and DoWhy.
 - All algorithms accept `"auto"` as `ci_test`. It chooses between `fisher_z`, `chi_square` and `additive_regression` and
   prints the choice and the reason. `choose_ci_test` makes the same choice without learning a graph.
 

@@ -20,7 +20,10 @@ EXAMPLES = sorted((ROOT / "examples").rglob("*.py"))
 
 
 def run_code_blocks(path):
-    """Run the code blocks of a page as one script, because they build on each other. Returns its variables."""
+    """Run the code blocks of a page as one script, because they build on each other. Returns its variables.
+
+    Skips blocks that start with ```py instead of ```python. They use packages that the tests do not install.
+    """
 
     blocks = re.findall(r"```python\n(.*?)```", (ROOT / path).read_text(encoding="utf-8"), re.DOTALL)
     namespace = {}
