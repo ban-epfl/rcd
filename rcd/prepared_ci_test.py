@@ -166,18 +166,22 @@ class PreparedCiTest:
 def prepare_ci_test(ci_test: CiTest | PreparedCiTest | str, data: np.ndarray | pd.DataFrame) -> PreparedCiTest:
     """Prepare a CI test for ``data``, with the fast version of the test if it has one.
 
-    ``"auto"`` chooses a test that suits the data, see ``rcd.utilities.ci_tests.choose_ci_test``.
+    A text is a name in ``rcd.utilities.ci_tests.CI_TESTS``, or ``"auto"``, which chooses a test that suits the data, see
+    ``rcd.utilities.ci_tests.choose_ci_test``.
     """
 
     if isinstance(ci_test, PreparedCiTest):
         return ci_test
     if isinstance(ci_test, str):
-        from rcd.utilities.ci_tests import choose_ci_test  # it needs this module
+        from rcd.utilities.ci_tests import CI_TESTS, choose_ci_test  # it needs this module
 
-        if ci_test != "auto":
-            raise ValueError(f'ci_test must be a function or "auto", got {ci_test!r}.')
-        ci_test = choose_ci_test(data)
-        print(f"Chosen CI test: {ci_test}")
+        if ci_test == "auto":
+            ci_test = choose_ci_test(data)
+            print(f"Chosen CI test: {ci_test}")
+        elif ci_test in CI_TESTS:
+            ci_test = CI_TESTS[ci_test]
+        else:
+            raise ValueError(f"There is no CI test {ci_test!r}. Pass a function or one of {['auto', *CI_TESTS]}.")
 
     is_partial = isinstance(ci_test, partial) and not ci_test.args
     function, options = (ci_test.func, ci_test.keywords) if is_partial else (ci_test, {})

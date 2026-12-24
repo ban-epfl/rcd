@@ -285,6 +285,16 @@ def _prepare_additive_regression(
 additive_regression.prepare = _prepare_additive_regression
 
 
+CI_TESTS: dict[str, CiTest] = {
+    "fisher_z": fisher_z,
+    "pearsonr": pearsonr,
+    "chi_square": chi_square,
+    "g_sq": g_sq,
+    "additive_regression": additive_regression,
+}
+"""The tests that the learning algorithms also accept by name, with their default options."""
+
+
 @dataclass(frozen=True)
 class ChosenCiTest:
     """The CI test that ``choose_ci_test`` chose. It works like any other CI test, and printing it says why."""

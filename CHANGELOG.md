@@ -32,6 +32,7 @@
 - The README shows how to use the learned CPDAG in pgmpy and DoWhy.
 - All algorithms accept `"auto"` as `ci_test`. It chooses between `fisher_z`, `chi_square` and `additive_regression` and
   prints the choice and the reason. `choose_ci_test` makes the same choice without learning a graph.
+- All algorithms accept the name of a test as `ci_test`, for example `"fisher_z"`.
 - All algorithms accept `background_knowledge`: the order of the variables in time, and edges that must or cannot exist.
   It determines the directions of more edges. If the place in time of every variable is known, all algorithms except
   `rol_hc` also find fewer false edges. `l_marvel` only takes the order in time.

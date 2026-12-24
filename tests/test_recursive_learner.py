@@ -12,7 +12,7 @@ from rcd.l_marvel.l_marvel import _LMarvel
 from rcd.marvel.marvel import _Marvel
 from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.rsl.rsl_w import _RSLBoundedClique
-from rcd.utilities.ci_tests import fisher_z, g_sq
+from rcd.utilities.ci_tests import CI_TESTS, fisher_z, g_sq
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.utils import compute_mb_gaussian, f1_score_edges, get_clique_number
 
@@ -286,6 +286,10 @@ def test_automatic_ci_test(name, capsys):
     assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.01")
 
 
-def test_unknown_ci_test():
-    with pytest.raises(ValueError, match='must be a function or "auto"'):
-        rsl_d.learn_and_get_skeleton("fisher", np.zeros((10, 2)))
+def test_name_of_ci_test():
+    data = np.random.default_rng(0).integers(0, 2, size=(200, 3))
+    data[:, 2] = data[:, 0] | data[:, 1]
+    for name in CI_TESTS:
+        assert nx.utils.edges_equal(rsl_d.learn_and_get_skeleton(name, data).edges, [(0, 2), (1, 2)])
+    with pytest.raises(ValueError, match="one of .*'auto', 'fisher_z'"):
+        rsl_d.learn_and_get_skeleton("fisher", data)

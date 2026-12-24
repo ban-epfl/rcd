@@ -41,9 +41,10 @@ def learn_and_get_skeleton(
 
     Parameters
     ----------
-    ci_test : CiTest or "auto"
-        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``. With ``"auto"``,
-        ``rcd.utilities.ci_tests.choose_ci_test`` chooses one that suits the data.
+    ci_test : CiTest or str
+        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``, or the name of a test in
+        ``rcd.utilities.ci_tests``, such as ``"fisher_z"``. ``"auto"`` chooses one that suits the data, see
+        ``choose_ci_test`` there.
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     max_iters : int

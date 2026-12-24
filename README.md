@@ -87,7 +87,8 @@ without learning a graph, or to set the significance level yourself, use
 
 ### Which test for my data?
 
-The tests are in `rcd.utilities.ci_tests`:
+The tests are in `rcd.utilities.ci_tests`. You can also pass the name of a test, for example `"fisher_z"`, to use it
+with its default significance level. This is 0.05 for `pearsonr`, `chi_square` and `g_sq`, and 0.01 for the others.
 
 | Data | Test | Notes |
 | --- | --- | --- |
@@ -409,14 +410,12 @@ All algorithms start from the Markov boundary of every variable. How these are f
 For example, with binary data:
 
 ```python
-from rcd.utilities.ci_tests import chi_square
-
 # X -> Z <- Y, where Z is X or Y, but flipped in 10% of the samples
 x, y = np.random.random((2, 5000)) < 0.5
 z = (x | y) ^ (np.random.random(5000) < 0.1)
 binary_data = np.column_stack([x, y, z])
 
-skeleton = rsl_d.learn_and_get_skeleton(chi_square, binary_data)
+skeleton = rsl_d.learn_and_get_skeleton("chi_square", binary_data)
 print(skeleton.edges)  # [(0, 2), (1, 2)]
 ```
 
