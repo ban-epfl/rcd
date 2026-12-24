@@ -16,7 +16,14 @@ import pandas as pd
 from scipy import stats
 from scipy.special import ndtri
 
-from rcd.additive_regression import MAX_CATEGORIES, PreparedAdditiveRegression, find_curve, is_number, read_columns
+from rcd.additive_regression import (
+    MAX_CATEGORIES,
+    MAX_TARGETS,
+    PreparedAdditiveRegression,
+    find_curves,
+    is_number,
+    read_columns,
+)
 from rcd.discrete import PreparedPowerDivergenceTest
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.markov_boundaries import fisher_z_critical_value
@@ -27,6 +34,10 @@ from rcd.utilities.utils import CiTest, compute_mb, sanitize_data
 
 MIN_SAMPLES_PER_CELL = 5
 """``choose_ci_test`` only chooses ``chi_square`` if a typical table of two variables has this many samples per cell."""
+
+MAX_SHARE_OF_CURVES = 0.1
+"""``choose_ci_test`` only chooses ``fisher_z`` if at most this share of the variables depend on others in curves. A few
+wrong edge directions are normal, and can look like curves."""
 
 
 def is_d_separated(graph: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
@@ -339,14 +350,16 @@ class ChosenCiTest:
 def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float = 0.01) -> ChosenCiTest:
     """Choose a CI test that suits the data. The learning algorithms do this if their ``ci_test`` is ``"auto"``.
 
-    The choice only depends on the variables and on how pairs of them are related. A variable counts as categorical if
-    it does not consist of numbers, or if it has only two values.
+    The choice only depends on the data. A variable counts as categorical if it does not consist of numbers, or if it
+    has only two values.
 
     1. ``chi_square`` if no numbers have more than 6 different values, and if there are at least ``5 * m**2`` samples,
        where ``m`` is the number of different values that a variable has on average.
-    2. ``additive_regression`` if some variables are categorical, or if a straight line does not describe the relation
-       between two variables.
-    3. ``fisher_z`` otherwise.
+    2. ``additive_regression`` if some variables are categorical.
+    3. Otherwise, a graph is learned with ``fisher_z``. If straight lines do not describe how variables depend on others
+       that are not their effects, for more than 10% of the variables, the choice is ``additive_regression``. If
+       there are more than 500 variables, this looks at 500 of them, chosen at random.
+    4. ``fisher_z`` otherwise.
 
     Parameters
     ----------
@@ -364,6 +377,9 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float = 
     num_values = np.array([len(np.unique(column)) for column in columns])
     categorical = np.flatnonzero(~are_numbers)
     maybe_codes = np.flatnonzero(are_numbers & (num_values <= MAX_CATEGORIES))
+    num_checked = min(num_vars, MAX_TARGETS)
+    max_curves = MAX_SHARE_OF_CURVES * num_checked
+    checked = f"{num_checked} checked variables" if num_checked < num_vars else f"{num_vars} variables"
 
     if len(categorical) + len(maybe_codes) == num_vars and num_samples >= MIN_SAMPLES_PER_CELL * num_values.mean() ** 2:
         name, function = "chi_square", chi_square
@@ -376,16 +392,43 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float = 
     elif len(categorical) > 0:
         name, function = "additive_regression", additive_regression
         reason = f"{len(categorical)} of {num_vars} variables are categorical, such as {names[categorical[0]]!r}"
-    elif curve := find_curve(columns):
+    elif len(curves := _find_curves(columns, max_curves)) > max_curves:
         name, function = "additive_regression", additive_regression
-        reason = f"a straight line does not describe the relation between {names[curve[0]]!r} and {names[curve[1]]!r}"
+        x, y = curves[0]
+        reason = (
+            f"for {len(curves)} of {checked}, straight lines do not describe how they depend on others, "
+            f"such as {names[y]!r} on {names[x]!r}"
+        )
+        if num_vars >= 1000:
+            reason += ". This can take minutes. If you know that all relations are linear, fisher_z takes seconds"
     else:
         name, function = "fisher_z", fisher_z
         reason = "all variables are numbers, and straight lines describe their relations"
+        if curves:
+            reason += f", except for {len(curves)} of {checked}, such as {names[curves[0][1]]!r}"
     if len(maybe_codes) > 0 and function is not chi_square:
         example = names[maybe_codes[0]]
         reason += f". {example!r} counts as an amount. If its numbers are codes for categories, store them as text"
     return ChosenCiTest(name, function, significance_level, reason)
+
+
+def _find_curves(columns: list[np.ndarray], max_curves: float) -> list[tuple[int, int]]:
+    """Learn a graph as if all effects were linear, and return the result of ``find_curves`` for it.
+
+    Wrong directions look like curves. So if there are more than ``max_curves``, we look again with a better graph,
+    which takes longer.
+    """
+
+    # these import this module
+    from rcd import rsl_d
+    from rcd.utilities.order_search import search_orders
+
+    data = np.column_stack(columns)
+    cpdag = rsl_d.learn_and_get_cpdag(fisher_z, data, use_score=False)
+    curves = find_curves(columns, cpdag)
+    if len(curves) > max_curves:
+        curves = find_curves(columns, search_orders(cpdag, data, num_restarts=0))
+    return curves
 
 
 def _complete_rows(columns: list[int], data: np.ndarray | pd.DataFrame) -> np.ndarray:

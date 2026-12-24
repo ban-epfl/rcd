@@ -13,11 +13,22 @@ The rule is:
 
 1. If all variables have few different values, use `chi_square`. Numbers can have at most 6, and there have to be at
    least `5 * m**2` rows if a variable has `m` different values on average. For 10 categories, that is 500 rows.
-2. If some variables are categorical, or if a straight line does not describe the relation between two variables, use
-   `additive_regression`.
-3. Otherwise use `fisher_z`.
+2. If some variables are categorical, use `additive_regression`.
+3. Otherwise learn a graph with `fisher_z`, and check for each variable if straight lines describe how it depends on
+   the variables that are not its effects. If they do not for more than 10% of the variables, use `additive_regression`.
+4. Otherwise use `fisher_z`.
 
 A variable is categorical if it does not consist of numbers, or if it has only two values.
+
+- **Why it needs a graph:** if the noise is not Gaussian, a cause depends on its effect in a curve, even if the effect
+  is linear. Such curves do not count.
+- **If the reason ends with "except for 2 of 30 variables, such as 'weight'",** `fisher_z` is the better choice for most
+  of the graph, but it can miss edges of these 2 variables or find wrong ones.
+- **With more than 500 variables,** it only checks 500 of them, chosen at random. This takes a few seconds for 1,000
+  variables, and about 25 for 10,000. If many variables seem to have curves, it looks for a better graph and checks
+  again, which can take a minute for 1,000 variables.
+- **The choice is always the same for the same data.** If you change the order of the columns, it can be different in
+  close cases.
 
 ## Set the significance level
 
@@ -59,9 +70,10 @@ No CI test works for all data ([Shah and Peters, 2020](https://doi.org/10.1214/1
 too. Look at your variables first.
 
 - **`fisher_z`** is for numbers with linear relations. It also works for skewed numbers, rating scales, and causes that
-  are 0 or 1. `"auto"` often chooses another test for these, so if you know that the relations are linear, choose
-  `fisher_z` yourself. It can miss relations like a U-shape, or relations that a few extreme values hide. If the effects
-  of Z are curved, it finds dependencies that do not exist. `pearsonr` is almost the same test.
+  are 0 or 1. If a variable is 0 or 1, `"auto"` always chooses another test, which is slightly less accurate for linear
+  relations. So if you know that yours are linear, choose `fisher_z` yourself. It can miss relations like a U-shape, or
+  relations that a few extreme values hide. If the effects of Z are curved, it finds dependencies that do not exist.
+  `pearsonr` is almost the same test.
 - **`chi_square`** is for categories. It compares X and Y within every combination of values of Z, so it needs several
   rows for each. `g_sq` is almost the same test.
 - **`additive_regression`** is for everything else: curved relations, extreme values, counts, categories with fewer
@@ -73,8 +85,8 @@ too. Look at your variables first.
     - It looks for changes of the average. It can miss a variable that only changes the spread of another, or that only
       has an effect in combination with others.
     - It is slower. With 1,000 rows and few edges, `rsl_d` takes about 1 second for 100 variables and a minute for 1,000.
-      Graphs with many edges take a few times as long. For 1,000 variables, it needs 1 GB of memory, and 7 GB with 10,000
-      rows.
+      Graphs with many edges take a few times as long. For 1,000 variables, it needs 1 GB of memory. With 10,000 rows, it
+      takes 5 minutes and 7 GB.
 
 ## Missing values
 
