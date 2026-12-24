@@ -24,4 +24,5 @@ The functions they work with:
 
 RSL-D, RSL-W, MARVEL and L-MARVEL share the same recursion, the [recursive learner](code-reference/recursive-learner.md).
 A new recursive algorithm only has to define when a variable is removable, and optionally a faster way to find its
-neighbors.
+neighbors. That method also has to fill in `sep_sets`: a separating set for each variable in the Markov boundary that is
+not a neighbor. The edge directions depend on it.

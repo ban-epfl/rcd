@@ -54,7 +54,7 @@ def learn_and_get_skeleton(
     initial_r_order : Sequence[int], optional
         Order to start from, as a permutation of the column indices. Defaults to the removal order of RSL-D.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``.
         ROL-HC also calls it with only some of the columns, so it has to work from the data it is given. This is much
         slower than the default.
     background_knowledge : BackgroundKnowledge, optional
@@ -92,7 +92,7 @@ def learn_and_get_cpdag(
     Parameters
     ----------
     use_score : bool, optional
-        Whether to improve the directions with a score, if ``ci_test`` has one. See the README.
+        Whether to improve the directions with a score, if ``ci_test`` has one. See the documentation.
 
     Returns
     -------

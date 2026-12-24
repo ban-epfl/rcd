@@ -28,7 +28,8 @@
   and each direction.
 - `additive_regression`, a CI test for numbers with any distribution, categories, and any mix of them. It can follow
   curves, and it finds Markov boundaries itself.
-- The README shows how to use the learned CPDAG in pgmpy and DoWhy.
+- The documentation has four guides: CI tests and data, reading and improving the graph, background knowledge and
+  stability, and advanced use. One of them shows how to use the learned CPDAG in pgmpy and DoWhy.
 - All algorithms accept `"auto"` as `ci_test`. It chooses between `fisher_z`, `chi_square` and `additive_regression` and
   prints the choice and the reason. `choose_ci_test` makes the same choice without learning a graph.
 - All algorithms accept the name of a test as `ci_test`, for example `"fisher_z"`.

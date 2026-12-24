@@ -34,7 +34,7 @@ class RecursiveLearner(ABC):
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``.
         If it is given, the Markov boundaries are updated with ``ci_test`` after each removal, as in the paper.
     background_knowledge : BackgroundKnowledge, optional
         What is already known about the causal graph. If all variables are in tiers, they are removed tier by tier, the

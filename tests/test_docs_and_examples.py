@@ -1,4 +1,4 @@
-"""Run the code in the README, which is also the home page of the documentation, in other pages, and the examples."""
+"""Run the code in the README, which is also the home page of the documentation, in the guides, and the examples."""
 
 import re
 import runpy
@@ -16,34 +16,64 @@ from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian
 from rcd.utilities.utils import compute_mb
 
 ROOT = Path(__file__).parent.parent
+README = ROOT / "README.md"
+DOCS = ROOT / "docs/docs"
 EXAMPLES = sorted((ROOT / "examples").rglob("*.py"))
 
+EDGES = "('exercise', 'weight'), ('calories', 'weight'), ('weight', 'blood_pressure')]"
+# some of the lines that the code of each guide prints
+OUTPUT = {
+    "advanced": ["Precision 1.00, recall 1.00, F1 1.00", "0 wrong edges"],
+    "ci-tests": [f"[('age', 'exercise'), {EDGES}"],
+    "graphs": [f"[{EDGES}", "[('age', 'exercise')]", "age o-o exercise", "calories o-> blood_pressure"],
+    "knowledge-and-stability": [
+        f"[('age', 'exercise'), {EDGES}",
+        "4  exercise        calories   0.4  0.005  0.325  0.07",
+    ],
+}
 
-def run_code_blocks(path):
-    """Run the code blocks of a page as one script, because they build on each other. Returns its variables.
 
-    Skips blocks that start with ```py instead of ```python. They use packages that the tests do not install.
-    """
+def read_code_blocks(path):
+    """Skips blocks that start with ```py instead of ```python. They use packages that the tests do not install."""
 
-    blocks = re.findall(r"```python\n(.*?)```", (ROOT / path).read_text(encoding="utf-8"), re.DOTALL)
+    return re.findall(r"```python\n(.*?)```", path.read_text(encoding="utf-8"), re.DOTALL)
+
+
+def run(blocks):
+    """Run code blocks as one script, because they build on each other. Returns its variables."""
+
     namespace = {}
     exec("\n".join(blocks), namespace)
     return namespace
 
 
 def test_readme(capsys):
-    namespace = run_code_blocks("README.md")
-    assert namespace["f1"] == 1
-    output = capsys.readouterr().out.splitlines()
-    assert "0 wrong edges" in output
-    assert "82 of 82 marks are correct" in output
-    assert output[-1] == "[(0, 2), (1, 2)]"
+    run(read_code_blocks(README))
+    assert f"[('age', 'exercise'), ('exercise', 'age'), {EDGES}" in capsys.readouterr().out.splitlines()
+
+
+def test_links_from_readme_to_guides():
+    text = README.read_text(encoding="utf-8")
+    links = re.findall(r"https://sepehrelahi\.com/rcd/(guide/[\w-]+)/(?:#([\w-]+))?\)", text)
+    for page, anchor in links:
+        headings = re.findall("^#+ (.*)$", (DOCS / f"{page}.md").read_text(encoding="utf-8"), re.MULTILINE)
+        assert anchor in ["", *(re.sub(r"\W+", "-", heading.lower()).strip("-") for heading in headings)]
+    assert {page for page, _ in links} == {f"guide/{name}" for name in OUTPUT}
+
+
+@pytest.mark.parametrize("page", sorted((DOCS / "guide").glob("*.md")), ids=lambda path: path.stem)
+def test_guide(page, capsys):
+    """The guides use the data of the quickstart in the README."""
+
+    run(read_code_blocks(README) + read_code_blocks(page))
+    lines = capsys.readouterr().out.splitlines()
+    assert all(line in lines for line in OUTPUT[page.stem])
 
 
 def test_own_fast_ci_test():
     """The test in the documentation gives the same skeleton with and without its fast version."""
 
-    spearman = run_code_blocks("docs/docs/code-reference/prepared-ci-tests.md")["spearman"]
+    spearman = run(read_code_blocks(DOCS / "code-reference/prepared-ci-tests.md"))["spearman"]
     np.random.seed(0)
     data = np.exp(gen_gaussian_data(gen_er_dag_adj_mat(8, 0.3), 200, return_numpy=True))
     fast, slow = (

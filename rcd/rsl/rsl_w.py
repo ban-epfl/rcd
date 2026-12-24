@@ -40,7 +40,7 @@ def learn_and_get_skeleton(
         Upper bound on the clique number of the true skeleton. If it is too small, the result can be wrong. If it
         is larger than needed, more CI tests are done.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``.
     background_knowledge : BackgroundKnowledge, optional
         What you already know about the causal graph, see ``rcd.background_knowledge``.
 
@@ -71,7 +71,7 @@ def learn_and_get_cpdag(
     Parameters
     ----------
     use_score : bool, optional
-        Whether to improve the directions with a score, if ``ci_test`` has one. See the README.
+        Whether to improve the directions with a score, if ``ci_test`` has one. See the documentation.
 
     Returns
     -------

@@ -37,7 +37,7 @@ def learn_and_get_skeleton(
     data : np.ndarray or pandas.DataFrame
         Data with one column per observed variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``.
     background_knowledge : BackgroundKnowledge, optional
         The order of the variables in time, see ``rcd.background_knowledge``. L-MARVEL only takes ``tiers``. Required
         and forbidden edges raise a ``ValueError``.
