@@ -20,15 +20,16 @@ class BackgroundKnowledge:
 
     Variables are given by their column name if the data are a DataFrame, and by their column index otherwise.
 
-    L-MARVEL only takes ``tiers``. With latent variables, an edge can also stand for an indirect effect, so it is not
-    clear what a required or forbidden edge would mean.
+    L-MARVEL only takes ``time_order``. With latent variables, an edge can also stand for an indirect effect, so it is
+    not clear what a required or forbidden edge would mean.
 
     Parameters
     ----------
-    tiers : iterable of iterables, optional
-        Groups of variables in the order of time. A variable cannot be a cause, direct or indirect, of a variable in an
-        earlier tier. Variables of the same tier can cause each other. There is no restriction for variables that are
-        in no tier. If all variables are in tiers, the algorithms also use the order to find the edges, except ROL-HC.
+    time_order : iterable of iterables, optional
+        Groups of variables, the earliest one first. They are also known as tiers. A variable cannot be a cause, direct
+        or indirect, of a variable in an earlier group. Variables of the same group can cause each other. There is no
+        restriction for variables that are in no group. If all variables are in a group, the algorithms also use the
+        order to find the edges, except ROL-HC.
     required : iterable of pairs, optional
         Each pair ``(a, b)`` is an edge ``a -> b`` that exists.
     forbidden : iterable of pairs, optional
@@ -38,21 +39,21 @@ class BackgroundKnowledge:
 
     def __init__(
         self,
-        tiers: Iterable[Iterable[Hashable]] = (),
+        time_order: Iterable[Iterable[Hashable]] = (),
         required: Iterable[tuple[Hashable, Hashable]] = (),
         forbidden: Iterable[tuple[Hashable, Hashable]] = (),
     ) -> None:
-        tiers = list(tiers)
-        for tier in tiers:
+        time_order = list(time_order)
+        for tier in time_order:
             if isinstance(tier, str):  # list(tier) would be its letters
-                raise TypeError(f"Each tier must be a list of variables, for example [{tier!r}] instead of {tier!r}.")
-        self.tiers = [list(tier) for tier in tiers]
+                raise TypeError(f"time_order must contain lists of variables, for example [{tier!r}] and not {tier!r}.")
+        self.tiers = [list(tier) for tier in time_order]
         self.required = set(required)
         self.forbidden = set(forbidden)
 
         self.tier_of = {var: number for number, tier in enumerate(self.tiers) for var in tier}
         if len(self.tier_of) < sum(map(len, self.tiers)):
-            raise ValueError("A variable can only be in one tier.")
+            raise ValueError("A variable can only be in one group of time_order.")
         if self.required & self.forbidden:
             raise ValueError(f"These edges are both required and forbidden: {self.required & self.forbidden}")
 
@@ -63,7 +64,7 @@ class BackgroundKnowledge:
             order.add_edges_from((var, ("end of tier", number)) for var in tier)
             order.add_edge(("end of tier", number - 1), ("end of tier", number))
         if not nx.is_directed_acyclic_graph(order):
-            raise ValueError("The required edges form a cycle, or lead from a tier to an earlier one.")
+            raise ValueError("The required edges form a cycle, or go back in time.")
 
     def forbids(self, a: Hashable, b: Hashable) -> bool:
         """Return whether ``a -> b`` is impossible."""
@@ -87,7 +88,7 @@ class BackgroundKnowledge:
         """Raise a ``ValueError`` if there are required or forbidden edges."""
 
         if self.required or self.forbidden:
-            raise ValueError("With latent variables, only tiers can be used, and no required or forbidden edges.")
+            raise ValueError("With latent variables, only time_order can be used, and no required or forbidden edges.")
 
     def correct_edges(self, skeleton: nx.Graph) -> None:
         """Add the required edges to ``skeleton``, and remove edges for which no direction agrees with the knowledge."""
@@ -121,7 +122,7 @@ class BackgroundKnowledge:
             raise ValueError(f"The background knowledge has variables that are not in the data: {unknown}")
 
         return BackgroundKnowledge(
-            tiers=[[index_of[var] for var in tier] for tier in self.tiers],
+            time_order=[[index_of[var] for var in tier] for tier in self.tiers],
             required=[(index_of[a], index_of[b]) for a, b in self.required],
             forbidden=[(index_of[a], index_of[b]) for a, b in self.forbidden],
         )

@@ -37,8 +37,8 @@ class RecursiveLearner(ABC):
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``.
         If it is given, the Markov boundaries are updated with ``ci_test`` after each removal, as in the paper.
     background_knowledge : BackgroundKnowledge, optional
-        What is already known about the causal graph. If all variables are in tiers, they are removed tier by tier, the
-        last one first.
+        What is already known about the causal graph. If all variables are in ``time_order``, they are removed group by
+        group, the last one first.
     """
 
     def __init__(

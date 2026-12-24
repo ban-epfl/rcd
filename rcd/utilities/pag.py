@@ -50,7 +50,7 @@ def orient_skeleton_with_latents(
         ``get_sep_set(x, y)`` returns a set that separates ``x`` and ``y``. It is only called for variables that are
         not adjacent.
     background_knowledge : BackgroundKnowledge, optional
-        The tiers of the variables in the skeleton. Required and forbidden edges raise a ``ValueError``.
+        The ``time_order`` of the variables in the skeleton. Required and forbidden edges raise a ``ValueError``.
 
     Returns
     -------

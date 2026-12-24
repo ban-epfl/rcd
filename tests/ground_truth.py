@@ -154,7 +154,7 @@ def random_knowledge(
     first, second = sorted(rng.integers(len(order) + 1, size=2))
     tiers = [order[:first], order[first:second], order[second:]]
     return BackgroundKnowledge(
-        tiers=[[var for var in tier if rng.random() < tiered] for tier in tiers],
+        time_order=[[var for var in tier if rng.random() < tiered] for tier in tiers],
         required=[edge for edge in causes.edges if rng.random() < known_edges],
         forbidden=[edge for edge in nx.complement(causes).edges if rng.random() < known_edges],
     )

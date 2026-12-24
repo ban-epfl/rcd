@@ -35,21 +35,21 @@ def random_sep_sets(skeleton, rng):
 
 
 def test_forbidden_directions():
-    knowledge = BackgroundKnowledge(tiers=[["a", "b"], ["c"]], required=[("a", "b")], forbidden=[("b", "d")])
+    knowledge = BackgroundKnowledge(time_order=[["a", "b"], ["c"]], required=[("a", "b")], forbidden=[("b", "d")])
     variables = ["a", "b", "c", "d"]
     forbidden = {(x, y) for x in variables for y in variables if knowledge.forbids(x, y)}
     assert forbidden == {("c", "a"), ("c", "b"), ("b", "a"), ("b", "d")}
 
 
 def test_complete_tiers():
-    knowledge = BackgroundKnowledge(tiers=[["a", "b"], [], ["c"]])
+    knowledge = BackgroundKnowledge(time_order=[["a", "b"], [], ["c"]])
     assert knowledge.get_complete_tiers(["a", "b", "c"]) == [{"a", "b"}, {"c"}]
     assert knowledge.get_complete_tiers(["a", "b", "c", "d"]) == [{"a", "b", "c", "d"}]
 
 
-def test_name_instead_of_a_tier():
-    with pytest.raises(TypeError, match=r"\['age'\] instead of 'age'"):
-        BackgroundKnowledge(tiers=["age", ["bmi", "smoking"]])
+def test_name_instead_of_a_group():
+    with pytest.raises(TypeError, match=r"\['age'\] and not 'age'"):
+        BackgroundKnowledge(time_order=["age", ["bmi", "smoking"]])
 
 
 def test_names_become_column_indices():
@@ -63,7 +63,7 @@ def test_names_become_column_indices():
 @pytest.mark.parametrize("name", ["rsl_d", "rol_hc"])
 def test_names_are_checked_before_a_test_is_chosen(name, capsys):
     module, arguments = CPDAG_ALGORITHMS[name]
-    knowledge = BackgroundKnowledge(tiers=[["smoking"]])
+    knowledge = BackgroundKnowledge(time_order=[["smoking"]])
     data = pd.DataFrame(np.random.default_rng(0).normal(size=(50, 2)), columns=["age", "bmi"])
     with pytest.raises(ValueError, match="smoking"):
         module.learn_and_get_skeleton("auto", data, background_knowledge=knowledge, **arguments)
@@ -73,10 +73,10 @@ def test_names_are_checked_before_a_test_is_chosen(name, capsys):
 @pytest.mark.parametrize(
     "arguments",
     [
-        {"tiers": [["a"], ["a", "b"]]},
+        {"time_order": [["a"], ["a", "b"]]},
         {"required": [("a", "b")], "forbidden": [("a", "b")]},
         {"required": [("a", "b"), ("b", "c"), ("c", "a")]},
-        {"tiers": [["a"], [], ["b"]], "required": [("b", "c"), ("c", "a")]},
+        {"time_order": [["a"], [], ["b"]], "required": [("b", "c"), ("c", "a")]},
     ],
     ids=["two tiers", "required and forbidden", "cycle", "back in time"],
 )
@@ -175,7 +175,7 @@ def test_partial_tiers_do_not_change_what_the_tests_say():
     mag = dag_to_mag(dag, range(5))
     ancestors = {v: nx.ancestors(_get_directed_edges(mag), v) for v in mag}
     pag = orient_skeleton_with_latents(
-        nx.Graph(mag), lambda x, y: ancestors[x] | ancestors[y], BackgroundKnowledge(tiers=[[0], [4]])
+        nx.Graph(mag), lambda x, y: ancestors[x] | ancestors[y], BackgroundKnowledge(time_order=[[0], [4]])
     )
     assert all(mark in ("o", mag[a][b]["mark"]) for a, b, mark in pag.edges(data="mark"))
 
@@ -183,9 +183,9 @@ def test_partial_tiers_do_not_change_what_the_tests_say():
 def test_only_tiers_with_latent_variables():
     data = pd.DataFrame(np.random.default_rng(0).normal(size=(50, 2)), columns=["a", "b"])
     for knowledge in (BackgroundKnowledge(required=[("a", "b")]), BackgroundKnowledge(forbidden=[("a", "b")])):
-        with pytest.raises(ValueError, match="only tiers"):
+        with pytest.raises(ValueError, match="only time_order"):
             l_marvel.learn_and_get_skeleton(fisher_z, data, background_knowledge=knowledge)
-        with pytest.raises(ValueError, match="only tiers"):
+        with pytest.raises(ValueError, match="only time_order"):
             orient_skeleton_with_latents(nx.path_graph(["a", "b"]), None, knowledge)
 
 
@@ -274,7 +274,7 @@ def test_edges_from_the_data_give_way():
     assert nx.utils.edges_equal(skeleton.edges, [(0, 1), (1, 2)])
 
     skeleton = nx.path_graph(3)
-    BackgroundKnowledge(tiers=[[0], [2]], required=[(2, 1)], forbidden=[(0, 1)]).correct_edges(skeleton)
+    BackgroundKnowledge(time_order=[[0], [2]], required=[(2, 1)], forbidden=[(0, 1)]).correct_edges(skeleton)
     assert nx.utils.edges_equal(skeleton.edges, [(1, 2)])
 
 

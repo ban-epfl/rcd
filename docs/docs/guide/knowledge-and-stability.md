@@ -11,7 +11,7 @@ change the age:
 ```python
 from rcd import BackgroundKnowledge
 
-knowledge = BackgroundKnowledge(tiers=[["age"], ["exercise", "calories", "weight", "blood_pressure"]])
+knowledge = BackgroundKnowledge(time_order=[["age"], ["exercise", "calories", "weight", "blood_pressure"]])
 cpdag = rsl_d.learn_and_get_cpdag("fisher_z", data, background_knowledge=knowledge)
 print(cpdag.edges)
 # [('age', 'exercise'), ('exercise', 'weight'), ('calories', 'weight'), ('weight', 'blood_pressure')]
@@ -19,7 +19,7 @@ print(cpdag.edges)
 
 | Argument | Meaning |
 | --- | --- |
-| `tiers` | Groups of variables in the order of time. A variable is not a cause of any variable in an earlier group. Variables in the same group can cause each other. Leave out the variables whose place you do not know. |
+| `time_order` | Groups of variables, the earliest one first. Other packages call them tiers. A variable is not a cause of any variable in an earlier group. Variables in the same group can cause each other. Leave out the variables whose place you do not know. |
 | `required` | Pairs `(a, b)` for which the edge `a -> b` exists. |
 | `forbidden` | Pairs `(a, b)` for which the edge `a -> b` does not exist. The edge `b -> a` is still possible, unless you forbid it too. |
 
@@ -30,10 +30,10 @@ print(cpdag.edges)
   knowledge.
 - **The edges are still learned from the data.** Required ones are then added, and those that do not fit your knowledge
   are removed, for example if you forbid both directions.
-- **`l_marvel` only takes `tiers`.** With latent variables, an edge can also stand for an indirect effect, so it is not
-  clear what a required or forbidden edge would mean.
-- **If only some of the variables are in `tiers`,** an edge can sometimes stay undirected, or keep a circle, although its
-  direction follows from your knowledge.
+- **`l_marvel` only takes `time_order`.** With latent variables, an edge can also stand for an indirect effect, so it is
+  not clear what a required or forbidden edge would mean.
+- **If only some of the variables are in `time_order`,** an edge can sometimes stay undirected, or keep a circle,
+  although its direction follows from your knowledge.
 - **The [search for a better graph](graphs.md#search-for-a-better-graph) ignores your knowledge,** so its result can
   contradict it.
 
