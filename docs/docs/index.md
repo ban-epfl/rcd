@@ -48,7 +48,6 @@ learn_cpdag(FisherZ(data))
 
 </div>
 
-<p class="small"><span class="py">Fast parts in Rust, no compiler needed.</span><span class="jl">Pure Julia.</span></p>
 <p class="links"><a class="py" href="guide/quickstart/">Quickstart</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/">Quickstart</a><a href="guide/causal-discovery/">What is causal discovery?</a></p>
 
 </div>
