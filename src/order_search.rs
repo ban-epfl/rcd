@@ -15,8 +15,12 @@ use pyo3::prelude::*;
 use crate::gaussian::{Block, MIN_VARIANCE};
 use crate::local_search::{Conditional, drop_weak};
 
-/// Moves have to improve the score by more than this, so that rounding errors cannot cause endless moves.
-const MIN_IMPROVEMENT: f64 = 1e-6;
+/// Moves have to improve the score by more than this for each sample and variable, so that rounding errors cannot cause
+/// endless moves.
+const MIN_IMPROVEMENT: f64 = 1e-12;
+
+/// A variable that explains less than another one by at most this share may explain the same, up to rounding errors.
+const TIE: f64 = 1e-9;
 
 /// How the parents of a variable were chosen.
 struct Choice {
@@ -42,14 +46,16 @@ struct Step {
 }
 
 impl Choice {
-    /// Would `other` be added at some step if it were allowed, too? Because of rounding errors, the answer can be yes for
-    /// a variable that depends exactly on those that were added. Then a choice is repeated without need.
+    /// Could `other` be added at some step if it were allowed, too? The answer is also yes if it explains as much as
+    /// the variable that was added, or if it depends exactly on those that were added. Then a choice may be repeated
+    /// without need.
     fn would_add(&self, corr: ArrayView2<f64>, other: usize) -> bool {
         let (mut covariance, mut variance) = (corr[[self.target, other]], 1.0);
-        let explains_more = |covariance: f64, variance: f64, limit: f64| covariance * covariance > limit * variance;
+        let explains_enough =
+            |covariance: f64, variance: f64, limit: f64| covariance * covariance >= limit * variance * (1.0 - TIE);
         let mut covariances = Vec::with_capacity(self.steps.len());
         for step in &self.steps {
-            if explains_more(covariance, variance, step.explained) {
+            if explains_enough(covariance, variance, step.explained) {
                 return true;
             }
             let explained: f64 = step.covariances.iter().zip(&covariances).map(|(a, b)| a * b).sum();
@@ -58,7 +64,7 @@ impl Choice {
             variance -= with_step * with_step;
             covariances.push(with_step);
         }
-        explains_more(covariance, variance, self.last_limit)
+        explains_enough(covariance, variance, self.last_limit)
     }
 
     fn has_added(&self, other: usize) -> bool {
@@ -134,9 +140,10 @@ impl Search<'_> {
         // how much the score changes if v moves to each place, from the first one on
         let mut own = self.choose(v, []);
         let mut change = own.score - self.choices[v].score + (0..place).map(difference).sum::<f64>();
+        let min_improvement = MIN_IMPROVEMENT * self.num_samples * self.corr.nrows() as f64;
         let (mut best_change, mut best_place) = (0.0, place);
         for i in 0..=self.order.len() {
-            if change < best_change - MIN_IMPROVEMENT {
+            if change < best_change - min_improvement {
                 (best_change, best_place) = (change, i);
             }
             if i < self.order.len() {

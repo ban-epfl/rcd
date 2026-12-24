@@ -1,6 +1,7 @@
 """Tests of the search over causal orders."""
 
 from functools import partial
+from itertools import permutations
 
 import networkx as nx
 import numpy as np
@@ -22,10 +23,11 @@ def find_parents(corr, num_samples, price, var, allowed):
         return num_samples * np.log(1 - weights @ corr[parents, var]) + price * len(parents)
 
     parents = []
-    while longer := [[*parents, u] for u in allowed if u not in parents]:
-        if score(min(longer, key=score)) >= score(parents):
+    while longer := [[*parents, u] for u in sorted(allowed) if u not in parents]:
+        lowest = min(map(score, longer))
+        if lowest >= score(parents):
             break
-        parents = min(longer, key=score)
+        parents = next(p for p in longer if score(p) < lowest + 1e-8)  # the first of equally good ones
     while shorter := [[u for u in parents if u != left_out] for left_out in parents]:
         if score(min(shorter, key=score)) > score(parents):
             break
@@ -66,6 +68,39 @@ def test_is_the_same_as_a_slow_search():
         assert [set(p) for p in parents] == slow_parents
 
 
+def test_ties():
+    """Variables 0 and 1 explain variable 4 equally well, and which of them is chosen has an influence on the score."""
+
+    vectors = np.array(
+        [
+            [0.96, 0.28, 0, 0, 0, 0],
+            [0.96, -0.28, 0, 0, 0, 0],
+            [0.5, -0.7, 0.4, np.sqrt(0.1), 0, 0],
+            [0, 0, 0, 0, 1, 0],
+            [0.5, 0, 0.28, 0, 0.6, np.sqrt(0.3116)],
+        ]
+    )
+    corr = vectors @ vectors.T
+    np.fill_diagonal(corr, 1)
+    for order in permutations(range(5)):
+        score, new_order, parents = _core.search_orders(corr, 100, 8.338, list(order))
+        slow_score, slow_order, slow_parents = search_slowly(corr, 100, 8.338, list(order))
+        assert score == pytest.approx(slow_score) and new_order == slow_order
+        assert [set(p) for p in parents] == slow_parents
+
+
+def test_comes_to_an_end_with_many_samples():
+    """The score is so large that its rounding errors are, too. Variables 4 and 5 can change places again and again."""
+
+    cov = np.eye(6)
+    cov[4:, :4] = cov[:4, 4:] = 1
+    cov[4:, 4:] = 4 + 1e-4 + 1e-6 * np.eye(2)
+    corr = cov / np.sqrt(np.outer(np.diag(cov), np.diag(cov)))
+    np.fill_diagonal(corr, 1)
+    _, _, parents = _core.search_orders(corr, 10**9, np.log(10**9) + 2 * np.log(6), list(range(6)))
+    assert sum(map(len, parents)) == 9
+
+
 def test_finds_the_graph():
     adj_mat = gen_er_dag_adj_mat(20, 0.15)
     truth = dag_to_cpdag(nx.from_numpy_array(adj_mat, create_using=nx.DiGraph))
@@ -90,13 +125,26 @@ def test_restarts_find_better_graphs():
     assert num_wrong[20] < 0.5 * num_wrong[0], num_wrong
 
 
-def test_names():
+def test_nodes_are_positions():
     data = np.random.normal(size=(1000, 3))
     data[:, 1] += data[:, 0] + data[:, 2]
-    data = pd.DataFrame(data, columns=["a", "b", "c"])
-    assert set(search_orders(nx.empty_graph(3, create_using=nx.DiGraph), data).edges) == {(0, 1), (2, 1)}
-    start = nx.empty_graph(["c", "b", "a"], create_using=nx.DiGraph)
-    assert set(search_orders(start, data).edges) == {("a", "b"), ("c", "b")}
+    start = nx.empty_graph(3, create_using=nx.DiGraph)
+    assert set(search_orders(start, pd.DataFrame(data, columns=[1, 0, 2])).edges) == {(0, 1), (2, 1)}
+
+
+def test_wrong_arguments():
+    data = np.random.normal(size=(100, 3))
+    start = nx.empty_graph(3, create_using=nx.DiGraph)
+    with pytest.raises(ValueError, match="positions of the columns"):
+        search_orders(start, data[:, :2])
+    with pytest.raises(ValueError, match="larger than 0"):
+        search_orders(start, data, penalty=0)
+    data[0, 1] = np.nan
+    with pytest.raises(ValueError, match="missing values"):
+        search_orders(start, data)
+    data[:, 1] = 3
+    with pytest.raises(ValueError, match="constant"):
+        search_orders(start, data)
 
 
 def test_penalty():

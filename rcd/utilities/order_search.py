@@ -1,9 +1,9 @@
 """Search for a causal graph that fits Gaussian data better. It can also add and remove edges.
 
 An order of the variables determines a graph: the parents of a variable are chosen among the variables before it, one
-after the other, as long as that improves the score. The search moves one variable at a time to its best place in the
-order, until no move improves the score. Then it makes a few random changes and starts again. These ideas are from BOSS
-(Andrews et al., 2023) and FLOP (Wienöbst et al., 2025). The search itself is in ``src/order_search.rs``.
+after the other, as long as that improves the score (Teyssier and Koller, 2005). The search moves one variable at a time
+to its best place in the order, as in BOSS (Andrews et al., 2023), until no move improves the score. Then it makes a few
+random changes and starts again, as in FLOP (Wienöbst et al., 2025). The search itself is in ``src/order_search.rs``.
 """
 
 from __future__ import annotations
@@ -28,17 +28,17 @@ def search_orders(
 
     This is only for numbers with linear effects, that is, for data that suit ``fisher_z``. If effects are curved, or if
     numbers are codes for categories, it adds edges that do not exist. The search does not always find the best graph,
-    and with few variables the result can be worse than ``cpdag``.
+    and with few variables that have weak effects, the result can be worse than ``cpdag``.
 
     Parameters
     ----------
     cpdag : nx.DiGraph
-        The result of ``learn_and_get_cpdag``, where the search starts.
+        The result of ``learn_and_get_cpdag``, where the search starts. Its nodes are the positions of the columns.
     data : np.ndarray or pandas.DataFrame
-        The data that ``cpdag`` was learned from.
+        The data that ``cpdag`` was learned from. There must be no missing values.
     penalty : float, optional
-        By how much an edge has to increase twice the log-likelihood. A larger value leads to fewer edges. The default is
-        that of the extended BIC (Foygel and Drton, 2010), ``log(num_samples) + 2 * log(num_vars)``.
+        By how much an edge has to increase twice the log-likelihood, more than 0. A larger value leads to fewer edges.
+        The default is that of the extended BIC (Foygel and Drton, 2010), ``log(num_samples) + 2 * log(num_vars)``.
     num_restarts : int, optional
         How often to change the best order at random and search again, as FLOP does. The default is 20 for at most 400
         variables, and 0 for more, because it takes long then. The random changes are always the same.
@@ -49,18 +49,21 @@ def search_orders(
         The CPDAG of the best graph that was found, with the same nodes as ``cpdag``.
     """
 
-    columns = list(pd.DataFrame(data).columns)
     data = sanitize_data(data)
     num_samples, num_vars = data.shape
+    if set(cpdag) != set(range(num_vars)):
+        raise ValueError(f"The nodes of cpdag must be the positions of the columns of data, 0 to {num_vars - 1}.")
     if penalty is None:
         penalty = np.log(num_samples) + 2 * np.log(num_vars)
+    if penalty <= 0:
+        raise ValueError(f"penalty must be larger than 0, got {penalty}.")
     if num_restarts is None:
         num_restarts = 20 if num_vars <= 400 else 0
     corr = correlation_matrix(data)
-    nodes = columns if set(columns) == set(cpdag) else range(num_vars)
-    index = {node: i for i, node in enumerate(nodes)}
+    if not np.isfinite(corr).all():
+        raise ValueError("The data have missing values or a variable that is constant.")
 
-    order = [index[node] for node in nx.topological_sort(_find_dag(cpdag))]
+    order = list(nx.topological_sort(_find_dag(cpdag)))
     best_score, best_order, best_parents = _core.search_orders(corr, num_samples, penalty, order)
     rng = np.random.default_rng(0)
     for _ in range(num_restarts):
@@ -72,6 +75,6 @@ def search_orders(
         if score < best_score - 1e-6:  # not only because of rounding errors
             best_score, best_order, best_parents = score, order, parents
 
-    dag = nx.empty_graph(nodes, create_using=nx.DiGraph)
-    dag.add_edges_from((nodes[parent], nodes[i]) for i in range(num_vars) for parent in best_parents[i])
+    dag = nx.empty_graph(num_vars, create_using=nx.DiGraph)
+    dag.add_edges_from((parent, i) for i in range(num_vars) for parent in best_parents[i])
     return dag_to_cpdag(dag)

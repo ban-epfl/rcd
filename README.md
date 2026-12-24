@@ -107,13 +107,15 @@ better_cpdag = search_orders(cpdag, data)
   from 0.86 to 0.97 on average for simulated linear data with 20 to 1,000 variables, from 0.30 to 0.36 for data
   simulated from four networks from genetics, and from 0.39 to 0.45 for five real data sets with known answers.
 - **When not to use it:** if relations are curved, or if variables are categories. It then adds edges that do not exist.
-  With few variables, the result can also be worse. The search does not always find the best graph.
-- **Time:** with 1,000 samples, learning and searching together took less than a second for 100 variables, up to 5
-  seconds for 1,000, and up to 3 minutes for 10,000. Graphs with many edges take longer.
-- **Start:** with up to about 400 variables, a random order is as good a start as our CPDAG. With more variables, our
-  CPDAG is better, by 0.05 in F1.
+  The result can also be worse if there are few variables and their effects are weak: with 10 variables in a chain and
+  200 samples, the F1 score fell from 0.80 to 0.69. The search does not always find the best graph.
+- **Time:** with 1,000 samples and up to 4 neighbors on average, learning and searching together took less than a second
+  for 100 variables, and up to 6 seconds for 1,000. For 10,000 it was up to 3 minutes, but 13 if some variables have
+  very many neighbors. Up to 400 variables, the search is repeated 20 times, so 400 take almost as long as 1,000. More
+  samples also take longer: 3,000 such variables with 30,000 samples took up to 45 minutes.
 
-The idea to search over orders is from [BOSS](https://arxiv.org/abs/2310.17679), and the restarts are from
+The search over orders is an idea of [Teyssier and Koller (2005)](https://arxiv.org/abs/1207.1429). Moving variables to
+their best place in the order is from [BOSS](https://arxiv.org/abs/2310.17679), and the restarts are from
 [FLOP](https://arxiv.org/abs/2510.04970).
 
 ## Latent variables
