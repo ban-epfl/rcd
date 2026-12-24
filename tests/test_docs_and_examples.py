@@ -50,10 +50,24 @@ def run(blocks):
     return namespace
 
 
-@pytest.mark.parametrize("path", [README, DOCS / "index.md"], ids=lambda path: path.stem)
-def test_home_page(path, capsys):
-    run(read_code_blocks(path))
+def test_readme(capsys):
+    run(read_code_blocks(README))
     assert f"[('age', 'exercise'), ('exercise', 'age'), {EDGES}" in capsys.readouterr().out.splitlines()
+
+
+def test_home_page():
+    """The code next to the figures uses the data of the README, too."""
+
+    page = DOCS / "index.md"
+    short = [re.sub("<.*?>", "", code) for code in re.findall(r'<code class="py">(.*?)</code>', page.read_text("utf-8"))]
+    learn = """from rcd import l_marvel, link_stability
+
+def learn(part):
+    return rsl_d.learn_and_get_cpdag("fisher_z", part)
+"""
+    names = run([*read_code_blocks(README), *read_code_blocks(page), learn, *short])
+    assert len(short) == 8
+    assert names["time_order"] == [["age"], ["exercise"]]
 
 
 def test_links_from_readme_to_guides():

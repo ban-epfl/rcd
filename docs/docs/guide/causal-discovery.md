@@ -20,8 +20,7 @@ from the data, as a graph:
 Each row is a person. The numbers are simulated, and 0 is the average. The arrow from exercise to weight means that
 exercise is a direct cause of weight: if you change how much people exercise, their weight changes.
 
-The best way to find this out is an experiment. Causal discovery is for when you do not have one: you have measured
-things, but not changed any of them. Such data are called observational.
+The best way to find this out is an experiment. Causal discovery is for when you do not have one.
 
 ## Why correlations are not enough
 
@@ -45,8 +44,6 @@ no edge between them.
 
 ## Skeleton, CPDAG and PAG
 
-These are the three kinds of graphs that you can get:
-
 <div class="figures three-graphs">
 <figure>
 --8<-- "docs/figures/skeleton.svg"
@@ -60,16 +57,12 @@ These are the three kinds of graphs that you can get:
 </figure>
 <figure>
 --8<-- "docs/figures/pag.svg"
-<figcaption><strong>PAG,</strong> partial ancestral graph. For data in which a common cause may be missing. Here, nobody has measured the weight.<br>
+<figcaption><strong>PAG,</strong> partial ancestral graph. For data in which a common cause may be missing, here the weight.<br>
 <code>l_marvel.<wbr>learn_and_get_pag</code></figcaption>
 </figure>
 </div>
 
-Start with the CPDAG. Use the PAG if you think that something important is missing in your table. It is more careful,
-but slower to learn, and it says less.
-
-Partially directed means that some edges have no arrow. Acyclic means that no variable is a cause of itself, not even
-through others.
+Start with the CPDAG. Use the PAG if you think that something important is missing in your table.
 
 ## Why some edges have no direction
 
@@ -127,17 +120,14 @@ Each end of an edge has a mark. A circle means that the data cannot tell.
 - **Take it as a hypothesis, not as a proof.** The tests make mistakes, above all with few samples or weak effects.
 - **The rows have to be independent samples.** Time series and repeated measurements do not work.
 - **A missing common cause can lead to wrong edges,** unless you learn a PAG.
-
-Next: the [quickstart](quickstart.md).
+- **No variable can be a cause of itself,** not even through others. Selection bias is not allowed either.
 
 ## Read more
 
-- **Overview of causal discovery:** [Glymour, Zhang and Spirtes (2019)](https://doi.org/10.3389/fgene.2019.00524),
-  an introduction with examples.
-- **What causes and effects are, and how to estimate them:** [Pearl (2009)](https://doi.org/10.1214/09-SS057).
+- **Overview of causal discovery:** [Glymour, Zhang and Spirtes (2019)](https://doi.org/10.3389/fgene.2019.00524).
+- **Causes and effects:** [Pearl (2009)](https://doi.org/10.1214/09-SS057).
 - **Why several graphs fit the same data:** [Verma and Pearl (1990)](https://arxiv.org/abs/1304.1108).
-- **CPDAG:** [Andersson, Madigan and Perlman (1997)](https://doi.org/10.1214/aos/1031833662), who call it the essential
-  graph.
+- **CPDAG:** [Andersson, Madigan and Perlman (1997)](https://doi.org/10.1214/aos/1031833662).
 - **PAG:** [Zhang (2008)](https://www.jmlr.org/papers/v9/zhang08a.html).
 - **The method of this package:** [Mokhtarian, Elahi, Akbari and Kiyavash
-  (2025)](https://www.jmlr.org/papers/v26/24-0384.html). The [cookbook](cookbook.md) links to the paper of each algorithm.
+  (2025)](https://www.jmlr.org/papers/v26/24-0384.html).

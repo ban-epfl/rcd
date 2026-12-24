@@ -8,8 +8,7 @@ This page is for Python. The Julia package has [its own documentation](https://s
 pip install rcd matplotlib
 ```
 
-You need Python 3.11 or newer. Recursive Causal Discovery (RCD) itself does not need matplotlib, it is only for the
-picture below.
+You need Python 3.11 or newer. Matplotlib is only for the picture below.
 
 ## 2. Load your data
 
@@ -23,7 +22,7 @@ data = pd.read_csv("my_data.csv")
 
 Leave out names and IDs. If numbers are codes for categories, store them as text.
 
-To try it out, use these simulated data. All guides use them:
+Or use these simulated data, as all guides do:
 
 ```python
 import numpy as np
@@ -47,8 +46,7 @@ cpdag = rsl_d.learn_and_get_cpdag("auto", data)
 # variables are numbers, and straight lines describe their relations.
 ```
 
-- **`rsl_d`** is the fastest algorithm, and a good first choice. The [cookbook](cookbook.md) says when to
-  use another one.
+- **`rsl_d`** is the algorithm to start with. [When to use another one](cookbook.md)
 - **`"auto"`** chooses a conditional independence test (CI test) that suits the data. You can also
   [choose it yourself](ci-tests.md).
 - **`cpdag`** is a completed partially directed acyclic graph (CPDAG). It has an arrow
@@ -82,7 +80,7 @@ plt.show()
 Exercise and calories are direct causes of weight, and weight is a direct cause of blood pressure. The data cannot tell
 the direction between age and exercise. [Why?](causal-discovery.md#why-some-edges-have-no-direction)
 
-## 5. What next?
+## Next steps
 
 - **Some directions are missing?** [Tell RCD what you know](knowledge-and-stability.md), for example that age comes
   first.
