@@ -24,8 +24,8 @@ from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.utilities.utils import CiTest, sanitize_data
 
 
-MAX_CHI_SQUARE_CATEGORIES = 12
-"""``choose_ci_test`` does not choose ``chi_square`` if a variable has more categories than this."""
+MIN_SAMPLES_PER_CELL = 5
+"""``choose_ci_test`` only chooses ``chi_square`` if a typical table of two variables has this many samples per cell."""
 
 
 def is_d_separated(graph: nx.DiGraph, x: int, y: int, z: Iterable[int]) -> bool:
@@ -246,10 +246,11 @@ def additive_regression(
     ``cond_set``. Numbers may have any distribution, and their effects can be curves. A variable counts as categorical if
     it does not consist of numbers, or if it has only two values. Categories in few samples are merged in X and Y.
 
-    The test assumes that the effects of the variables add up, and it looks for changes of the average. It can miss
-    variables that only have an effect in combination with others, or that only change the spread. Two or more variables
-    in ``cond_set`` may interact in any way if they are categorical or have at most 6 different values, and if there are
-    enough samples of their combinations.
+    The test assumes that the effects of the variables add up, and that those of numbers do not jump. It looks for
+    changes of the average, so it can miss variables that only have an effect in combination with others, or that only
+    change the spread. It can also miss a rare category that is more common at both ends of the range of a number. Two or
+    more variables in ``cond_set`` may interact in any way if they are categorical or have at most 6 different values,
+    and if there are enough samples of their combinations.
 
     If ``return_p_value`` is ``True``, returns the p-value.
     """
@@ -311,7 +312,8 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | 
     The choice only depends on the variables and on how pairs of them are related. A variable counts as categorical if
     it does not consist of numbers, or if it has only two values.
 
-    1. ``chi_square`` if all variables have few different values: at most 12 if they are categorical, at most 6 otherwise.
+    1. ``chi_square`` if no numbers have more than 6 different values, and if there are at least ``5 * m**2`` samples,
+       where ``m`` is the number of different values that a variable has on average.
     2. ``additive_regression`` if some variables are categorical, or if a straight line does not describe the relation
        between two variables.
     3. ``fisher_z`` otherwise.
@@ -326,21 +328,23 @@ def choose_ci_test(data: np.ndarray | pd.DataFrame, significance_level: float | 
     """
 
     columns, names = read_columns(data), list(pd.DataFrame(data).columns)
-    num_vars = len(columns)
+    num_samples, num_vars = len(columns[0]), len(columns)
     if significance_level is None:
         significance_level = min(0.05, 2 / num_vars**2)
 
     are_numbers = np.array([is_number(column) for column in columns])
     num_values = np.array([len(np.unique(column)) for column in columns])
-    have_few_values = num_values <= np.where(are_numbers, MAX_CATEGORIES, MAX_CHI_SQUARE_CATEGORIES)
-    categorical, maybe_codes = np.flatnonzero(~are_numbers), np.flatnonzero(are_numbers & have_few_values)
+    categorical = np.flatnonzero(~are_numbers)
+    maybe_codes = np.flatnonzero(are_numbers & (num_values <= MAX_CATEGORIES))
 
-    if have_few_values.all():
+    if len(categorical) + len(maybe_codes) == num_vars and num_samples >= MIN_SAMPLES_PER_CELL * num_values.mean() ** 2:
         name, function = "chi_square", chi_square
-        reason = "all variables have few different values"
+        reason = "all variables have few different values for this number of samples"
     elif len(categorical) == num_vars:
         name, function = "additive_regression", additive_regression
-        reason = f"all variables are categorical, and {names[np.argmax(num_values)]!r} has {max(num_values)} categories"
+        reason = (
+            f"{num_values.mean():.1f} categories per variable are too many for chi_square with {num_samples} samples"
+        )
     elif len(categorical) > 0:
         name, function = "additive_regression", additive_regression
         reason = f"{len(categorical)} of {num_vars} variables are categorical, such as {names[categorical[0]]!r}"

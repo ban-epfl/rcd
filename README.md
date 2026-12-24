@@ -169,7 +169,8 @@ skeleton = rsl_d.learn_and_get_skeleton("auto", data)
 This also works with `learn_and_get_cpdag` and `learn_and_get_pag`. It prints which test it chose and why. For the data
 above it is `fisher_z`, "because all variables are numbers, and straight lines describe their relations". The rule is:
 
-1. If all variables have few different values (categories at most 12, numbers at most 6), use `chi_square`.
+1. If all variables have few different values, use `chi_square`. Numbers can have at most 6, and there have to be at
+   least `5 * m**2` rows if a variable has `m` different values on average. For 10 categories, that is 500 rows.
 2. If some variables are categorical, or if a straight line does not describe the relation between two variables, use
    `additive_regression`.
 3. Otherwise use `fisher_z`.
@@ -188,24 +189,28 @@ The tests are in `rcd.utilities.ci_tests`:
 | Data | Test | Notes |
 | --- | --- | --- |
 | Numbers with linear relations | `fisher_z` or `pearsonr` | They can miss relations like a U-shape, or relations that a few extreme values hide. If the effects of Z are curved, they find dependencies that do not exist. |
-| Categories, at most about 12 per variable | `chi_square` or `g_sq` | They compare X and Y within every combination of values of Z, so they need several samples for each. Otherwise they find dependencies that do not exist. |
-| Numbers with curved relations or extreme values, counts, more categories, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Much slower than the others: learning a graph of 30 variables takes seconds, and memory grows with the square of the number of variables, to a few GB for 1,000. |
+| Categories, with enough rows (see above) | `chi_square` or `g_sq` | They compare X and Y within every combination of values of Z, so they need several samples for each. Otherwise they are not reliable. |
+| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Much slower than the others: learning a graph of 30 variables takes seconds, and one of 100 variables with many edges can take about a minute. Memory grows with the square of the number of variables, to a few GB for 1,000. |
 | The true causal graph, to check an algorithm | `get_perfect_ci_test(adj_mat)` | Reads the answers from the graph and makes no mistakes. |
 
 No CI test works for all data ([Shah and Peters, 2020](https://doi.org/10.1214/19-AOS1857)), so `"auto"` can be wrong
 too. Look at your variables first:
 
 - `additive_regression` looks for changes of the average. It can miss a variable that only changes the spread of
-  another, or that only has an effect in combination with others.
+  another, or that only has an effect in combination with others. It can also miss that something rare, such as an
+  illness, is more common at both very low and very high values of a number. Rare means in less than about 10% of 1,000
+  rows, or 3% of 10,000.
 - It finds dependencies that do not exist if the effects of Z do not add up. For example, Z contains the price and the
   number of items, and X and Y both depend on their product. Or Z contains age and sex, and the effect of age on X and Y
-  differs between men and women. The same can happen if Z changes the spread of both X and Y, if many values of X or Y
-  are cut off at a lowest or highest value, or if X or Y is a yes/no variable with two strong causes in Z.
+  differs between men and women. The same can happen if the effect of a number in Z jumps at one value, such as
+  the effect of age at 18, if Z changes the spread of both X and Y, if many values of X or Y are cut off at a lowest or
+  highest value, or if X or Y is a yes/no variable with two strong causes in Z.
 - If you know that the relations are linear, use `fisher_z`, also for skewed numbers, rating scales, and causes that are
   0 or 1. `"auto"` often chooses another test for these. In our simulations with 1,000 to 5,000 samples, its F1 score was
   then 0.02 to 0.07 lower on average, and the share of correct edge directions was up to 0.2 lower.
-- No test is reliable for two values that are so rare that you would expect them in the same row less than once. A
-  single coincidence then looks like a strong dependence.
+- No test is reliable for two values that are so rare that you would expect them in the same row only about once or
+  less, such as two values that each occur in 10 of 100 rows. A few coincidences, or a single one for even rarer values,
+  then look like a strong dependence.
 - Rows have to be independent samples. For time series or repeated measurements, no test in this package is valid.
 - Rows with missing values have to be removed or filled in first.
 

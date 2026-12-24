@@ -113,6 +113,12 @@ def test_effects_of_outliers_and_rare_categories(generate):
     assert np.mean([is_dependent() for _ in range(40)]) < 0.1
 
 
+def test_a_level_far_from_the_others_stays_a_level():
+    counts = [[360, 120, 120], [120, 80, 0], [120, 0, 80]]
+    data = np.array([0, 1, 6])[np.repeat(np.indices((3, 3)).reshape(2, -1), np.ravel(counts), axis=1).T]
+    assert not additive_regression(0, 1, [], data)
+
+
 def test_two_separate_groups_of_values_are_not_outliers():
     """X and Y are only related within the smaller group, which is far away from the other one."""
 
@@ -158,6 +164,56 @@ def test_units_and_order_do_not_matter():
     assert additive_regression(0, 1, [2], 1e6 * data - 7, return_p_value=True) == pytest.approx(p_value)
 
 
+def test_every_combination_equally_often():
+    """This is what a designed experiment looks like. There is not the slightest dependence."""
+
+    data = np.indices((13, 13)).reshape(2, -1).T.astype(str)
+    assert additive_regression(0, 1, [], data, return_p_value=True) > 0.9
+
+
+def test_nothing_is_left_of_a_variable_that_is_known():
+    """X is a temperature in Celsius, Z the same in Fahrenheit, and Y has nothing to do with it."""
+
+    rng = np.random.default_rng(0)
+    celsius = rng.normal(20, 5, 1000)
+    departments = rng.choice([f"department {i}" for i in range(8)], 1000)
+    data = pd.DataFrame({"celsius": celsius, "department": departments, "fahrenheit": 1.8 * celsius + 32})
+    assert additive_regression(0, 1, [2], data, return_p_value=True) > 0.05
+
+
+def test_order_of_rows_does_not_matter():
+    """Z has balanced levels, for which most functions of the ranks are combinations of the others."""
+
+    rng = np.random.default_rng(0)
+    z = np.repeat([-1, 0, 1], 40)
+    data = np.column_stack([z**2 + 0.25 * rng.normal(size=120), z**2 + 0.25 * rng.normal(size=120), z])
+    p_values = [additive_regression(0, 1, [2], rng.permutation(data), return_p_value=True) for _ in range(20)]
+    assert min(p_values) > 0.05
+    assert p_values == pytest.approx([p_values[0]] * 20)
+
+    # one of the three most frequent categories is merged with the rare ones
+    data = np.column_stack([np.repeat(list("abcdef"), [16, 16, 16, 5, 5, 2]), rng.integers(3, size=60)])
+    p_values = [additive_regression(0, 1, [], rng.permutation(data), return_p_value=True) for _ in range(20)]
+    assert p_values == pytest.approx([p_values[0]] * 20)
+
+
+def test_levels_can_have_any_effect():
+    rng = np.random.default_rng(0)
+    level = np.repeat(np.arange(5), 12)
+    data = np.array([0, 2, -1, 2, 0])[level, None] + 0.5 * rng.normal(size=(60, 3))
+    data[:, 2] = level
+    assert additive_regression(0, 1, [2], data, return_p_value=True) > 0.05
+
+
+def test_functions_of_other_variables_add_nothing():
+    rng = np.random.default_rng(0)
+    group = np.arange(40) % 8
+    x, noise = rng.normal(size=(2, 40))
+    data = np.column_stack([x, 0.45 * x + noise, group % 2, group // 2, group**1.4])
+    p_value = additive_regression(0, 1, [2, 3], data, return_p_value=True)
+    assert additive_regression(0, 1, [2, 3, 4], data, return_p_value=True) == pytest.approx(p_value)
+
+
 @pytest.mark.parametrize("transform", [lambda x: x, np.exp])
 def test_effects_may_add_up_on_either_scale(transform):
     """Skewed variables with linear effects, and exponentials of Gaussian variables. One scale alone fails for one."""
@@ -201,6 +257,16 @@ def test_too_few_samples_mean_no_evidence():
         assert additive_regression(0, 1, list(range(2, 2 + num_given)), data, return_p_value=True) > 0.9
 
 
+def test_large_blocks_need_more_samples():
+    """With 12 numbers in Z, 100 samples are not enough for the 15 columns of X and those of Y."""
+
+    rng = np.random.default_rng(0)
+    data = pd.DataFrame(rng.normal(size=(100, 14)))
+    for column in (0, 1):
+        data[column] = rng.permutation(np.arange(100) % 16).astype(str)
+    assert additive_regression(0, 1, list(range(2, 14)), data, return_p_value=True) > 0.9
+
+
 def test_markov_boundaries():
     """In A -> C <- B and C -> D, A and B are only in each other's Markov boundary because of C."""
 
@@ -240,6 +306,8 @@ def test_read_columns():
             read_columns(pd.DataFrame({"income": np.append(numbers, bad_value)}))
     with pytest.raises(ValueError, match="'country' has the same value in all rows"):
         read_columns(pd.DataFrame({"number": numbers, "country": "Switzerland"}))
+    with pytest.raises(ValueError, match="'id' has the same value in all rows"):
+        read_columns(pd.DataFrame({"id": 10**18 + np.arange(50)}))  # these are the same number as floats
     with pytest.raises(ValueError, match="'id' has 100 categories in 100 rows"):
         read_columns(pd.DataFrame({"id": [f"person {i}" for i in range(100)]}))
 
@@ -253,3 +321,11 @@ def test_find_curve():
         return [x, 3 - x + rng.normal(size=200), 2 * x, *rng.standard_cauchy((2, 200))]
 
     assert sum(find_curve(straight_lines()) is not None for _ in range(300)) < 10
+
+
+def test_find_curve_with_few_rows():
+    """The ranks of a rating with equally frequent values are a straight line, and there are few other functions."""
+
+    x, rating = np.linspace(0, 6, 15), np.repeat([1.0, 2.0, 3.0], 5)
+    assert set(find_curve([x, np.exp(x), rating])) == {0, 1}
+    assert set(find_curve([rating, x, np.exp(x)])) == {1, 2}

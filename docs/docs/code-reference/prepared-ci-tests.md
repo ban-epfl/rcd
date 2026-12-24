@@ -35,6 +35,11 @@ spearman.prepare = prepare_spearman
       show_root_heading: false
       show_root_toc_entry: false
 
+::: rcd.additive_regression
+    options:
+      show_root_heading: false
+      show_root_toc_entry: false
+
 ::: rcd.discrete
     options:
       show_root_heading: false

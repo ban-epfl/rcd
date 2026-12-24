@@ -215,13 +215,19 @@ def test_choose_ci_test():
 
     chosen = choose_ci_test(rounded)
     assert chosen.function is chi_square
-    assert str(chosen) == ("chi_square with significance level 0.05, because all variables have few different values.")
+    assert str(chosen) == (
+        "chi_square with significance level 0.05, because all variables have few different values for this number of "
+        "samples."
+    )
     assert not chosen(0, 2, [], rounded)
 
-    many_categories = rounded.assign(b=data["b"].round(1)).astype(str)
-    chosen = choose_ci_test(many_categories)
-    assert str(chosen).startswith("additive_regression with significance level 0.05, because all variables are categ")
-    assert f"and 'b' has {many_categories['b'].nunique()} categories." in str(chosen)
+    # categories need more samples if a typical variable has many of them, but not for a single such variable
+    categories = np.random.default_rng(0).integers([20, *[4] * 9], size=(200, 10)).astype(str)
+    assert choose_ci_test(categories).function is chi_square
+    assert str(choose_ci_test(categories[:100])) == (
+        "additive_regression with significance level 0.02, because 5.6 categories per variable are too many for "
+        "chi_square with 100 samples."
+    )
 
 
 def test_automatic_choice_accepts_columns_of_any_type():

@@ -55,12 +55,14 @@ class PreparedAdditiveRegression(PreparedCiTest):
             # Outliers and rare categories are not tested, but they can have effects. So a block starts with the columns
             # that are tested, followed by the ones that are only conditioned on.
             if is_number(column):
-                columns = _expand(column)
-                block, num_tested = _orthogonalize(columns, _standardize(column)[:, None])
+                columns, only_given = _expand(column), _standardize(column)[:, None]
+                values, codes = np.unique(column, return_inverse=True)
+                if len(values) <= MAX_CATEGORIES:
+                    self.categories[v] = codes
+                    only_given = np.eye(len(values))[codes]
+                block, num_tested = _orthogonalize(columns, only_given)
                 self.responses.append((columns[:, :2].T @ block[:, :num_tested])[:, :, None])
                 self.num_curve_responses.append(1)
-                if len(np.unique(column)) <= MAX_CATEGORIES:
-                    self.categories[v] = np.unique(column, return_inverse=True)[1]
             else:
                 indicators, rare_indicators = _indicators(column)
                 block, num_tested = _orthogonalize(indicators, rare_indicators)
@@ -94,11 +96,11 @@ class PreparedAdditiveRegression(PreparedCiTest):
 
         x_block, other_blocks = blocks[0], blocks[1 : len(others) + 1]
         given = np.concatenate([*blocks[len(others) + 1 :], np.empty(0, dtype=int)])
-        dof = len(self.columns) - 1 - num_given - len(given)
+        cholesky = np.linalg.cholesky(corr[np.ix_(given, given)])
+        whitening = np.linalg.inv(cholesky)
+        # columns that are combinations of others do not count
+        dof = len(self.columns) - 1 - num_given - np.sum(np.diag(cholesky) > 1e-4)
         log_p_values = np.zeros(len(others))
-        if dof <= 0:
-            return log_p_values
-        whitening = np.linalg.inv(np.linalg.cholesky(corr[np.ix_(given, given)]))
 
         # variables whose blocks have the same shape are tested at once
         shapes = [(*self.responses[v].shape, self.num_curve_responses[v]) for v in others]
@@ -177,15 +179,18 @@ def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
 
     columns = []
     for name, column in pd.DataFrame(data).infer_objects().items():
-        num_values = column.nunique()
         if (column.isna() | column.isin([np.inf, -np.inf])).any():
             raise ValueError(f"Column {name!r} has missing or infinite values. Remove those rows or fill them.")
+        is_numeric = pd.api.types.is_numeric_dtype(column)
+        if is_numeric:
+            column = column.astype(float)
+        num_values = column.nunique()
         if num_values < 2:
             raise ValueError(f"Column {name!r} has the same value in all rows. Leave it out.")
-        if pd.api.types.is_numeric_dtype(column) and num_values > 2:
-            columns.append(column.to_numpy(dtype=float))
+        if is_numeric and num_values > 2:
+            columns.append(column.to_numpy())
         elif num_values <= max(MAX_CATEGORIES, len(column) / MIN_GROUP_SIZE):
-            columns.append(pd.factorize(column)[0])
+            columns.append(pd.factorize(column, sort=True)[0])
         else:
             raise ValueError(
                 f"Column {name!r} has {num_values} categories in {len(column)} rows, which is too many. Leave it out "
@@ -261,15 +266,16 @@ def _ranks(columns: np.ndarray) -> np.ndarray:
 def _rank_functions(ranks: np.ndarray, max_polynomials: int = 20) -> np.ndarray:
     """Return normal scores, and polynomials of the ranks.
 
-    There are more polynomials for more samples, so that they can follow finer curves.
+    There are more polynomials for more samples, so that they can follow finer curves. With two or more, some function
+    is not a straight line, whatever the values are.
     """
 
-    num_polynomials = min(round(len(ranks) ** 0.4 / 2), max_polynomials)
+    num_polynomials = min(max(round(len(ranks) ** 0.4 / 2), 2), max_polynomials)
     return np.column_stack([ndtri(ranks), legvander(2 * ranks - 1, num_polynomials)[:, 1:]])
 
 
 def _limit_outliers(column: np.ndarray) -> np.ndarray:
-    """Move values that are separated from all others by a large gap to the edge of that gap.
+    """Move values that are separated from all others by a large gap to one step after the last value before that gap.
 
     Such values are usually errors or codes for missing values, and a few of them can hide a relation. The gap is large
     if the first value after it is more than 5 times as far from the median as the last one before it. The values after
@@ -282,7 +288,8 @@ def _limit_outliers(column: np.ndarray) -> np.ndarray:
     for limit in distances[:-1][is_edge]:
         outliers = column[np.abs(column - median) > limit]
         if len(outliers) <= (0.25 if len(np.unique(outliers)) <= MAX_CATEGORIES else 0.05) * len(column):
-            return np.clip(column, median - limit, median + limit)
+            step = limit - max(distances[distances < 0.99 * limit], default=0)
+            return np.clip(column, median - limit - step, median + limit + step)
     return column
 
 
@@ -321,8 +328,14 @@ def _orthogonalize(columns: np.ndarray, *more_columns: np.ndarray) -> tuple[np.n
 
     all_columns, num_samples = np.hstack([columns, *more_columns]), len(columns)
     q, r = np.linalg.qr(all_columns - all_columns.mean(axis=0))
-    is_new = np.abs(np.diag(r)) > 1e-9 * np.sqrt(num_samples)
-    return q[:, is_new] * np.sqrt(num_samples), int(np.sum(is_new[: columns.shape[1]]))
+    kept = np.arange(r.shape[1])
+    while True:
+        rotation, r_kept = np.linalg.qr(r[:, kept])
+        is_new = np.abs(np.diag(r_kept)) > 1e-9 * np.sqrt(num_samples)
+        if is_new.all():
+            return q @ rotation * np.sqrt(num_samples), np.sum(kept < columns.shape[1])
+        # the result for the columns after the first one that is not new is arbitrary, so they have to wait
+        kept = np.delete(kept, np.argmin(is_new))
 
 
 def _log_p_value(
@@ -387,17 +400,19 @@ def _log_f_test(log_unexplained: np.ndarray, num_predictors: int, num_responses:
     """
 
     p, q = num_predictors, num_responses
+    # With fewer than p + q, predictors and responses overlap even if they are independent. With only a few more, the
+    # approximation finds far too many dependencies.
+    if dof < 1.5 * (p + q):
+        return np.zeros(log_unexplained.shape)
     root = np.sqrt((p**2 * q**2 - 4) / (p**2 + q**2 - 5)) if p**2 + q**2 > 5 else 1
     dof = root * (dof - (p + q + 1) / 2) - p * q / 2 + 1
-    if dof <= 0:
-        return np.zeros(log_unexplained.shape)
     log_lambda = np.minimum(log_unexplained / root, -1e-16)
-    f_statistic = np.expm1(-log_lambda) * dof / (p * q)
+    p_values = fdtrc(p * q, dof, np.expm1(-log_lambda) * dof / (p * q))
 
     # very small p-values underflow, but the search for Markov boundaries has to compare them
     a, b = dof / 2, p * q / 2
     log_tail = a * log_lambda + (b - 1) * np.log(-np.expm1(log_lambda)) - np.log(a) - betaln(a, b)
-    return np.where(log_tail < -600, log_tail, np.log(np.maximum(fdtrc(p * q, dof, f_statistic), 1e-300)))
+    return np.where(p_values < 1e-250, log_tail, np.log(np.maximum(p_values, 1e-250)))
 
 
 def _combine(log_p_values: np.ndarray) -> np.ndarray:
