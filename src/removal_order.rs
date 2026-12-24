@@ -244,8 +244,8 @@ pub fn markov_boundaries_along(
         let critical = if k > 0 { *keep_critical.get(k - 1).unwrap_or(&f64::INFINITY) } else { 0.0 };
         let start = (0..k).filter(|&j| row[j].powi(2) > critical.powi(2) * sums[j]).collect();
         let left = corr.as_array().slice_move(s![..=k, ..=k]);
-        let is_inflated: Vec<bool> = sums[..=k].iter().map(|&inflation| inflation > min_inflation).collect();
-        let chosen = search(left, k, start, &is_inflated, add_critical, keep_critical);
+        let can_choose = |j: usize| sums[k] > min_inflation || sums[j] > min_inflation;
+        let (chosen, _) = search(left, k, start, can_choose, add_critical, keep_critical);
         let mut mb: Vec<usize> = chosen.into_iter().map(|j| order[n - 1 - j]).collect();
         mb.sort_unstable();
         boundaries.push(mb);

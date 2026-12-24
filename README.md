@@ -239,7 +239,7 @@ The tests are in `rcd.utilities.ci_tests`:
 | --- | --- | --- |
 | Numbers with linear relations | `fisher_z` or `pearsonr` | They can miss relations like a U-shape, or relations that a few extreme values hide. If the effects of Z are curved, they find dependencies that do not exist. |
 | Categories, with enough rows (see above) | `chi_square` or `g_sq` | They compare X and Y within every combination of values of Z, so they need several samples for each. Otherwise they are not reliable. |
-| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Much slower than the others: with 1,000 samples and one core, `rsl_d` took 1 s for 30 variables, 5 to 9 s for 100 and 30 to 75 s for 300, and with `fisher_z` less than 0.1 s. Graphs with many edges take longer. Memory grows with the square of the number of variables, to a few GB for 1,000. |
+| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Slower than the others: with 1,000 rows and sparse graphs, `rsl_d` takes about 1 s for 100 variables and a minute for 1,000 on one core. Graphs with many edges take a few times as long. Memory grows with the square of the number of variables. For 1,000 it is about 1 GB, and 7 GB with 10,000 rows. |
 | The true causal graph, to check an algorithm | `get_perfect_ci_test(adj_mat)` | Reads the answers from the graph and makes no mistakes. |
 
 No CI test works for all data ([Shah and Peters, 2020](https://doi.org/10.1214/19-AOS1857)), so `"auto"` can be wrong

@@ -148,8 +148,12 @@ impl DiscreteBoundarySearch {
         *chosen = left.into_iter().map(|i| chosen[i]).collect();
     }
 
-    fn for_each_target(&self, boundaries: &mut [Vec<usize>], work: impl Fn(usize, &mut Vec<usize>) + Sync) {
-        threads::for_each(boundaries.iter_mut().enumerate(), |(target, boundary)| work(target, boundary));
+    fn for_each_target(
+        &self,
+        boundaries: &mut [Vec<usize>],
+        work: impl Fn(usize, &mut Vec<usize>) + Sync,
+    ) -> PyResult<()> {
+        threads::for_each_interruptible(boundaries.iter_mut().enumerate(), |(target, boundary)| work(target, boundary))
     }
 
     fn first_run(&self, target: usize, candidates: Vec<usize>) -> Vec<usize> {
@@ -165,12 +169,12 @@ impl DiscreteBoundarySearch {
         self.shrink(target, chosen);
     }
 
-    fn run(&self) -> Vec<Vec<usize>> {
+    fn run(&self) -> PyResult<Vec<Vec<usize>>> {
         let num_vars = self.table.columns.len();
         let mut boundaries = vec![Vec::new(); num_vars];
         self.for_each_target(&mut boundaries, |target, chosen| {
             *chosen = self.first_run(target, (0..num_vars).filter(|&v| v != target).collect());
-        });
+        })?;
 
         let mut near = boundaries.clone();
         for (target, boundary) in boundaries.iter().enumerate() {
@@ -182,8 +186,8 @@ impl DiscreteBoundarySearch {
             candidates.sort_unstable();
             candidates.dedup();
             self.second_run(target, chosen, candidates);
-        });
-        boundaries
+        })?;
+        Ok(boundaries)
     }
 }
 
@@ -198,7 +202,7 @@ impl DiscreteBoundarySearch {
     }
 
     /// The Markov boundary that the search finds for each variable.
-    fn find_all(&self, py: Python) -> Vec<Vec<usize>> {
+    fn find_all(&self, py: Python) -> PyResult<Vec<Vec<usize>>> {
         py.detach(|| self.run())
     }
 

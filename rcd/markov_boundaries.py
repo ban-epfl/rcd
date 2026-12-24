@@ -5,6 +5,9 @@ They start from the correlation matrix or from numbered values, so that these ar
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+
 import numpy as np
 from scipy.special import ndtri
 
@@ -42,8 +45,8 @@ def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int) -> np.ndarray
         critical = fisher_z_critical_value(num_samples, num_vars - 2, 1 / num_vars**2)
         result = strong_partial_correlations_if_regular(corr, critical)
         if result is not None:
-            start, inflation = result
-            is_inflated = inflation > min_inflation_to_search(num_samples, num_vars)
+            start = [np.flatnonzero(row).tolist() for row in result[0]]
+            is_inflated = (result[1] > min_inflation_to_search(num_samples, num_vars)).tolist()
     return local_search_gaussian(corr, local_search_critical_values(corr, num_samples), start, is_inflated)
 
 
@@ -88,18 +91,66 @@ def local_search_critical_values(
 def local_search_gaussian(
     corr: np.ndarray,
     critical: tuple[np.ndarray, np.ndarray],
-    start: np.ndarray | None = None,
-    is_inflated: np.ndarray | None = None,
+    start: list[list[int]] | None = None,
+    is_inflated: list[bool] | None = None,
 ) -> np.ndarray:
     """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix and the critical values.
 
-    ``start`` is a boolean matrix whose row ``i`` has the variables that are already chosen for variable ``i`` when the
-    search starts. The search only connects two variables if ``is_inflated`` is true for one of them, by default all.
+    ``start[i]`` has the variables that are already chosen for variable ``i`` when the search starts, by default none.
+    The search only connects two variables if ``is_inflated`` is true for one of them, by default for all.
     """
 
-    chosen = [[]] * len(corr) if start is None else [np.flatnonzero(row).tolist() for row in start]
-    is_inflated = [True] * len(corr) if is_inflated is None else is_inflated.tolist()
-    return symmetric_matrix(_core.local_markov_boundaries(corr, *critical, chosen, is_inflated))
+    variables = range(len(corr))
+    searches = _core.search_markov_boundaries(corr, variables, variables, *critical, start, is_inflated)
+    return symmetric_matrix([boundary for boundary, _ in searches])
+
+
+class MarkovBoundarySearches:
+    """Searches for Markov boundaries among some of the variables, which are remembered.
+
+    A search that starts from nothing does not change if we leave out variables that it never added. So the next
+    searches among other variables are often known already. This is not true for a search that starts from total
+    conditioning, since that depends on all variables.
+
+    Parameters
+    ----------
+    search : Callable
+        ``search(targets, variables)`` searches for the Markov boundary of each target when only ``variables`` exist. It
+        returns pairs of the Markov boundary, and of all variables that were in it at some point.
+    """
+
+    def __init__(self, search: Callable[[Sequence[int], Sequence[int]], list[tuple[list[int], list[int]]]]) -> None:
+        self.search = search
+        # The searches for each target, with sets of variables as the bits of a number: those that did not exist, those
+        # that were in the Markov boundary at some point, and the Markov boundary.
+        self.known: dict[int, list[tuple[int, int, set[int]]]] = defaultdict(list)
+
+    def find(self, targets: Sequence[int], variables: Sequence[int]) -> dict[int, set[int]]:
+        """Return what the search for each target finds when only ``variables`` exist."""
+
+        exist = _to_bits(variables)
+        not_exist = ~exist
+        boundaries = {}
+        for target in targets:
+            known = self.known[target]
+            for i, (missing, ever_chosen, boundary) in enumerate(known):
+                if not exist & missing and not ever_chosen & not_exist:
+                    boundaries[target] = boundary
+                    known.insert(0, known.pop(i))  # the next question is probably similar
+                    break
+
+        new_targets = [target for target in targets if target not in boundaries]
+        for target, (boundary, ever_chosen) in zip(new_targets, self.search(new_targets, variables)):
+            boundaries[target] = set(boundary)
+            self.known[target].append((not_exist, _to_bits(ever_chosen), boundaries[target]))
+        return boundaries
+
+
+def _to_bits(variables: Sequence[int]) -> int:
+    bits = 0
+    for var in variables:
+        bits |= 1 << int(var)  # the integers of NumPy only have 64 bits
+    return bits
 
 
 def discrete_boundary_search(values: np.ndarray, sig_level: float | None = None) -> _core.DiscreteBoundarySearch:
