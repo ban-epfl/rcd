@@ -1,4 +1,4 @@
-name: Publish docs to sepehrelahi.com/rcd
+name: Publish docs to rcdpackage.com
 on:
   push:
     branches: [main]

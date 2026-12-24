@@ -9,7 +9,7 @@ The algorithms find a variable that can be removed without changing the rest of 
 it, and repeat on the remaining variables. The problem gets smaller with every step, so they need fewer conditional
 independence (CI) tests, with smaller conditioning sets.
 
-- Documentation, with guides and the code reference: <https://sepehrelahi.com/rcd/>
+- Documentation, with guides and the code reference: <https://rcdpackage.com/>
 - Source code: <https://github.com/ban-epfl/rcd>
 
 ## Install
@@ -48,7 +48,7 @@ The result is a [networkx](https://networkx.org) graph whose nodes are the colum
 
 - **One direction:** `('exercise', 'weight')` is an edge `exercise -> weight`. Exercise is a direct cause of weight.
 - **Both directions:** `('age', 'exercise')` and `('exercise', 'age')` are one edge without a direction. The data fit
-  both, so you need [other knowledge](https://sepehrelahi.com/rcd/guide/knowledge-and-stability/) to decide.
+  both, so you need [other knowledge](https://rcdpackage.com/guide/knowledge-and-stability/) to decide.
 
 If you only need the edges, use `learn_and_get_skeleton`. Without column names, for example for a NumPy array, node `i`
 is the variable in column `i`.
@@ -65,7 +65,7 @@ them. `"auto"` chooses one of these, and prints which one and why:
 | Curved relations, extreme values, counts, categories with fewer rows, or numbers and categories together | `"additive_regression"`, which is slower: about a minute for 1,000 variables |
 
 Numbers count as amounts. If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as text.
-See [Choose a CI test and prepare the data](https://sepehrelahi.com/rcd/guide/ci-tests/) for the details, missing values,
+See [Choose a CI test and prepare the data](https://rcdpackage.com/guide/ci-tests/) for the details, missing values,
 and the significance level.
 
 ## Which algorithm?
@@ -81,25 +81,25 @@ A latent variable is a common cause that is not in the data. A diamond consists 
 variable, and a third cause that is adjacent to both.
 
 The other three algorithms of the paper are also in the package: `rsl_w`, `marvel` and `rol_hc`. In our tests, none of
-them was better than `rsl_d` overall. See the [code reference](https://sepehrelahi.com/rcd/reference/).
+them was better than `rsl_d` overall. See the [code reference](https://rcdpackage.com/reference/).
 
 ## What else it can do
 
-- **[Use what you already know](https://sepehrelahi.com/rcd/guide/knowledge-and-stability/):** the order in time, and
+- **[Use what you already know](https://rcdpackage.com/guide/knowledge-and-stability/):** the order in time, and
   edges that must or cannot exist.
-- **[Show how stable each edge is](https://sepehrelahi.com/rcd/guide/knowledge-and-stability/#how-stable-is-each-edge):**
+- **[Show how stable each edge is](https://rcdpackage.com/guide/knowledge-and-stability/#how-stable-is-each-edge):**
   `link_stability` learns the graph from many random parts of the data, and counts.
-- **[Improve the graph](https://sepehrelahi.com/rcd/guide/graphs/#search-for-a-better-graph):** `search_orders`
+- **[Improve the graph](https://rcdpackage.com/guide/graphs/#search-for-a-better-graph):** `search_orders`
   corrects edges, for numbers with linear relations.
-- **[Allow latent variables](https://sepehrelahi.com/rcd/guide/graphs/#graphs-with-latent-variables):** the result of
+- **[Allow latent variables](https://rcdpackage.com/guide/graphs/#graphs-with-latent-variables):** the result of
   `l_marvel` shows where there may be hidden common causes.
-- **[Continue in other packages](https://sepehrelahi.com/rcd/guide/graphs/#use-the-graph-in-other-packages),** for
+- **[Continue in other packages](https://rcdpackage.com/guide/graphs/#use-the-graph-in-other-packages),** for
   example to estimate the size of an effect with DoWhy.
-- **[Work with missing values](https://sepehrelahi.com/rcd/guide/ci-tests/#missing-values),** if the relations are
+- **[Work with missing values](https://rcdpackage.com/guide/ci-tests/#missing-values),** if the relations are
   linear.
-- **[Learn large graphs](https://sepehrelahi.com/rcd/guide/advanced/):** with `"fisher_z"` and 1,000 samples, `rsl_d`
+- **[Learn large graphs](https://rcdpackage.com/guide/advanced/):** with `"fisher_z"` and 1,000 samples, `rsl_d`
   takes seconds for 1,000 variables, and less than a minute for 10,000.
-- **[Use your own CI test](https://sepehrelahi.com/rcd/guide/advanced/#your-own-ci-test),** which can be any function.
+- **[Use your own CI test](https://rcdpackage.com/guide/advanced/#your-own-ci-test),** which can be any function.
 
 ## What it cannot do
 
