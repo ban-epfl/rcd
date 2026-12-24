@@ -129,6 +129,43 @@ functions about directions or paths, such as `nx.ancestors`, on a PAG.
 This does the same CI tests as `learn_and_get_skeleton`. If their results contradict each other, you still get a PAG that
 belongs to at least one causal graph with latent variables.
 
+## How stable is each link?
+
+The learned graph does not show which of its links were a close call. `link_stability` learns the graph 200 times from
+random resamples of your data, and counts how often it finds each link and each direction:
+
+```python
+from rcd.stability import link_stability
+
+learn = partial(rsl_d.learn_and_get_cpdag, ci_test)
+table = link_stability(learn, data, replace=True)  # replace=True is only for fisher_z and pearsonr
+print(table.head())
+```
+
+| a | b | link | `---` | `-->` | `<--` |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 26 | 1.0 | 0.005 | 0.985 | 0.01 |
+
+The most frequent links come first. This row says that all graphs link variables 2 and 26, and that 98.5% of the
+graphs have the edge `2 --> 26`. It works in the same way with every algorithm, and with `learn_and_get_skeleton` and
+`learn_and_get_pag`.
+
+In our simulations with `rsl_d` and 20 variables, more than 99% of the links with a share of at least 95% were real. Of
+the links that one run on all the data found, but fewer than half of the resamples, at most 44% were real.
+
+- **The shares are not probabilities.** They show how much a link depends on the samples that you happen to have. A
+  mistake that all resamples have in common, for example because of a latent variable, can have a share of 100%.
+- **Leave out `replace=True` with other CI tests.** It draws as many samples as you have, and some of them several
+  times, which is known as the bootstrap. To a CI test, repeated samples look like new evidence. In a simulation with
+  two independent variables, a test at level 5% found a dependence in 16% of these resamples with `fisher_z`, and in 61%
+  with `additive_regression`. By default, each resample is therefore a random two thirds of your samples, without
+  repeats. The false alarms then stay at about 5%, but weak links have lower shares. For `fisher_z` and `pearsonr`, the
+  larger number of samples was worth more than the false alarms.
+- **Choose the CI test only once.** With `"auto"`, different resamples could get different tests. Choose the test with
+  all the data instead, and pass `choose_ci_test(data)` from `rcd.utilities.ci_tests` as `ci_test`.
+- **Use more cores** with `link_stability(learn, data, num_processes=8)`. In a script, this has to be inside
+  `if __name__ == "__main__":`.
+
 ## Algorithms
 
 Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, data, ...)` and

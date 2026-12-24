@@ -13,6 +13,7 @@ The functions they work with:
 
 - [Edge directions](code-reference/orientation.md), from a skeleton to a CPDAG
 - [Edge directions with latent variables](code-reference/pag.md), from a skeleton to a PAG
+- [Stability of the links](code-reference/stability.md), how often each link is found in random parts of the data
 - [CI tests](code-reference/ci-tests.md), for numeric and categorical data, and the automatic choice between them
 - [Prepared CI tests](code-reference/prepared-ci-tests.md), which make the algorithms fast, and can do that for your own tests
 - [Data generation](code-reference/data-generation.md), random graphs and synthetic data

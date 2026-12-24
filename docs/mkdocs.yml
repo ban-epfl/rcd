@@ -45,6 +45,7 @@ nav:
       - ROL-HC: code-reference/rol-hc.md
       - Edge directions: code-reference/orientation.md
       - Edge directions with latent variables: code-reference/pag.md
+      - Stability of the links: code-reference/stability.md
       - CI tests: code-reference/ci-tests.md
       - Prepared CI tests: code-reference/prepared-ci-tests.md
       - Data generation: code-reference/data-generation.md
