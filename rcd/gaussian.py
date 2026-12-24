@@ -108,7 +108,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         return order
 
     def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
-        return improve_directions(dag, self._parent_gains, len(self.data), fixed)
+        return improve_directions(dag, self._parent_gains, self.num_samples, fixed)
 
     def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
         """Return what each candidate adds as another parent of ``var``, see ``ParentGains``.
@@ -117,7 +117,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         we count it as more than one parameter.
         """
 
-        num_samples = len(self.data)
+        num_samples = self.num_samples
         if SAMPLES_PER_PARENT * (len(parents) + 1) > num_samples:
             return np.full((2, len(candidates)), np.nan)
         between_parents = self.corr[np.ix_(parents, parents)] + NOISE_VARIANCE * np.eye(len(parents))

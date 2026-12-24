@@ -181,3 +181,12 @@ def test_own_ci_test_with_missing_values():
     skeleton = rsl_d.learn_and_get_skeleton(own_test, data, compute_mb_gaussian)
     assert set(skeleton.edges) == {(0, 1), (1, 2)}
     assert type(prepare_ci_test(own_test, data)) is PreparedCiTest
+
+
+def test_score_has_the_number_of_samples_of_the_tests():
+    rng = np.random.default_rng(0)
+    data = remove_at_random(rng.normal(size=(1000, 1)) + rng.normal(size=(1000, 3)), 0.3, rng)
+    prepared = prepare_ci_test(fisher_z, data)
+    assert count_samples(data) < 600
+    expected = -count_samples(data) * np.log(1 - prepared.corr[0, 1] ** 2)
+    assert prepared._parent_gains(0, [], [1])[0, 0] == pytest.approx(expected)
