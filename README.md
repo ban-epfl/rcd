@@ -50,10 +50,10 @@ precision, recall, f1 = f1_score_edges(true_skeleton, skeleton, return_only_f1=F
 print(f"Precision {precision:.2f}, recall {recall:.2f}, F1 {f1:.2f}")
 ```
 
-To use your own data, pass a pandas DataFrame or a NumPy array with one row per sample and one column per variable. The
-result is a [networkx](https://networkx.org) graph whose nodes are the column names of the DataFrame. If you pass an
-array, or a DataFrame without names, node `i` is the variable in column `i`. To get an adjacency matrix, with the names
-as labels:
+To use your own data, pass a pandas DataFrame or a NumPy array with one row per sample and one column per variable. If
+you don't know which CI test suits your data, pass `"auto"` as `ci_test`, see [below](#ci-tests). The result is a
+[networkx](https://networkx.org) graph whose nodes are the column names of the DataFrame. If you pass an array, or a
+DataFrame without names, node `i` is the variable in column `i`. To get an adjacency matrix, with the names as labels:
 
 ```python
 adjacency_matrix = nx.to_pandas_adjacency(skeleton)
@@ -157,6 +157,8 @@ one run on all the data found, but fewer than half of the resamples, at most 34%
   mistake that all resamples have in common, for example because of a latent variable, can have a share of 100%.
 - **Use more cores** with `bootstrap(learn, data, num_processes=8)`. In a script, this has to be inside
   `if __name__ == "__main__":`.
+- **Choose the CI test only once.** With `"auto"`, different resamples could get different tests. Choose the test with
+  all the data instead, and pass `choose_ci_test(data)` from `rcd.utilities.ci_tests` as `ci_test`.
 - **Few samples.** A resample repeats some rows and leaves out about 37% of them. With fewer than about twice as many
   samples as variables, pass `compute_mb_gaussian_local`, see [Large problems](#large-problems).
 
@@ -190,12 +192,60 @@ skeleton = rsl_w.learn_and_get_skeleton(ci_test, data, clique_num=3)
 
 ## CI tests
 
+All algorithms ask the same kind of question many times: are X and Y independent given Z? The CI test answers it from
+the data, so it has to suit the data. If you don't know which one does, use `"auto"`:
+
+```python
+skeleton = rsl_d.learn_and_get_skeleton("auto", data)
+```
+
+This also works with `learn_and_get_cpdag` and `learn_and_get_pag`. It prints which test it chose and why. For the data
+above it is `fisher_z`, "because all variables are numbers, and straight lines describe their relations". The rule is:
+
+1. If all variables have few different values, use `chi_square`. Numbers can have at most 6, and there have to be at
+   least `5 * m**2` rows if a variable has `m` different values on average. For 10 categories, that is 500 rows.
+2. If some variables are categorical, or if a straight line does not describe the relation between two variables, use
+   `additive_regression`.
+3. Otherwise use `fisher_z`.
+
+A variable is categorical if it does not consist of numbers, or if it has only two values. Other numbers count as
+amounts. If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as text.
+
+The significance level is `2 / n**2` for `n` variables, but at most 0.05. The choice only depends on the data and is
+always the same for the same data. To see it without learning a graph, or to set the significance level yourself, use
+`choose_ci_test(data, significance_level=0.01)`. Its result is a CI test that you can pass to the algorithms.
+
+### Which test for my data?
+
 The tests are in `rcd.utilities.ci_tests`:
 
-- `fisher_z` and `pearsonr` test for zero partial correlation, for Gaussian data.
-- `chi_square`, `g_sq`, `freeman_tuckey`, `modified_log_likelihood`, `neyman` and `cressie_read` are for discrete data.
-- `get_perfect_ci_test(adj_mat)` returns a test that reads the answers from the true causal graph, which is useful to
-  check an algorithm without statistical errors.
+| Data | Test | Notes |
+| --- | --- | --- |
+| Numbers with linear relations | `fisher_z` or `pearsonr` | They can miss relations like a U-shape, or relations that a few extreme values hide. If the effects of Z are curved, they find dependencies that do not exist. |
+| Categories, with enough rows (see above) | `chi_square` or `g_sq` | They compare X and Y within every combination of values of Z, so they need several samples for each. Otherwise they are not reliable. |
+| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Much slower than the others: learning a graph of 30 variables takes seconds, and one of 100 variables with many edges can take about a minute. Memory grows with the square of the number of variables, to a few GB for 1,000. |
+| The true causal graph, to check an algorithm | `get_perfect_ci_test(adj_mat)` | Reads the answers from the graph and makes no mistakes. |
+
+No CI test works for all data ([Shah and Peters, 2020](https://doi.org/10.1214/19-AOS1857)), so `"auto"` can be wrong
+too. Look at your variables first:
+
+- `additive_regression` looks for changes of the average. It can miss a variable that only changes the spread of
+  another, or that only has an effect in combination with others. It can also miss that something rare, such as an
+  illness, is more common at both very low and very high values of a number. Rare means in less than about 10% of 1,000
+  rows, or 3% of 10,000.
+- It finds dependencies that do not exist if the effects of Z do not add up. For example, Z contains the price and the
+  number of items, and X and Y both depend on their product. Or Z contains age and sex, and the effect of age on X and Y
+  differs between men and women. The same can happen if the effect of a number in Z jumps at one value, such as
+  the effect of age at 18, if Z changes the spread of both X and Y, if many values of X or Y are cut off at a lowest or
+  highest value, or if X or Y is a yes/no variable with two strong causes in Z.
+- If you know that the relations are linear, use `fisher_z`, also for skewed numbers, rating scales, and causes that are
+  0 or 1. `"auto"` often chooses another test for these. In our simulations with 1,000 to 5,000 samples, its F1 score was
+  then 0.02 to 0.07 lower on average, and the share of correct edge directions was up to 0.2 lower.
+- No test is reliable for two values that are so rare that you would expect them in the same row only about once or
+  less, such as two values that each occur in 10 of 100 rows. A few coincidences, or a single one for even rarer values,
+  then look like a strong dependence.
+- Rows have to be independent samples. For time series or repeated measurements, no test in this package is valid.
+- Rows with missing values have to be removed or filled in first.
 
 You can also write your own: any function `ci_test(x, y, cond_set, data)` that returns `True` if columns `x` and `y` of
 the NumPy array `data` are independent given the columns in the list `cond_set`.
@@ -210,6 +260,8 @@ All algorithms start from the Markov boundary of every variable. How these are f
   the other.
 - For discrete data, `compute_mb_discrete` does a similar search. If a variable has more than 256 different values, the
   Gaussian functions are used.
+- `additive_regression` does this search as well. So does `fisher_z` if `"auto"` chose it and there are fewer than 20
+  samples per variable, because the search is more accurate then. It makes `rol_hc` much slower.
 - For your own CI tests, the Gaussian functions are used as well. If your data are not Gaussian, pass your own function
   as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test, but it conditions on all other
   variables at once, which only works for a small number of variables.
@@ -244,9 +296,9 @@ print(skeleton.edges)  # [(0, 2), (1, 2)]
 
 ## Examples
 
-The [`examples`](https://github.com/ban-epfl/rcd/tree/main/examples) folder has a script for each algorithm, and
-one for edge directions. Clone the repository and run, for example, `python examples/rsl/rsl_d_demo.py`. The RSL-W
-example also needs matplotlib.
+The [`examples`](https://github.com/ban-epfl/rcd/tree/main/examples) folder has a script for each algorithm, one for
+edge directions, and one for data with numbers and categories. Clone the repository and run, for example,
+`python examples/rsl/rsl_d_demo.py`. The RSL-W example also needs matplotlib.
 
 ## Contributing
 

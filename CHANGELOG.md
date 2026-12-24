@@ -21,6 +21,10 @@
 - `rcd.bootstrap.bootstrap` learns the graph from many resamples of the data, and returns how often it finds each link and
   each direction.
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
+- `additive_regression`, a CI test for numbers with any distribution, categories, and any mix of them. It can follow
+  curves, and it finds Markov boundaries itself.
+- All algorithms accept `"auto"` as `ci_test`. It chooses between `fisher_z`, `chi_square` and `additive_regression` and
+  prints the choice and the reason. `choose_ci_test` makes the same choice without learning a graph.
 
 ### Changed
 - If the data are a DataFrame with column names, these names are the nodes of the learned graph. Before, the nodes were

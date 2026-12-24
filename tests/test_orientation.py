@@ -5,9 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ground_truth import find_cpdag, random_graphs
+from ground_truth import find_cpdag, gen_mixed_data, random_graphs
 from rcd import marvel, rol_hc, rsl_d, rsl_w
-from rcd.utilities.ci_tests import fisher_z
+from rcd.utilities.ci_tests import additive_regression, fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.orientation import _find_dag, dag_to_cpdag, orient_skeleton
 from rcd.utilities.utils import get_clique_number
@@ -94,6 +94,14 @@ def test_with_gaussian_data(name):
         num_wrong += np.triu(is_wrong | is_wrong.T).sum()
         num_edges += adj_mat.sum()
     assert num_wrong < 0.2 * num_edges
+
+
+@pytest.mark.parametrize("ci_test", ["auto", additive_regression])
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_with_numbers_and_text(name, ci_test):
+    module, arguments = ALGORITHMS[name]
+    cpdag = module.learn_and_get_cpdag(ci_test, gen_mixed_data(), **arguments)
+    assert set(cpdag.edges) == {("x", "z"), ("y", "z"), ("z", "w")}
 
 
 def test_cpdag_of_a_dag():
