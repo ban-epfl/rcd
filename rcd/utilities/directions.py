@@ -85,10 +85,10 @@ class _DirectionSearch:
     def find_better_parents(self, var: int) -> set[int] | None:
         """Return the best parents of ``var`` among its neighbors, or ``None`` if the current ones are good enough.
 
-        We start with all neighbors as children, and turn one after another into a parent. In each step, we take the
-        neighbor that improves the score most, among those that are not a descendant of a remaining child, which would
-        cause a cycle. The best parents are those after the best step. If there is only one parent, it often makes no
-        difference which neighbor that is, so we look for the best two at first.
+        We start with all neighbors as children, except for parents that have to stay. Then we turn one after another
+        into a parent. In each step, we take the neighbor that improves the score most, among those that are not a
+        descendant of a remaining child, which would cause a cycle. The best parents are those after the best step. A
+        single new parent often makes no difference or looks worse than before, so we look for the best two at first.
         """
 
         def gain(v: int, parents: list[int], parent: int) -> np.ndarray:
@@ -115,9 +115,12 @@ class _DirectionSearch:
         # these have to stay parents, or we do not know what is lost, and then their ancestors have to stay parents too
         staying = {u for u in current if (u, var) in self.fixed or np.isnan(losses[u][0])}
         parents = [u for u in current if u in staying or descendants[u] & staying]
+        num_staying = len(parents)
         # what is gained by all changes so far, compared with the current parents
         others = [u for u in current if u not in parents]
         total = -sum((gain(var, parents + others[:i], u) - losses[u] for i, u in enumerate(others)), np.zeros(2))
+        if np.isnan(total[0]):
+            return None
         best_parents, best_improvement = None, 0.0
         while True:
             improvement = self.find_improvement(total, var, set(parents) ^ set(current))
@@ -128,8 +131,8 @@ class _DirectionSearch:
                 return best_parents
             gains = find_gains(parents, candidates)
             scores = gains[0] - gains[1]
-            if not parents:
-                scores += [find_best_score([u]) for u in candidates]
+            if len(parents) == num_staying and len(candidates) > 1:
+                scores += [find_best_score([*parents, u]) for u in candidates]
             if np.isnan(scores).all():
                 return best_parents
             best = np.nanargmax(scores)
@@ -153,9 +156,14 @@ class _DirectionSearch:
         """Return how much the score improves, beyond what noise can explain, if ``changed`` neighbors of ``var`` do.
 
         Noise can make a graph with a wrong direction fit better than the true one, and more so if the graph has more
-        parameters. The search also takes the best of all ways to change so many edges at a variable. So we subtract a
-        bound on the noise (Laurent and Massart, 2000, Lemma 1). A wrong change exceeds it with a probability of about
-        ``exp(-t)`` at most, which is ``1 / sqrt(num_samples)`` for all of them together.
+        parameters. The search also takes the best of all ways to change so many edges at one variable. That can be
+        ``var`` or a changed neighbor, so we count the ways for the one with the most edges. We subtract a bound on the
+        noise (Laurent and Massart, 2000, Lemma 1). A wrong change exceeds it with a probability of about ``exp(-t)`` at
+        most, which is ``1 / sqrt(num_samples)`` for all of them together.
+
+        There is an exception: reversing an edge between two variables that both have other parents can remove about as
+        many parameters as it adds, and then the bound is too small. This matters for discrete data if the edge is not
+        in the true graph. A bound for the sum of both numbers gave worse directions on average, so we do not use it.
         """
 
         log_likelihood, num_parameters = gain

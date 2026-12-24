@@ -142,7 +142,7 @@ def test_parents_of_one_variable():
 
 
 def test_one_better_parent():
-    """The truth is 3 -> 2 -> 1 -> 0. At the start, 2 is an effect of 1, but 0 should not become a cause together with 2."""
+    """The truth is 3 -> 2 -> 1 -> 0. At the start, 2 is an effect of 1. The effect 0 should not become a cause, too."""
 
     np.random.seed(2308)
     prepared = prepare_ci_test(fisher_z, gaussian_data(nx.DiGraph([(3, 2), (2, 1), (1, 0)]), 1000))
@@ -187,17 +187,17 @@ def test_fixed_edges_are_not_reversed():
     assert num_reversed > 20
 
 
-def test_other_parents_are_found_next_to_a_fixed_one():
-    """Variable 5 is an effect of 0 and has a stronger relation with it than the fixed parent 1."""
+def test_two_parents_are_found_next_to_a_fixed_one():
+    """Variable 0 says if the sum of 1, 2 and 3 is odd, so two of them alone say nothing. Variable 4 is an effect."""
 
     rng = np.random.default_rng(2308)
-    data = rng.normal(size=(5000, 6))
-    data[:, 0] += 0.9 * (data[:, 2] + data[:, 3])
-    data[:, 5] += 0.8 * data[:, 0]
-    data[:, 1] = 0.6 * data[:, 0] + 3 * data[:, 4] + 0.3 * data[:, 1]
-    start = nx.DiGraph([(4, 1), (1, 0), (0, 2), (0, 3), (0, 5)])
-    dag = prepare_ci_test(fisher_z, data).improve_directions(start, fixed=[(1, 0)])
-    assert set(dag.pred[0]) == {1, 2, 3}
+    start = nx.DiGraph([(1, 0), (0, 2), (0, 3), (0, 4)])
+    for _ in range(20):
+        causes = rng.integers(2, size=(1000, 3))
+        var = (causes.sum(axis=1) + (rng.random(1000) < 0.1)) % 2
+        effect = (var + (rng.random(1000) < 0.1)) % 2
+        prepared = prepare_ci_test(g_sq, np.column_stack([var, causes, effect]))
+        assert _DirectionSearch(start, prepared._parent_gains, 1000, fixed=[(1, 0)]).find_better_parents(0) == {1, 2, 3}
 
 
 @pytest.mark.parametrize(
