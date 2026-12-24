@@ -1,0 +1,193 @@
+"""Draw the figures of the documentation. Run `python docs/figures.py` after a change.
+
+The pages include the SVG files as text, so that the colors in `extra.css` apply to them. The graphs and the correlations
+come from the data of the quickstart.
+"""
+
+import re
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from rcd import BackgroundKnowledge, l_marvel, rsl_d
+from rcd.rsl.rsl_d import _RSLDiamondFree
+
+FOLDER = Path(__file__).parent / "figures"
+POSITIONS = {
+    "age": (46, 16),
+    "exercise": (46, 74),
+    "calories": (150, 74),
+    "weight": (98, 132),
+    "blood_pressure": (98, 190),
+}
+HALF_HEIGHT = 13
+PANEL = 230  # width and height of a scatter plot
+
+
+def quickstart_data():
+    rng = np.random.default_rng(0)
+    data = pd.DataFrame(rng.normal(size=(1000, 5)), columns=["age", "exercise", "calories", "weight", "blood_pressure"])
+    data["exercise"] -= data["age"]
+    data["weight"] += data["calories"] - data["exercise"]
+    data["blood_pressure"] += data["weight"]
+    return data
+
+
+def save(name, label, width, height, shapes):
+    svg = f'<svg class="figure" viewBox="0 0 {width} {height}" role="img" aria-label="{label}">{"".join(shapes)}</svg>\n'
+    (FOLDER / f"{name}.svg").write_text(svg, encoding="utf-8")
+
+
+def half_width(variable):
+    return len(variable) * 3.7 + 10
+
+
+def end_of_edge(a, b):
+    """Return where the edge between a and b leaves the box of a."""
+
+    (x, y), (x2, y2) = POSITIONS[a], POSITIONS[b]
+    dx, dy = x2 - x, y2 - y
+    share = min((half + 2) / abs(d) for half, d in ((half_width(a), dx), (HALF_HEIGHT, dy)) if d)
+    return np.array([x + dx * share, y + dy * share])
+
+
+def draw_edge(start, end, marks="--", css=""):
+    """Draw an edge with a mark at each end: "-", ">" for an arrowhead or "o" for a circle."""
+
+    direction = (end - start) / np.linalg.norm(end - start)
+    side = np.array([-direction[1], direction[0]])
+    line, shapes = [start, end], []
+    for i, (tip, inwards) in enumerate(((start, direction), (end, -direction))):
+        if marks[i] == ">":
+            corners = [tip, tip + 9 * inwards + 4 * side, tip + 9 * inwards - 4 * side]
+            shapes.append(f'<polygon class="tip" points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in corners)}"/>')
+            line[i] = tip + 6 * inwards
+        elif marks[i] == "o":
+            x, y = tip + 4 * inwards
+            shapes.append(f'<circle class="circle" cx="{x:.1f}" cy="{y:.1f}" r="3.6"/>')
+            line[i] = tip + 7.6 * inwards
+    (x, y), (x2, y2) = line
+    return f'<line class="edge {css}" x1="{x:.1f}" y1="{y:.1f}" x2="{x2:.1f}" y2="{y2:.1f}"/>' + "".join(shapes)
+
+
+def draw_graph(name, label, edges, now=None, gone=(), without=()):
+    """Edges are pairs of variables with their marks. `now` is being removed, `gone` were removed before."""
+
+    shapes = []
+    for (a, b), marks in edges.items():
+        css = "now" if now in (a, b) and not {a, b} & set(gone) else ""
+        shapes.append(draw_edge(end_of_edge(a, b), end_of_edge(b, a), marks, css))
+    for variable, (x, y) in POSITIONS.items():
+        if variable in without:
+            continue
+        css, half = "now" if variable == now else "gone" if variable in gone else "", half_width(variable)
+        shapes.append(
+            f'<g class="node {css}"><rect x="{x - half:.1f}" y="{y - HALF_HEIGHT}" width="{2 * half:.1f}" '
+            f'height="{2 * HALF_HEIGHT}" rx="{HALF_HEIGHT}"/><text x="{x}" y="{y + 4.5}">{variable}</text></g>'
+        )
+    save(name, label, 196, 206, shapes)
+
+
+def cpdag_marks(cpdag):
+    return {(a, b): "--" if cpdag.has_edge(b, a) else "->" for a, b in cpdag.edges if (b, a) not in cpdag.edges or a < b}
+
+
+def draw_graphs(data):
+    learner = _RSLDiamondFree("fisher_z", data)
+    order, names = learner.run(), list(data.columns)
+    edges = [(names[i], names[j]) for i, j in learner.skeleton.edges]
+    for step, var in enumerate(order[:-1]):
+        gone = [names[i] for i in order[:step]]
+        known = {edge: "--" for edge in edges if {names[var], *gone} & set(edge)}
+        draw_graph(f"step-{step + 1}", f"Step {step + 1}: {names[var]} is removed", known, names[var], gone)
+
+    skeleton = rsl_d.learn_and_get_skeleton("fisher_z", data)
+    draw_graph("skeleton", "The skeleton", {edge: "--" for edge in skeleton.edges})
+
+    cpdag = rsl_d.learn_and_get_cpdag("fisher_z", data)
+    marks = cpdag_marks(cpdag)
+    draw_graph("cpdag", "The CPDAG", marks)
+    draw_graph("age-first", "The same graph with age -> exercise", {**marks, ("age", "exercise"): "->"})
+    draw_graph("exercise-first", "The same graph with exercise -> age", {**marks, ("age", "exercise"): ">-"})
+
+    knowledge = BackgroundKnowledge(time_order=[["age"], ["exercise", "calories", "weight", "blood_pressure"]])
+    known = rsl_d.learn_and_get_cpdag("fisher_z", data, background_knowledge=knowledge)
+    draw_graph("known", "The graph with the order in time", cpdag_marks(known))
+
+    pag = l_marvel.learn_and_get_pag("fisher_z", data.drop(columns="weight"))
+    marks = {(a, b): pag[b][a]["mark"] + pag[a][b]["mark"] for a, b in pag.to_undirected().edges}
+    draw_graph("pag", "The PAG without the weight", marks, without=["weight"])
+
+    for name, marks in {"cause": "->", "latent": ">>", "not-a-cause": "o>", "unknown": "oo"}.items():
+        ends = "".join(f'<text class="end" x="{x}" y="14.5">{variable}</text>' for variable, x in (("a", 7), ("b", 83)))
+        save(f"mark-{name}", name, 90, 20, [ends, draw_edge(np.array([17.0, 10]), np.array([73.0, 10]), marks)])
+
+
+def draw_panel(name, label, x, y, x_label, y_label, line=None):
+    """Draw a scatter plot, and optionally a line through it."""
+
+    limits = [(values.min() - 0.06 * np.ptp(values), values.max() + 0.06 * np.ptp(values)) for values in (x, y)]
+
+    def scale(x, y):
+        left, bottom = ((values - low) / (high - low) for values, (low, high) in zip((x, y), limits, strict=True))
+        return 22 + left * (PANEL - 24), (1 - bottom) * (PANEL - 24) + 2
+
+    dots = "".join(f"M{px:.0f} {py:.0f}h0" for px, py in zip(*scale(x, y), strict=True))
+    shapes = [
+        f'<path class="axis" d="M22 2V{PANEL - 22}H{PANEL - 2}"/><path class="dots" d="{dots}"/>',
+        f'<text class="axis-label" x="{PANEL / 2 + 10}" y="{PANEL - 5}">{x_label}</text>',
+        f'<text class="axis-label" transform="translate(13 {PANEL / 2 - 10}) rotate(-90)">{y_label}</text>',
+    ]
+    if line is not None:
+        points = " ".join(f"{px:.1f},{py:.1f}" for px, py in zip(*scale(*line), strict=True))
+        shapes.append(f'<polyline class="trend" points="{points}"/>')
+    save(name, label, PANEL, PANEL, shapes)
+
+
+def draw_correlations(data):
+    """Two variables before and after subtracting what the weight explains."""
+
+    def without_weight(variable):
+        return data[variable] - np.polyval(np.polyfit(data["weight"], data[variable], 1), data["weight"])
+
+    for a, b in (("age", "blood_pressure"), ("exercise", "calories")):
+        for name, x, y in (("all", data[a], data[b]), ("same-weight", without_weight(a), without_weight(b))):
+            print(f"{a} and {b}, {name}: correlation {np.corrcoef(x, y)[0, 1]:.2f}")
+            x, y = x.to_numpy()[:400], y.to_numpy()[:400]
+            ends = np.array([x.min(), x.max()])
+            line = ends, np.polyval(np.polyfit(x, y, 1), ends)
+            draw_panel(f"{a}-{name}", f"{a} and {b}, {name}", x, y, a, b, line)
+
+
+def draw_kinds_of_data():
+    """One example for each kind of data in the guide about CI tests."""
+
+    rng = np.random.default_rng(1)
+    x, noise = rng.normal(size=250), rng.normal(size=250)
+    jitter_x, jitter_y = rng.uniform(-0.3, 0.3, size=(2, 250))
+    ends = np.linspace(x.min(), x.max(), 60)
+    group = rng.integers(0, 3, size=250)
+    answer = np.where(rng.random(250) < 0.65, group, rng.integers(0, 3, size=250))
+    draw_panel("data-linear", "Points around a straight line", x, x + 0.6 * noise, "number", "number", (ends, ends))
+    draw_panel("data-curved", "Points around a curve", x, x**2 + 0.6 * noise, "number", "number", (ends, ends**2))
+    draw_panel("data-categories", "Points in nine groups", group + jitter_x, answer + jitter_y, "category", "category")
+    draw_panel("data-mixed", "Points in three groups", group + jitter_x, group + 0.6 * noise, "category", "number")
+
+
+def draw_with_networkx():
+    """Run the code of the quickstart, and keep its picture."""
+
+    page = (FOLDER.parent / "docs/guide/quickstart.md").read_text(encoding="utf-8")
+    plt.figure(figsize=(6, 4), layout="constrained")
+    exec("\n".join(re.findall(r"```python\n(.*?)```", page, re.DOTALL)).replace("plt.show()", ""), {})
+    plt.savefig(FOLDER.parent / "docs/assets/quickstart.png", dpi=200)
+
+
+if __name__ == "__main__":
+    FOLDER.mkdir(exist_ok=True)
+    draw_graphs(quickstart_data())
+    draw_correlations(quickstart_data())
+    draw_kinds_of_data()
+    draw_with_networkx()
