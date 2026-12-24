@@ -3,7 +3,7 @@
 ## Large problems
 
 - **Cores.** RCD uses all cores. To use fewer, set the environment variable `OMP_NUM_THREADS`.
-- **GPU.** With at least two rows per variable, most of the time goes into the correlation matrix and its inverse. RCD
+- **Graphics card (GPU).** With at least two rows per variable, most of the time goes into the correlation matrix and its inverse. RCD
   computes large ones on an NVIDIA GPU, if you have one and [PyTorch](https://pytorch.org) is installed. It uses double
   precision, in which consumer GPUs are much slower than data center GPUs.
 - **Memory.** The correlation matrix of 20,000 variables takes 3.2 GB. Besides the data, RCD needs about twice as much
@@ -13,7 +13,8 @@
 
 ## Test an algorithm on simulated data
 
-With simulated data, you know the true graph. This is how we did it in the paper:
+With simulated data, you know the true graph. This is how we did it in the paper. The F1 score combines the share of the
+true edges that were found (recall) with the share of the found edges that are true (precision):
 
 ```python
 from functools import partial
@@ -47,11 +48,12 @@ wrong_edges = nx.to_numpy_array(cpdag) != nx.to_numpy_array(dag_to_cpdag(true_da
 print(np.triu(wrong_edges | wrong_edges.T).sum(), "wrong edges")
 ```
 
-For graphs with latent variables, `mag_to_pag(dag_to_mag(true_dag, observed))` from `rcd.utilities.pag` is the true PAG
-of the variables in the list `observed`.
+For graphs with latent variables, `mag_to_pag(dag_to_mag(true_dag, observed))` from `rcd.utilities.pag` is the true
+partial ancestral graph (PAG) of the variables in the list `observed`.
 
-To see what an algorithm does without the mistakes of a CI test, use `get_perfect_ci_test`. It reads the answers from
-the true graph. The values in the data do not matter then, only the number of columns:
+To see what an algorithm does without the mistakes of a conditional independence test (CI test), use
+`get_perfect_ci_test`. It reads the answers from the true graph. The values in the data do not matter then, only the
+number of columns:
 
 ```python
 from rcd.utilities.ci_tests import get_perfect_ci_test
@@ -70,8 +72,9 @@ If your data are not Gaussian, you also have to pass a function that finds the M
 ## Markov boundaries
 
 All algorithms start from the Markov boundary of every variable. This is the smallest set of variables that makes it
-independent of all others: its direct causes and effects, and the other causes of its effects. How the boundaries are
-found depends on the CI test:
+independent of all others: its direct causes and effects, and the other causes of its effects
+([Pellet and Elisseeff, 2008](https://www.jmlr.org/papers/v9/pellet08a.html), who call it the Markov blanket). How the
+boundaries are found depends on the CI test:
 
 - For `fisher_z` and `pearsonr`, `compute_mb_gaussian_local` searches for the variables that matter, one after the
   other. With at least two rows per variable, it starts from the result of `compute_mb_gaussian`, which tests every pair

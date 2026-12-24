@@ -1,4 +1,4 @@
-"""Run the code in the README, which is also the home page of the documentation, in the guides, and the examples."""
+"""Run the code in the README, on the home page of the documentation, in the guides, and the examples."""
 
 import re
 import runpy
@@ -21,8 +21,11 @@ DOCS = ROOT / "docs/docs"
 EXAMPLES = sorted((ROOT / "examples").rglob("*.py"))
 
 EDGES = "('exercise', 'weight'), ('calories', 'weight'), ('weight', 'blood_pressure')]"
-# some of the lines that the code of each guide prints
+# how some of the lines start that the code of each guide prints
 OUTPUT = {
+    "causal-discovery": [],
+    "cookbook": [],
+    "quickstart": ["Chosen CI test: fisher_z"],
     "advanced": ["Precision 1.00, recall 1.00, F1 1.00", "0 wrong edges"],
     "ci-tests": [f"[('age', 'exercise'), {EDGES}"],
     "graphs": [f"[{EDGES}", "[('age', 'exercise')]", "age o-o exercise", "calories o-> blood_pressure"],
@@ -47,8 +50,9 @@ def run(blocks):
     return namespace
 
 
-def test_readme(capsys):
-    run(read_code_blocks(README))
+@pytest.mark.parametrize("path", [README, DOCS / "index.md"], ids=lambda path: path.stem)
+def test_home_page(path, capsys):
+    run(read_code_blocks(path))
     assert f"[('age', 'exercise'), ('exercise', 'age'), {EDGES}" in capsys.readouterr().out.splitlines()
 
 
@@ -58,16 +62,18 @@ def test_links_from_readme_to_guides():
     for page, anchor in links:
         headings = re.findall("^#+ (.*)$", (DOCS / f"{page}.md").read_text(encoding="utf-8"), re.MULTILINE)
         assert anchor in ["", *(re.sub(r"\W+", "-", heading.lower()).strip("-") for heading in headings)]
-    assert {page for page, _ in links} == {f"guide/{name}" for name in OUTPUT}
+    assert {page for page, _ in links} <= {f"guide/{name}" for name in OUTPUT}
 
 
+@pytest.mark.filterwarnings("ignore:FigureCanvasAgg is non-interactive")
 @pytest.mark.parametrize("page", sorted((DOCS / "guide").glob("*.md")), ids=lambda path: path.stem)
 def test_guide(page, capsys):
     """The guides use the data of the quickstart in the README."""
 
+    matplotlib.use("agg")
     run(read_code_blocks(README) + read_code_blocks(page))
     lines = capsys.readouterr().out.splitlines()
-    assert all(line in lines for line in OUTPUT[page.stem])
+    assert all(any(line.startswith(start) for line in lines) for start in OUTPUT[page.stem])
 
 
 def test_own_fast_ci_test():
