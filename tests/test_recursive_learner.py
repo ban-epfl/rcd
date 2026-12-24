@@ -228,7 +228,7 @@ def test_markov_boundary_matrix_can_have_any_type_and_is_not_modified(name):
 
 def test_markov_boundary_matrix_must_be_symmetric():
     with pytest.raises(ValueError, match="symmetric"):
-        _Marvel(fisher_z, np.zeros((5, 3)), lambda _: np.triu(np.ones((3, 3)), k=1))
+        _Marvel(fisher_z, np.eye(5, 3), lambda _: np.triu(np.ones((3, 3)), k=1))
 
 
 @pytest.mark.parametrize("name", LEARNERS)

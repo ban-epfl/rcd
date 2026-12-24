@@ -13,6 +13,7 @@ import pandas as pd
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import MIN_SAMPLES_PER_VARIABLE, fisher_z_critical_value, min_inflation_to_search
+from rcd.missing_values import reject_constant_columns
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -42,6 +43,7 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, num_samples: int, critical: np.ndarray
     ) -> None:
         super().__init__(ci_test, data)
+        reject_constant_columns(self.data, pd.DataFrame(data).columns)
         self.corr = correlation_matrix(self.data)
         self.num_samples = num_samples
         self.critical = critical
