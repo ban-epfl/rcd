@@ -24,6 +24,7 @@ from scipy.stats import rankdata
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import MarkovBoundarySearches, symmetric_matrix
+from rcd.missing_values import warn_about_constant_columns
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.directions import improve_directions
 from rcd.utilities.orientation import _find_dag
@@ -132,11 +133,11 @@ class PreparedAdditiveRegression(PreparedCiTest):
 def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
     """Return every variable as an array: floats for numbers, and integers that number the categories of all others.
 
-    A variable with only two values counts as categorical. Raises a ``ValueError`` if a variable cannot be used.
+    A variable with one or two values counts as categorical. Raises a ``ValueError`` if a variable cannot be used.
     """
 
     sanitize_data(data)  # raises an error if two columns have the same name
-    columns = []
+    columns, constant = [], []
     for name, column in pd.DataFrame(data).infer_objects().items():
         if (column.isna() | column.isin([np.inf, -np.inf])).any():
             raise ValueError(
@@ -147,8 +148,8 @@ def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
         if is_numeric:
             column = column.astype(float)
         num_values = column.nunique()
-        if num_values < 2:
-            raise ValueError(f"Column {name!r} has the same value in all rows. Leave it out.")
+        if num_values == 1:
+            constant.append(name)
         if is_numeric and num_values > 2:
             columns.append(column.to_numpy())
         elif num_values <= max(MAX_CATEGORIES, len(column) / MIN_GROUP_SIZE):
@@ -158,6 +159,7 @@ def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
                 f"Column {name!r} has {num_values} categories in {len(column)} rows, which is too many. Leave it out "
                 "or merge categories. If it contains numbers, convert it to a numeric type."
             )
+    warn_about_constant_columns(constant)
     return columns
 
 
@@ -253,6 +255,8 @@ def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarra
       scales are the same.
     - How many of these also have to be predicted by the curves of other variables.
     - The category of every sample, if the variable can form groups.
+
+    A variable with the same value in all samples is a column of zeros, which is not correlated with anything.
     """
 
     if is_number(column):
@@ -264,6 +268,8 @@ def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarra
         block, num_tested = _orthogonalize(columns, only_given)
         return block, (columns[:, :2].T @ block[:, :num_tested])[:, None, :], 1, categories
 
+    if not column.any():
+        return np.zeros((len(column), 1)), np.eye(1)[None], 1, None
     indicators, rare_indicators = _indicators(column)
     block, num_tested = _orthogonalize(indicators, rare_indicators)
     # the F-test is not accurate for curves and rare categories, which are the last ones

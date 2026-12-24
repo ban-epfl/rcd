@@ -139,8 +139,6 @@ def test_errors_name_the_column(use, dtype, share):
         use(data.assign(city=["Geneva", "Zurich"] * 50))
     with pytest.raises(ValueError, match="Column 'city' has infinite values"):
         use(data.assign(city=data["city"].replace(data["city"].min(), -np.inf)))
-    with pytest.raises(ValueError, match="Column 'city' has the same value in all rows"):
-        use(data.assign(city=data["city"].where(data["city"].isna(), 0.1)))
     first_half = data.index < 50
     with pytest.raises(ValueError, match="Only 0 rows have a value in both column 'age' and column 'city'"):
         use(data.assign(age=data["age"].where(first_half), city=data["city"].where(~first_half)))
@@ -169,8 +167,6 @@ def test_own_ci_test_with_missing_values():
     data = remove_at_random(np.column_stack([x, x + y, x + y + z]), 0.1, rng)
     with pytest.raises(ValueError, match="find_markov_boundary_matrix_fun"):
         rsl_d.learn_and_get_skeleton(own_test, data)
-    with pytest.raises(ValueError, match="Column 1 has the same value in all rows"):
-        rsl_d.learn_and_get_skeleton(own_test, np.column_stack([x, np.ones(500), y]))
     skeleton = rsl_d.learn_and_get_skeleton(own_test, data, compute_mb_gaussian)
     assert set(skeleton.edges) == {(0, 1), (1, 2)}
     assert type(prepare_ci_test(own_test, data)) is PreparedCiTest

@@ -6,6 +6,9 @@ estimated from all values that are there. No rows are removed, and no values are
 
 from __future__ import annotations
 
+import warnings
+from collections.abc import Hashable
+
 import numpy as np
 import pandas as pd
 
@@ -26,11 +29,20 @@ def reject_missing_values(data: np.ndarray, way_out: str = "Remove these rows.")
         raise ValueError(f"The data have missing values, which only fisher_z and pearsonr can handle. {way_out}")
 
 
+def warn_about_constant_columns(names: list[Hashable]) -> None:
+    """Warn that columns have the same value in all rows. They are independent of all others."""
+
+    if names:
+        shown = ", ".join(map(repr, names[:10])) + (", ..." if len(names) > 10 else "")
+        warnings.warn(f"No edges can be learned for columns with the same value in all rows: {shown}", stacklevel=1)
+
+
 def count_samples(data: np.ndarray | pd.DataFrame) -> int:
     """Return the number of samples for the tests of Gaussian data.
 
     With missing values, this is the number of rows that have both values of a pair of variables, for the pair with the
-    fewest such rows. A larger number leads to false edges of the variables with many missing values.
+    fewest such rows. A larger number leads to false edges of the variables with many missing values. Columns with the
+    same value in all rows do not count.
 
     All tests need this number, so this is also where we raise a ``ValueError`` if a column cannot be used.
     """
@@ -43,19 +55,21 @@ def count_samples(data: np.ndarray | pd.DataFrame) -> int:
                 "numeric type. The CI test additive_regression can use text."
             )
 
-    names = data.columns.tolist()
+    names = data.columns
     data = data.to_numpy(dtype=np.float64, na_value=np.nan)
     lowest, highest = np.fmin.reduce(data), np.fmax.reduce(data)  # these ignore missing values
     is_infinite = np.isinf(lowest) | np.isinf(highest)
     if is_infinite.any():
         raise ValueError(f"Column {names[is_infinite.argmax()]!r} has infinite values. Remove those rows or fill them.")
     is_constant = lowest == highest
-    if is_constant.any():
-        raise ValueError(f"Column {names[is_constant.argmax()]!r} has the same value in all rows. Leave it out.")
+    warn_about_constant_columns(names[is_constant].tolist())
 
     if not np.isnan(data.sum()):
         return len(data)
-    common_rows = count_common_rows(np.isnan(data))
+    names, missing = names[~is_constant], np.isnan(data[:, ~is_constant])
+    if not missing.any():
+        return len(data)
+    common_rows = count_common_rows(missing)
     np.fill_diagonal(common_rows, len(data))
     i, j = np.unravel_index(common_rows.argmin(), common_rows.shape)
     if common_rows[i, j] < MIN_COMMON_ROWS:

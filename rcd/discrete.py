@@ -16,6 +16,7 @@ from scipy.special import chdtri
 
 from rcd import _core
 from rcd.markov_boundaries import discrete_boundary_search, number_values, symmetric_matrix
+from rcd.missing_values import warn_about_constant_columns
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.directions import improve_directions
 from rcd.utilities.utils import CiTest
@@ -47,6 +48,7 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
         super().__init__(ci_test, data)
         values = number_values(self.data)
         self.num_values = np.array([np.count_nonzero(np.bincount(column)) for column in values], dtype=float)
+        warn_about_constant_columns(pd.DataFrame(data).columns[self.num_values == 1].tolist())
         self.test = _core.PowerDivergenceTest(values, lambda_, lambda dof: chdtri(dof, significance_level))
         self.boundary_search = discrete_boundary_search(values)
 

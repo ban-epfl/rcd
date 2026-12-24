@@ -452,9 +452,7 @@ def test_read_columns():
     for bad_value in (np.nan, np.inf):
         with pytest.raises(ValueError, match="'income' has missing or infinite values"):
             read_columns(pd.DataFrame({"income": np.append(numbers, bad_value)}))
-    with pytest.raises(ValueError, match="'country' has the same value in all rows"):
-        read_columns(pd.DataFrame({"number": numbers, "country": "Switzerland"}))
-    with pytest.raises(ValueError, match="'id' has the same value in all rows"):
+    with pytest.warns(UserWarning, match="same value in all rows: 'id'"):
         read_columns(pd.DataFrame({"id": 10**18 + np.arange(50)}))  # these are the same number as floats
     with pytest.raises(ValueError, match="'id' has 100 categories in 100 rows"):
         read_columns(pd.DataFrame({"id": [f"person {i}" for i in range(100)]}))
