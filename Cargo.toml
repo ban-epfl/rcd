@@ -4,7 +4,7 @@ version = "0.0.0" # not used: the version of the Python package is in pyproject.
 edition = "2024"
 license = "BSD-2-Clause"
 publish = false
-include = ["/src", "/tests", "/CHANGELOG.md"] # what the source distribution has besides the Python package
+include = ["/src", "/tests", "/docs", "/examples", "/CHANGELOG.md"] # what the source distribution has besides the Python package
 
 [lib]
 name = "_core"

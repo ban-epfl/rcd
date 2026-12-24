@@ -15,12 +15,13 @@ from rcd.linear_algebra import strong_partial_correlations
 def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int, num_all_vars: int) -> np.ndarray:
     """Compute the Markov boundary matrix that the algorithms use by default, from the correlation matrix.
 
-    With enough samples, this is ``compute_mb_gaussian``, and otherwise ``compute_mb_gaussian_local``. The significance
-    levels depend on the number of all variables, also when ``corr`` has only some of them. Otherwise the tests would be
-    less and less strict for ROL-HC, which looks at fewer and fewer variables.
+    With enough samples, this is ``compute_mb_gaussian``, and otherwise ``compute_mb_gaussian_local``. This choice and the
+    significance levels depend on the number of all variables, also when ``corr`` has only some of them. ROL-HC looks at
+    fewer and fewer variables, and would otherwise use less and less strict tests, and change to ``compute_mb_gaussian``
+    as soon as there are just enough samples for it, when it misses most dependencies.
     """
 
-    if num_samples > len(corr) + 1:
+    if num_samples > num_all_vars + 1:
         return total_conditioning_gaussian(corr, num_samples, sig_level=1 / num_all_vars**2)
     return local_search_gaussian(corr, num_samples, add_level=0.5 / num_all_vars, keep_level=1 / num_all_vars**2)
 
