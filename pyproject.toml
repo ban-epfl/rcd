@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.urls]
-Documentation = "https://sepehrelahi.com/rcd/"
+Documentation = "https://rcdpackage.com/"
 Repository = "https://github.com/ban-epfl/rcd"
 Changelog = "https://github.com/ban-epfl/rcd/blob/main/CHANGELOG.md"
 

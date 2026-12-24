@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Changed
+- The documentation is at https://rcdpackage.com/ again. The old address leads there.
+
 ## [0.4.0] - 2026-12-24
 ### Added
 - `learn_and_get_cpdag` for `rsl_d`, `rsl_w`, `marvel` and `rol_hc`: returns the CPDAG, that is, the skeleton with the

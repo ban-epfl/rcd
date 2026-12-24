@@ -58,7 +58,7 @@ def test_home_page(path, capsys):
 
 def test_links_from_readme_to_guides():
     text = README.read_text(encoding="utf-8")
-    links = re.findall(r"https://sepehrelahi\.com/rcd/(guide/[\w-]+)/(?:#([\w-]+))?\)", text)
+    links = re.findall(r"https://rcdpackage\.com/(guide/[\w-]+)/(?:#([\w-]+))?\)", text)
     for page, anchor in links:
         headings = re.findall("^#+ (.*)$", (DOCS / f"{page}.md").read_text(encoding="utf-8"), re.MULTILINE)
         assert anchor in ["", *(re.sub(r"\W+", "-", heading.lower()).strip("-") for heading in headings)]
