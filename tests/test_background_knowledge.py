@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from ground_truth import agrees, find_cpdag, random_graphs, random_knowledge
 from test_orientation import ALGORITHMS
-from test_pag import SKELETONS, get_equivalence_classes, make_graph
+from test_pag import SKELETONS, get_equivalence_classes
 
 from rcd import l_marvel
 from rcd.background_knowledge import BackgroundKnowledge
@@ -41,6 +41,16 @@ def test_names_become_column_indices():
     assert (indexed.tiers, indexed.required, indexed.forbidden) == ([[1], [0, 2]], {(1, 0)}, {(0, 2)})
     with pytest.raises(ValueError, match="smoking"):
         knowledge.with_column_indices(pd.DataFrame(columns=["bmi", "age"]))
+
+
+@pytest.mark.parametrize("name", ["rsl_d", "rol_hc"])
+def test_names_are_checked_before_a_test_is_chosen(name, capsys):
+    module, arguments = ALGORITHMS[name]
+    knowledge = BackgroundKnowledge(tiers=[["smoking"]])
+    data = pd.DataFrame(np.random.default_rng(0).normal(size=(50, 2)), columns=["age", "bmi"])
+    with pytest.raises(ValueError, match="smoking"):
+        module.learn_and_get_skeleton("auto", data, background_knowledge=knowledge, **arguments)
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.parametrize(
@@ -92,6 +102,12 @@ def test_knowledge_wins_against_the_tests_in_a_cpdag(kind):
         assert agrees(nx.DiGraph([(a, b) for a, b in cpdag.edges if not cpdag.has_edge(b, a)]), knowledge)
 
 
+def test_an_edge_that_is_forbidden_in_both_directions_is_left_out():
+    knowledge = BackgroundKnowledge(forbidden=[(0, 1), (1, 0)])
+    cpdag = orient_skeleton(nx.path_graph(3), lambda x, y: {1}, lambda x, y, cond_set: bool(cond_set), knowledge)
+    assert nx.utils.edges_equal(cpdag.edges, [(1, 2), (2, 1)])
+
+
 def test_no_graph_has_these_edges_and_agrees_with_the_knowledge():
     knowledge = BackgroundKnowledge(forbidden=[(0, 1), (1, 2), (2, 0)])
     with pytest.raises(ValueError, match="cycle"):
@@ -103,29 +119,30 @@ def equivalence_classes(request):
     return [mags for mags, _, _ in get_equivalence_classes(SKELETONS[request.param])]
 
 
-@pytest.mark.parametrize("kind", [ALL_IN_TIERS, EDGES, SOME_IN_TIERS], ids=["tiers", "edges", "both"])
-def test_pag_has_no_wrong_marks(equivalence_classes, kind):
+@pytest.mark.parametrize("tiered", [1, 0.6], ids=["complete tiers", "partial tiers"])
+def test_pag_has_no_wrong_marks(equivalence_classes, tiered):
     rng = np.random.default_rng(2308)
     for index in rng.integers(len(equivalence_classes), size=30):
         mags = equivalence_classes[index]
         mag = mags[rng.integers(len(mags))]
-        knowledge = random_knowledge(_get_directed_edges(mag), rng, **kind)
-        pag = mag_to_pag(mag, knowledge)
+        knowledge = random_knowledge(_get_directed_edges(mag), rng, tiered)
+        ancestors = {v: nx.ancestors(_get_directed_edges(mag), v) for v in mag}
+        pag = orient_skeleton_with_latents(nx.Graph(mag), lambda x, y: ancestors[x] | ancestors[y], knowledge)
         possible_mags = [other for other in mags if agrees(_get_directed_edges(other), knowledge)]
         for a, b, mark in pag.edges(data="mark"):
             possible_marks = {other[a][b]["mark"] for other in possible_mags}
-            # with edges, all marks are correct, but some can be missing
-            assert possible_marks == {mark} or (mark == "o" and (len(possible_marks) == 2 or kind is not ALL_IN_TIERS))
+            # with partial tiers, all marks are correct, but some can be missing
+            assert possible_marks == {mark} or (mark == "o" and (len(possible_marks) == 2 or tiered < 1))
 
 
-@pytest.mark.parametrize("kind", [ALL_IN_TIERS, EDGES, SOME_IN_TIERS], ids=["tiers", "edges", "both"])
-def test_knowledge_wins_against_the_tests_in_a_pag(equivalence_classes, kind):
+@pytest.mark.parametrize("tiered", [1, 0.6], ids=["complete tiers", "partial tiers"])
+def test_tiers_win_against_the_tests_in_a_pag(equivalence_classes, tiered):
     rng = np.random.default_rng(2308)
     skeleton = nx.Graph(equivalence_classes[0][0])
     for index in rng.integers(len(equivalence_classes), size=60):
-        knowledge = random_knowledge(_get_directed_edges(equivalence_classes[index][0]), rng, **kind)
+        knowledge = random_knowledge(_get_directed_edges(equivalence_classes[index][0]), rng, tiered)
         pag = orient_skeleton_with_latents(skeleton, random_sep_sets(skeleton, rng), knowledge)
-        # the PAG must represent at least one MAG that agrees with the knowledge
+        # the PAG must represent at least one MAG that agrees with the tiers
         assert any(
             agrees(_get_directed_edges(mag), knowledge)
             and all(mark in ("o", mag[a][b]["mark"]) for a, b, mark in pag.edges(data="mark"))
@@ -134,18 +151,25 @@ def test_knowledge_wins_against_the_tests_in_a_pag(equivalence_classes, kind):
         )
 
 
-def test_no_mag_has_these_edges_and_agrees_with_the_knowledge():
-    knowledge = BackgroundKnowledge(required=[(0, 1), (1, 2)], forbidden=[(0, 2)])
-    with pytest.raises(ValueError, match="does not fit"):
-        orient_skeleton_with_latents(nx.complete_graph(3), None, knowledge)
+def test_partial_tiers_do_not_change_what_the_tests_say():
+    """Here the rules miss that 3 cannot be a cause of 4, and a wrong choice would give other independencies."""
+
+    dag = nx.DiGraph([(1, 0), (4, 3), (3, 2), (5, 0), (5, 2), (6, 0), (6, 3), (7, 0), (7, 4), (8, 1), (8, 4)])
+    mag = dag_to_mag(dag, range(5))
+    ancestors = {v: nx.ancestors(_get_directed_edges(mag), v) for v in mag}
+    pag = orient_skeleton_with_latents(
+        nx.Graph(mag), lambda x, y: ancestors[x] | ancestors[y], BackgroundKnowledge(tiers=[[0], [4]])
+    )
+    assert all(mark in ("o", mag[a][b]["mark"]) for a, b, mark in pag.edges(data="mark"))
 
 
-def test_a_forbidden_edge_can_still_have_a_latent_common_cause():
-    """If neither of two neighbors is a cause of the other, they keep their edge, unlike in a CPDAG."""
-
-    knowledge = BackgroundKnowledge(forbidden=[(0, 1), (1, 0)])
-    pag = orient_skeleton_with_latents(nx.path_graph(3), lambda x, y: set(), knowledge)
-    assert nx.utils.graphs_equal(pag, make_graph("0<->1 1<-o2"))
+def test_only_tiers_with_latent_variables():
+    data = pd.DataFrame(np.random.default_rng(0).normal(size=(50, 2)), columns=["a", "b"])
+    for knowledge in (BackgroundKnowledge(required=[("a", "b")]), BackgroundKnowledge(forbidden=[("a", "b")])):
+        with pytest.raises(ValueError, match="only tiers"):
+            l_marvel.learn_and_get_skeleton(fisher_z, data, background_knowledge=knowledge)
+        with pytest.raises(ValueError, match="only tiers"):
+            orient_skeleton_with_latents(nx.path_graph(["a", "b"]), None, knowledge)
 
 
 @pytest.mark.parametrize("name", ALGORITHMS)
@@ -171,27 +195,49 @@ def test_pag_with_a_perfect_ci_test():
     rng = np.random.default_rng(2308)
     for truth in random_graphs(40, num_vars=8, edge_prob=0.3, num_latent=2):
         mag = dag_to_mag(truth.dag, range(truth.num_observed))
-        knowledge = random_knowledge(_get_directed_edges(mag), rng, **SOME_IN_TIERS)
+        knowledge = random_knowledge(_get_directed_edges(mag), rng, tiered=0.6)
         pag = l_marvel.learn_and_get_pag(truth.prepare_fast_ci_test(), truth.data, background_knowledge=knowledge)
         assert nx.utils.graphs_equal(pag, mag_to_pag(mag, knowledge))
 
 
-@pytest.mark.parametrize("name", [*ALGORITHMS, "l_marvel"])
+@pytest.mark.parametrize("name", ALGORITHMS)
 def test_edges_that_contradict_the_data(name):
     """In the data, a -> b, and c has nothing to do with them. We require c -> b, and forbid any edge of a and b."""
 
-    module, arguments = ALGORITHMS.get(name, (l_marvel, {}))
+    module, arguments = ALGORITHMS[name]
     np.random.seed(2308)
     adj_mat = np.array([[0, 1, 0], [0, 0, 0], [0, 0, 0]])
     data = gen_gaussian_data(adj_mat, 1000).set_axis(["a", "b", "c"], axis=1)
     knowledge = BackgroundKnowledge(required=[("c", "b")], forbidden=[("a", "b"), ("b", "a")])
-    learned = module.learn_and_get_skeleton(fisher_z, data, background_knowledge=knowledge, **arguments)
-    assert learned.has_edge("b", "c") and not learned.has_edge("a", "c")
-    assert learned.has_edge("a", "b") == (name == "l_marvel")
+    skeleton = module.learn_and_get_skeleton(fisher_z, data, background_knowledge=knowledge, **arguments)
+    assert nx.utils.edges_equal(skeleton.edges, [("b", "c")])
+    cpdag = module.learn_and_get_cpdag(fisher_z, data, background_knowledge=knowledge, **arguments)
+    assert list(cpdag.edges) == [("c", "b")]
 
-    if name == "l_marvel":
-        pag = l_marvel.learn_and_get_pag(fisher_z, data, background_knowledge=knowledge)
-        assert pag["a"]["b"]["mark"] == pag["b"]["a"]["mark"] == ">"
-    else:
+
+def test_edges_from_the_data_give_way():
+    """The edge 0 - 2 can only be 2 -> 0, which would close a cycle with the required edges, or lead back in time."""
+
+    skeleton = nx.complete_graph(3)
+    BackgroundKnowledge(required=[(0, 1), (1, 2)], forbidden=[(0, 2)]).correct_edges(skeleton)
+    assert nx.utils.edges_equal(skeleton.edges, [(0, 1), (1, 2)])
+
+    skeleton = nx.path_graph(3)
+    BackgroundKnowledge(tiers=[[0], [2]], required=[(2, 1)], forbidden=[(0, 1)]).correct_edges(skeleton)
+    assert nx.utils.edges_equal(skeleton.edges, [(1, 2)])
+
+
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_true_knowledge_and_few_samples(name):
+    """The data add and miss edges, but there is always a graph that agrees with the knowledge."""
+
+    module, arguments = ALGORITHMS[name]
+    rng = np.random.default_rng(2308)
+    for truth in random_graphs(100, num_vars=6, edge_prob=0.5):
+        knowledge = random_knowledge(truth.dag, rng, tiered=0.6, known_edges=0.3)
+        data = gen_gaussian_data(truth.adj_mat, 40)
         cpdag = module.learn_and_get_cpdag(fisher_z, data, background_knowledge=knowledge, **arguments)
-        assert list(cpdag.edges) == [("c", "b")]
+        directed_edges = nx.DiGraph([(a, b) for a, b in cpdag.edges if not cpdag.has_edge(b, a)])
+        directed_edges.add_nodes_from(truth.dag)
+        assert nx.is_directed_acyclic_graph(directed_edges)
+        assert agrees(directed_edges, knowledge)

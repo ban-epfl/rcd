@@ -22,7 +22,7 @@ We assume that there is no selection bias, so there are no undirected edges.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
-from itertools import chain, combinations, pairwise
+from itertools import combinations
 
 import networkx as nx
 
@@ -50,7 +50,7 @@ def orient_skeleton_with_latents(
         ``get_sep_set(x, y)`` returns a set that separates ``x`` and ``y``. It is only called for variables that are
         not adjacent.
     background_knowledge : BackgroundKnowledge, optional
-        Knowledge about the variables in the skeleton.
+        The tiers of the variables in the skeleton. Required and forbidden edges raise a ``ValueError``.
 
     Returns
     -------
@@ -58,6 +58,12 @@ def orient_skeleton_with_latents(
         The PAG, with the marks as edge attributes.
     """
 
+    mag = _find_mag(_orient(skeleton, get_sep_set))
+    pag = mag_to_pag(mag, background_knowledge)
+    if nx.is_directed_acyclic_graph(nx.compose(_get_directed_edges(pag), background_knowledge.order)):
+        return pag
+
+    # what the tests say contradicts the tiers
     mag = _find_mag(_orient(skeleton, get_sep_set, background_knowledge), background_knowledge)
     return mag_to_pag(mag, background_knowledge)
 
@@ -87,14 +93,20 @@ def mag_to_pag(mag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_K
 
 
 def _orient(
-    skeleton: nx.Graph, get_sep_set: Callable[[int, int], set[int]], background_knowledge: BackgroundKnowledge
+    skeleton: nx.Graph,
+    get_sep_set: Callable[[int, int], set[int]],
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.DiGraph:
     """Apply the orientation rules of the FCI algorithm until nothing changes.
 
     These are the rules R0 to R4 and R8 to R10 of Zhang (2008), "On the completeness of orientation rules for causal
     discovery in the presence of latent confounders and selection bias". They find all arrowheads and tails that the
     MAGs of the class have in common. R5 to R7 are only needed with selection bias.
+
+    Then we add what follows from the tiers. If only some variables are in tiers, the rules can miss something.
     """
+
+    background_knowledge.check_only_tiers()
 
     graph = nx.empty_graph(skeleton.nodes, create_using=nx.DiGraph)
     graph.add_edges_from(skeleton.to_directed().edges, mark="o")
@@ -188,15 +200,9 @@ def _orient(
 
         return "-" if is_edge(b, "o->", a) and is_cause(b, a) else "o"
 
-    for a, b in graph.edges:
-        if background_knowledge.forbids(a, b):
-            pag[b][a]["mark"] = ">"
-        elif (a, b) in background_knowledge.required:
-            pag[b][a]["mark"] = "-"
-
     # R0: if b is a collider, conditioning on it makes a and c dependent. If not, they are dependent without it.
     for a, b, c in _unshielded_triples(skeleton):
-        if b not in get_sep_set(a, c) and not is_edge(a, "*--", b) and not is_edge(c, "*--", b):
+        if b not in get_sep_set(a, c):
             pag[a][b]["mark"] = pag[c][b]["mark"] = ">"
 
     changed = True
@@ -208,6 +214,12 @@ def _orient(
                 if mark == "-":
                     pag[b][a]["mark"] = ">"  # without selection bias, the other end of a tail is an arrowhead
                 changed = True
+
+        if not changed:  # the tiers come last, so that they do not hide a tail that contradicts them
+            for a, b in graph.edges:
+                if pag[b][a]["mark"] == "o" and background_knowledge.forbids(a, b):
+                    pag[b][a]["mark"] = ">"
+                    changed = True
     return graph
 
 
@@ -216,14 +228,13 @@ def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KN
 
     For a valid PAG, it is enough to turn ``o->`` into ``-->`` and to direct the ``o-o`` edges without cycles or new
     unshielded colliders (Zhang, 2008). If ``pag`` is not valid, this can put a second arrowhead on some edges, which
-    makes them ``<->``. We then direct ``<->`` edges, along the causal order if possible, until the graph is a MAG. If
-    background knowledge does not allow that, we make an edge ``<->`` that causes the problem.
+    makes them ``<->``. We then direct ``<->`` edges along the causal order until the graph is a MAG. All ``-->`` edges
+    follow this order, and the order follows the tiers. So no variable is a cause of one in an earlier tier.
     """
 
     not_bidirected = nx.empty_graph(pag.nodes, create_using=nx.DiGraph)
     not_bidirected.add_edges_from((a, b) for a, b in pag.edges if pag[b][a]["mark"] != ">")
-    # forbidden edges are left out here, because they never need a certain order: an edge can always be <->
-    dag = _find_dag(not_bidirected, BackgroundKnowledge(background_knowledge.tiers, background_knowledge.required))
+    dag = _find_dag(not_bidirected, background_knowledge)
 
     mag = pag.copy()
     for a, b in pag.edges:
@@ -233,60 +244,27 @@ def _find_mag(pag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KN
     ancestors = _get_ancestors(mag)
     latent = nx.empty_graph(mag.nodes)
     latent.add_edges_from((a, b) for a, b in mag.edges if mag[a][b]["mark"] == mag[b][a]["mark"] == ">")
-    position = {v: i for i, v in enumerate(nx.topological_sort(dag))}
-    required = nx.empty_graph(mag.nodes, create_using=nx.DiGraph)
-    required.add_edges_from(background_knowledge.required)
-    undone = set()  # never direct an edge again in the same way, so that this comes to an end
-    while (problem := _find_problem(mag, ancestors, latent)) is not None:
-        solutions, causal_edges = problem
-        solutions = [
-            (cause, effect)
-            for cause, effect in solutions
-            if not background_knowledge.forbids(cause, effect)
-            and (cause, effect) not in undone
-            and effect not in ancestors[cause]
-        ]
-        if solutions:
-            cause, effect = min(solutions, key=lambda edge: position[edge[0]] > position[edge[1]])
-            mag[effect][cause]["mark"] = "-"
-            latent.remove_edge(cause, effect)
-            for causes in ancestors.values():
-                if effect in causes:
-                    causes |= ancestors[cause]
-            continue
-
-        not_required = [(cause, effect) for cause, effect in causal_edges if not nx.has_path(required, cause, effect)]
-        if not not_required:
-            raise ValueError(
-                f"The background knowledge does not fit the learned edges. {causal_edges} are required, but with these "
-                "edges between columns, a forbidden one has to exist too."
-            )
-        cause, effect = not_required[0]
-        mag[effect][cause]["mark"] = ">"
-        latent.add_edge(cause, effect)
-        ancestors = _get_ancestors(mag)
-        undone.add((cause, effect))
+    position = {v: i for i, v in enumerate(nx.topological_sort(nx.compose(dag, background_knowledge.order)))}
+    while (edge := _find_invalid_edge(mag, ancestors, latent)) is not None:
+        cause, effect = sorted(edge, key=position.get)
+        mag[effect][cause]["mark"] = "-"
+        latent.remove_edge(cause, effect)
+        for causes in ancestors.values():
+            if effect in causes:
+                causes |= ancestors[cause]
     return mag
 
 
-def _find_problem(
-    mag: nx.DiGraph, ancestors: dict[int, set[int]], latent: nx.Graph
-) -> tuple[list[tuple[int, int]], list[tuple[int, int]]] | None:
-    """Return why a graph without directed cycles is not a MAG, or ``None`` if it is one.
+def _find_invalid_edge(mag: nx.DiGraph, ancestors: dict[int, set[int]], latent: nx.Graph) -> tuple[int, int] | None:
+    """Return a ``<->`` edge to direct if the graph, which has no directed cycles, is not ancestral or not maximal.
 
-    The reason consists of some ``<->`` edges and some ``-->`` edges. We return all ``(a, b)`` for which it helps to turn
-    ``a <-> b`` into ``a --> b``, and all ``(a, b)`` for which it helps to turn ``a --> b`` into ``a <-> b``. ``latent``
-    has the ``<->`` edges of the graph.
+    ``latent`` has the ``<->`` edges of the graph.
     """
-
-    def get_causal_edges(cause: int, effect: int) -> list[tuple[int, int]]:
-        return list(pairwise(nx.shortest_path(_get_directed_edges(mag), cause, effect)))
 
     # ancestral: a and b cannot have a <-> edge if one is a cause of the other
     for a, b in latent.edges:
         if a in ancestors[b] or b in ancestors[a]:
-            cause, effect = (a, b) if a in ancestors[b] else (b, a)
-            return [(cause, effect)], get_causal_edges(cause, effect)
+            return a, b
 
     # maximal: variables that are not adjacent can be separated. This fails if there is an inducing path between them,
     # on which all other variables are colliders and causes of x or y.
@@ -307,10 +285,7 @@ def _find_problem(
             ends = {v for v in mag[y] if v in colliders and mag[y][v]["mark"] == ">"}
             for start in starts:
                 for end in ends & nx.node_connected_component(colliders, start):
-                    path = nx.shortest_path(colliders, start, end)
-                    edges = [edge for a, b in pairwise(path) for edge in [(a, b), (b, a)]] + [(start, x), (end, y)]
-                    causal_edges = chain.from_iterable(get_causal_edges(v, x if v in ancestors[x] else y) for v in path)
-                    return [edge for edge in edges if latent.has_edge(*edge)], list(causal_edges)
+                    return tuple(nx.shortest_path(colliders, start, end)[:2])
     return None
 
 

@@ -38,7 +38,8 @@ def learn_and_get_skeleton(
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
     background_knowledge : BackgroundKnowledge, optional
-        What you already know about the causal graph, see ``rcd.background_knowledge``.
+        The order of the variables in time, see ``rcd.background_knowledge``. L-MARVEL only takes ``tiers``. Required
+        and forbidden edges raise a ``ValueError``.
 
     Returns
     -------
@@ -79,8 +80,6 @@ def learn_and_get_pag(
 class _LMarvel(RecursiveLearner):
     """L-MARVEL. The recursion itself is in ``RecursiveLearner``."""
 
-    has_latent_variables = True
-
     def __init__(
         self,
         ci_test: CiTest | str,
@@ -88,6 +87,7 @@ class _LMarvel(RecursiveLearner):
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
         background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
     ) -> None:
+        background_knowledge.check_only_tiers()
         super().__init__(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
 
         # (x, {y, z}) that passed Theorem 32 once and never need to be tested again (SkipCheck_mat in the paper)
