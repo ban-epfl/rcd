@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from rcd import _core
-from rcd.markov_boundaries import fisher_z_critical_value
+from rcd.markov_boundaries import MIN_SAMPLES_PER_VARIABLE, fisher_z_critical_value
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -34,11 +34,11 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
     """
 
     always_finds_smallest = False
-    searches_markov_boundaries = True
 
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, critical: np.ndarray) -> None:
         super().__init__(ci_test, data)
         self.critical = critical
+        self.searches_again = len(self.data) >= MIN_SAMPLES_PER_VARIABLE * self.data.shape[1]
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         answer = _core.is_independent(self.corr, self.critical, x, y, cond_set)

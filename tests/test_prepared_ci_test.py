@@ -16,7 +16,7 @@ from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.utilities import ci_tests
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb_discrete, compute_mb_gaussian
+from rcd.utilities.utils import compute_mb, compute_mb_discrete, compute_mb_gaussian, compute_mb_gaussian_local
 
 NUM_VARS = 6
 
@@ -83,6 +83,51 @@ def test_same_answers(name, make_data, prepared_class):
         assert_same_sep_set(slow, fast, x, y, rest[:k], given=tuple(rest[k:]))
         for num_left_out in range(4):
             assert slow.find_co_parents(x, rest, num_left_out) == fast.find_co_parents(x, rest, num_left_out)
+
+
+def test_search_starts_from_total_conditioning():
+    """Variable 2 is almost independent of 0 and of 1, but not of the difference between them."""
+
+    data = np.random.default_rng(0).normal(size=(200, 20))
+    difference = data[:, 1].copy()
+    data[:, 1] = data[:, 0] + 0.01 * difference
+    data[:, 2] += 2 * difference
+    prepared = prepare_ci_test(ci_tests.fisher_z, data)
+    start_from_nothing = [[]] * 20
+    assert _core.local_markov_boundaries(prepared.corr, *prepared.boundary_critical, start_from_nothing)[2] == []
+    assert sorted(prepared.find_markov_boundary(2, [0, 1, *range(3, 20)])) == [0, 1]
+
+
+def test_first_markov_boundaries_find_more_than_each_method_alone():
+    np.random.seed(2308)
+    recalls = []
+    for _ in range(10):
+        adj_mat = gen_er_dag_adj_mat(40, 0.2)
+        data = gen_gaussian_data(adj_mat, 400, return_numpy=True)
+        truth = compute_mb(np.zeros((1, 40)), ci_tests.get_perfect_ci_test(adj_mat))
+        found = prepare_ci_test(ci_tests.fisher_z, data).find_markov_boundaries()
+        recalls += [mb[truth].mean() for mb in (found, compute_mb_gaussian_local(data), compute_mb_gaussian(data))]
+    both, local_search, total_conditioning = np.reshape(recalls, (-1, 3)).mean(axis=0)
+    assert both > local_search + 0.03
+    assert local_search > total_conditioning + 0.1
+
+
+def test_search_starts_from_nothing_if_total_conditioning_is_arbitrary():
+    """With the same rows many times, as after resampling, the correlation matrix has no inverse."""
+
+    data = np.repeat(np.random.default_rng(0).normal(size=(15, 20)), 10, axis=0)
+    prepared = prepare_ci_test(ci_tests.fisher_z, data)
+    assert np.array_equal(prepared.find_markov_boundaries(), compute_mb_gaussian_local(data))
+
+
+def test_markov_boundaries_along_an_order():
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        data = gaussian_data(rng)
+        order = rng.permutation(NUM_VARS).tolist()
+        prepared = prepare_ci_test(ci_tests.fisher_z, data)
+        boundaries = prepared.find_markov_boundaries_along(order)
+        assert boundaries == PreparedCiTest(ci_tests.fisher_z, data).find_markov_boundaries_along(order)
 
 
 def test_pearsonr_with_significance_level_zero():

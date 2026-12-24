@@ -31,8 +31,8 @@ class PreparedCiTest:
     always_finds_smallest = True
     """Whether ``find_sep_set`` returns the first of the smallest sets even if this is not asked for."""
 
-    searches_markov_boundaries = False
-    """Whether ``find_markov_boundary`` suits the data of this test, so that it can replace the test after a removal."""
+    searches_again = False
+    """Whether to update Markov boundaries with ``find_markov_boundary`` after a removal, and not with the CI test."""
 
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame) -> None:
         self.ci_test = ci_test

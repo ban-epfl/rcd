@@ -32,7 +32,7 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
         Significance level of the test.
     """
 
-    searches_markov_boundaries = True
+    searches_again = True
 
     def __init__(
         self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, lambda_: float, significance_level: float

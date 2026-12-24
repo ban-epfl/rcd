@@ -13,9 +13,9 @@ from rcd.l_marvel.l_marvel import _LMarvel
 from rcd.marvel.marvel import _Marvel
 from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.rsl.rsl_w import _RSLBoundedClique
-from rcd.utilities.ci_tests import fisher_z
+from rcd.utilities.ci_tests import fisher_z, g_sq
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb_gaussian, f1_score_edges, get_clique_number
+from rcd.utilities.utils import compute_mb_gaussian, compute_mb_gaussian_local, f1_score_edges, get_clique_number
 
 LEARNERS = {
     "rsl_d": _RSLDiamondFree,
@@ -54,6 +54,7 @@ def test_markov_boundaries_stay_correct(name):
         if truth.has_diamond() or max(map(len, nx.find_cliques(truth.skeleton))) > 3:
             continue
         assert_markov_boundaries_stay_correct(LEARNERS[name](truth.ci_test, truth.data, truth.find_mb), truth)
+        assert_markov_boundaries_stay_correct(LEARNERS[name](truth.prepare_fast_ci_test(), truth.data), truth)
 
 
 @pytest.mark.parametrize("name", LEARNERS)
@@ -72,6 +73,54 @@ def test_separating_sets(name):
                 learner.clique_num = clique_num
             learner.run()
             assert all(truth.ci_test(x, y, learner.get_sep_set(x, y)) for x, y in nx.non_edges(learner.skeleton))
+
+
+def sample_discrete_data(adj_mat, num_samples):
+    """Every variable is the parity of its parents, but flipped in 20% of the samples."""
+
+    data = np.random.random((num_samples, len(adj_mat))) < 0.2
+    for var in nx.topological_sort(nx.from_numpy_array(adj_mat, create_using=nx.DiGraph)):
+        for parent in np.flatnonzero(adj_mat[:, var]):
+            data[:, var] ^= data[:, parent]
+    return data
+
+
+@pytest.mark.parametrize("name", LEARNERS)
+@pytest.mark.parametrize("ci_test, sample", [(fisher_z, gen_gaussian_data), (g_sq, sample_discrete_data)])
+def test_markov_boundaries_never_gain_variables(name, ci_test, sample):
+    """MARVEL and L-MARVEL remember what they know about the members of a Markov boundary."""
+
+    np.random.seed(2308)
+    for _ in range(5):
+        learner = LEARNERS[name](ci_test, sample(gen_er_dag_adj_mat(12, 0.4), 100))
+        assert learner.searches_again
+        remove = learner.remove
+
+        def checked_remove(var, affected_vars, learner=learner, remove=remove):
+            before = [mb.copy() for mb in learner.markov_boundaries]
+            remove(var, affected_vars)
+            for v in np.flatnonzero(learner.is_remaining).tolist():
+                assert learner.markov_boundaries[v] <= before[v] - {var}
+                assert all(v in learner.markov_boundaries[w] for w in learner.markov_boundaries[v])
+
+        learner.remove = checked_remove
+        learner.run()
+
+
+@pytest.mark.parametrize("name", LEARNERS)
+def test_searching_again_is_more_accurate_than_the_paper(name):
+    np.random.seed(2308)
+    f1_scores = []
+    for _ in range(10):
+        adj_mat = gen_er_dag_adj_mat(30, 0.1)
+        data = gen_gaussian_data(adj_mat, 90)
+        truth = nx.from_numpy_array(adj_mat, create_using=nx.Graph)
+        for find_mb in (None, compute_mb_gaussian_local, compute_mb_gaussian):
+            learner = LEARNERS[name](fisher_z, data, find_mb)
+            learner.run()
+            f1_scores.append(f1_score_edges(truth, learner.skeleton))
+    default, local_search, paper = np.reshape(f1_scores, (-1, 3)).mean(axis=0)
+    assert default > local_search > paper + 0.1
 
 
 def test_l_marvel_updates_markov_boundaries_along_longer_collider_paths():
@@ -136,7 +185,7 @@ def test_markov_boundary_matrix_can_have_any_type_and_is_not_modified(name):
     np.random.seed(2308)
     data = gen_gaussian_data(gen_er_dag_adj_mat(12, 0.2), 200)
     markov_boundaries = compute_mb_gaussian(data.to_numpy())
-    expected = LEARNERS[name](fisher_z, data)
+    expected = LEARNERS[name](fisher_z, data, compute_mb_gaussian)
     expected.run()
 
     for dtype in (bool, int, float):
@@ -199,3 +248,15 @@ def test_fewer_samples_than_variables(ci_test):
     adj_mat = gen_er_dag_adj_mat(60, 1 / 60)
     learned = rsl_d.learn_and_get_skeleton(ci_test, gen_gaussian_data(adj_mat, 50))
     assert f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned) > 0.8
+
+
+def test_just_enough_samples_for_total_conditioning():
+    """Total conditioning alone finds almost nothing with only a few more samples than variables."""
+
+    np.random.seed(2308)
+    f1_scores = []
+    for num_samples in np.repeat([40, 42, 43, 44, 60, 79, 80], 5):
+        adj_mat = gen_er_dag_adj_mat(40, 1 / 40)
+        learned = rsl_d.learn_and_get_skeleton(fisher_z, gen_gaussian_data(adj_mat, num_samples))
+        f1_scores.append(f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned))
+    assert np.reshape(f1_scores, (-1, 5)).mean(axis=1).min() > 0.8

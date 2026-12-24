@@ -37,16 +37,27 @@ def correlation_matrix(data: np.ndarray) -> np.ndarray:
 def strong_partial_correlations(corr: np.ndarray, critical: float) -> np.ndarray:
     """Return which pairs have an absolute partial correlation given all other variables above ``critical``."""
 
-    if gpu.is_worth_it(len(corr) ** 3):
-        strong = gpu.strong_partial_correlations(corr, critical, MAX_INFLATION)
-        if strong is not None:
-            return strong
-
-    # a Cholesky factorization is much faster than the pseudoinverse, but only works without linear dependencies
-    factor = _core.inverse_cholesky_factor(corr, MAX_INFLATION)
-    if factor is not None:
-        return _core.strong_partial_correlations(factor, critical)
+    strong = strong_partial_correlations_if_regular(corr, critical, MAX_INFLATION)
+    if strong is not None:
+        return strong
     precision = np.linalg.pinv(corr)
     scales = np.sqrt(np.diag(precision))
     strong = np.tril(np.abs(precision) > critical * scales * scales[:, None], -1)
     return strong | strong.T
+
+
+def strong_partial_correlations_if_regular(
+    corr: np.ndarray, critical: float, max_inflation: float
+) -> np.ndarray | None:
+    """Do the same with a Cholesky factorization, which is much faster than the pseudoinverse.
+
+    Returns ``None`` if some variables are almost linearly dependent, with a variance inflation factor above
+    ``max_inflation``.
+    """
+
+    if gpu.is_worth_it(len(corr) ** 3):
+        strong = gpu.strong_partial_correlations(corr, critical, max_inflation)
+        if strong is not None:
+            return strong
+    factor = _core.inverse_cholesky_factor(corr, max_inflation)
+    return None if factor is None else _core.strong_partial_correlations(factor, critical)

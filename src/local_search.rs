@@ -206,7 +206,7 @@ pub fn local_markov_boundary(
     if (1..=keep_critical.len()).contains(&candidates.len()) {
         let critical = keep_critical[candidates.len() - 1];
         let mut inverse = block.clone();
-        if inverse.invert().is_some() {
+        if inverse.invert_roughly().is_some() {
             start = (1..variables.len()).filter(|&i| !inverse.is_weak(0, i, critical)).collect();
         }
     }

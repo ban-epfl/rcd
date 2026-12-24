@@ -9,21 +9,27 @@ import numpy as np
 from scipy.special import ndtri
 
 from rcd import _core
-from rcd.linear_algebra import strong_partial_correlations
+from rcd.linear_algebra import strong_partial_correlations, strong_partial_correlations_if_regular
+
+# With fewer samples, tests given almost all variables are too weak to be of use. It is then also slightly better to
+# update the Markov boundaries with CI tests after a removal, as in the paper, than to search for them again.
+MIN_SAMPLES_PER_VARIABLE = 2
 
 
 def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int) -> np.ndarray:
     """Compute the Markov boundary matrix that the algorithms use by default, from the correlation matrix.
 
-    This is ``compute_mb_gaussian_local``, but with more samples than variables the search starts from the result of
-    ``compute_mb_gaussian``. Total conditioning alone misses most of a boundary if there are few samples per variable,
-    and the search alone misses variables that only matter together with others.
+    This is ``compute_mb_gaussian_local``. With enough samples, the search starts from the result of
+    ``compute_mb_gaussian``, because it could otherwise miss variables that only matter together with others. We do not
+    use that result if some variables depend linearly on others, since it is then arbitrary.
     """
 
     num_vars = len(corr)
     start = None
-    if num_samples > num_vars + 2:
-        start = total_conditioning_gaussian(corr, num_samples, sig_level=1 / num_vars**2)
+    if num_samples >= MIN_SAMPLES_PER_VARIABLE * num_vars:
+        critical = fisher_z_critical_value(num_samples, num_vars - 2, 1 / num_vars**2)
+        # only a first guess, so we accept larger rounding errors than for compute_mb_gaussian
+        start = strong_partial_correlations_if_regular(corr, critical, max_inflation=1e12)
     return local_search_gaussian(corr, num_samples, local_search_critical_values(num_samples, num_vars), start)
 
 

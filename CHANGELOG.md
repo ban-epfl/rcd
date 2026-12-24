@@ -21,6 +21,11 @@
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
 
 ### Changed
+- The algorithms find the Markov boundaries of Gaussian data in a more accurate way. They start from the result of
+  `compute_mb_gaussian` as before, but only with at least two samples per variable, and then search for variables that it
+  missed. After each removal, they repeat this search, instead of testing with `ci_test` which variables are still in the
+  Markov boundaries. This also applies to discrete data. It changes the results. Pass `compute_mb_gaussian` as
+  `find_markov_boundary_matrix_fun` to get the version of the paper.
 - With the tests for discrete data, the algorithms use `compute_mb_discrete` by default instead of
   `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results. They can be less accurate if the
   data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.

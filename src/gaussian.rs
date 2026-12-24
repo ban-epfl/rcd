@@ -42,10 +42,14 @@ impl Block {
     /// Sweep operator. Sweeping all variables turns a covariance matrix into minus its inverse.
     /// Returns `None` if the variables that were swept before explain almost all variance of variable `k`.
     pub fn sweep(&mut self, k: usize) -> Option<()> {
+        self.sweep_above(k, MIN_VARIANCE)
+    }
+
+    fn sweep_above(&mut self, k: usize, min_variance: f64) -> Option<()> {
         let size = self.size;
         let pivot_row: Vec<f64> = self.values[k * size..(k + 1) * size].to_vec();
         let pivot = pivot_row[k];
-        if !(pivot > MIN_VARIANCE) {
+        if !(pivot > min_variance) {
             return None;
         }
         for (i, row) in self.values.chunks_exact_mut(size).enumerate() {
@@ -66,6 +70,11 @@ impl Block {
     pub fn invert(&mut self) -> Option<()> {
         (0..self.size).try_for_each(|k| self.sweep(k))?;
         self.is_accurate_inverse().then_some(())
+    }
+
+    /// The same for a first guess, for which rounding errors matter less.
+    pub fn invert_roughly(&mut self) -> Option<()> {
+        (0..self.size).try_for_each(|k| self.sweep_above(k, 1e-12))
     }
 
     /// Whether every variable has enough variance that the others do not explain, after all were swept.

@@ -55,9 +55,7 @@ class RecursiveLearner(ABC):
 
         # Only if we search again after each removal: the Markov boundaries as far as we know, and the results of the
         # latest searches for some of the variables. The algorithms use the ones above, which never gain variables.
-        self.searches_again = (
-            find_markov_boundary_matrix_fun is None and self.prepared_ci_test.searches_markov_boundaries
-        )
+        self.searches_again = find_markov_boundary_matrix_fun is None and self.prepared_ci_test.searches_again
         self.latest_boundaries = [mb.copy() for mb in self.markov_boundaries] if self.searches_again else []
         self.found: dict[int, set[int]] = {}
 
@@ -170,6 +168,9 @@ class RecursiveLearner(ABC):
         near = self.latest_boundaries[removed_var]
         for v in near:
             self.latest_boundaries[v].remove(removed_var)
+        if len(near) < 2:
+            return set()
+        for v in near:
             self.found.pop(v, None)
 
         def finds(v: int, other: int) -> bool:
