@@ -201,8 +201,8 @@ def test_choose_ci_test():
     chosen = choose_ci_test(data.assign(b=np.exp(data["b"])), significance_level=0.01)
     assert chosen.function is additive_regression
     assert str(chosen) == (
-        "additive_regression with significance level 0.01, because a straight line does not describe the relation "
-        "between 'b' and 'c'."
+        "additive_regression with significance level 0.01, because for 1 of 3 variables, straight lines do not "
+        "describe how they depend on others, such as 'a' on 'b'."
     )
     assert chosen(0, 2, [1], data) and not chosen(0, 2, [], data)
 
@@ -228,6 +228,35 @@ def test_choose_ci_test():
         "additive_regression with significance level 0.02, because 5.6 categories per variable are too many for "
         "chi_square with 100 samples."
     )
+
+
+def test_choice_for_skewed_numbers():
+    """Even if all effects are linear, causes depend on their effects in curves. This must not change the choice."""
+
+    def generate(rng, effect):
+        columns = [rng.exponential(size=1000)]
+        for _ in range(19):
+            columns.append(effect(columns[rng.integers(len(columns))]) + rng.exponential(size=1000))
+        return np.column_stack(columns)
+
+    rng = np.random.default_rng(0)
+    assert all(choose_ci_test(generate(rng, lambda x: x)).function is fisher_z for _ in range(10))
+    assert all(choose_ci_test(generate(rng, np.tanh)).function is additive_regression for _ in range(10))
+
+
+def test_choice_with_a_single_curve():
+    data = pd.DataFrame(np.random.default_rng(0).normal(size=(1000, 20)))
+    data[1] += np.exp(data[0]) + 2 * data[2]
+    assert str(choose_ci_test(data)) == (
+        "fisher_z with significance level 0.005, because all variables are numbers, and straight lines describe their "
+        "relations, except for 1 of 20 variables, such as 1."
+    )
+
+
+def test_reason_mentions_the_time_for_many_variables():
+    data = np.random.default_rng(0).normal(size=(200, 1000))
+    data[:, 500:] += data[:, :500] ** 2
+    assert str(choose_ci_test(data)).endswith("If you know that all relations are linear, fisher_z takes seconds.")
 
 
 def test_automatic_choice_accepts_columns_of_any_type():

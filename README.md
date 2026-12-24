@@ -204,12 +204,21 @@ above it is `fisher_z`, "because all variables are numbers, and straight lines d
 
 1. If all variables have few different values, use `chi_square`. Numbers can have at most 6, and there have to be at
    least `5 * m**2` rows if a variable has `m` different values on average. For 10 categories, that is 500 rows.
-2. If some variables are categorical, or if a straight line does not describe the relation between two variables, use
-   `additive_regression`.
-3. Otherwise use `fisher_z`.
+2. If some variables are categorical, use `additive_regression`.
+3. Otherwise learn a graph with `fisher_z`, and check for each variable if straight lines describe how it depends on
+   the variables that are not its effects. If they do not for more than 10% of the variables, use `additive_regression`.
+4. Otherwise use `fisher_z`.
 
 A variable is categorical if it does not consist of numbers, or if it has only two values. Other numbers count as
 amounts. If yours are codes for categories, such as 1 for Geneva and 2 for Zurich, store them as text.
+
+The graph is needed because curves can be misleading. If the noise is not Gaussian, a cause depends on its effect in a
+curve, even if the effect is linear. If the reason ends with "except for 2 of 30 variables, such as 'weight'",
+`fisher_z` is the better choice for most of the graph, but it can miss edges of these 2 variables or find wrong ones.
+If there are more than 500 variables, `"auto"` only checks 500 of them, chosen at random. With 1,000 variables, this
+takes 1 to 3 seconds for up to 3,000 rows and 7 for 10,000. With 10,000 variables, it takes about 25. If many variables
+seem to have curves, `"auto"` looks for a better graph and checks again. That can take a minute with 1,000 variables,
+but less than learning with `additive_regression`.
 
 The significance level is `2 / n**2` for `n` variables, but at most 0.05. The choice only depends on the data and is
 always the same for the same data. To see it without learning a graph, or to set the significance level yourself, use
@@ -223,7 +232,7 @@ The tests are in `rcd.utilities.ci_tests`:
 | --- | --- | --- |
 | Numbers with linear relations | `fisher_z` or `pearsonr` | They can miss relations like a U-shape, or relations that a few extreme values hide. If the effects of Z are curved, they find dependencies that do not exist. |
 | Categories, with enough rows (see above) | `chi_square` or `g_sq` | They compare X and Y within every combination of values of Z, so they need several samples for each. Otherwise they are not reliable. |
-| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Slower than the others: with 1,000 rows, `rsl_d` takes about 0.5 s for 100 variables and a minute for 1,000 on one core. Memory grows with the square of the number of variables. For 1,000 it is about 1 GB, and 7 GB with 10,000 rows. |
+| Numbers with curved relations or extreme values, counts, categories with fewer rows, or a mix of numbers and categories | `additive_regression` | Assumes that the effects of the variables in Z add up. Slower than the others: with 1,000 rows, `rsl_d` takes about 0.5 s for 100 variables and a minute for 1,000 on one core, and with 10,000 rows 5 minutes for 1,000. `fisher_z` takes less than a second. Memory grows with the square of the number of variables. For 1,000 it is about 1 GB, and 7 GB with 10,000 rows. For 10,000 variables it is about 100 GB. |
 | The true causal graph, to check an algorithm | `get_perfect_ci_test(adj_mat)` | Reads the answers from the graph and makes no mistakes. |
 
 No CI test works for all data ([Shah and Peters, 2020](https://doi.org/10.1214/19-AOS1857)), so `"auto"` can be wrong
@@ -239,8 +248,8 @@ too. Look at your variables first:
   the effect of age at 18, if Z changes the spread of both X and Y, if many values of X or Y are cut off at a lowest or
   highest value, or if X or Y is a yes/no variable with two strong causes in Z.
 - If you know that the relations are linear, use `fisher_z`, also for skewed numbers, rating scales, and causes that are
-  0 or 1. `"auto"` often chooses another test for these. In our simulations with 1,000 to 5,000 samples, its F1 score was
-  then 0.02 to 0.07 lower on average, and the share of correct edge directions was up to 0.2 lower.
+  0 or 1. If a variable is 0 or 1, `"auto"` always chooses another test. In our simulations with 1,000 to 5,000 samples,
+  its F1 score was then up to 0.04 lower on average, and the share of correct edge directions up to 0.08 lower.
 - No test is reliable for two values that are so rare that you would expect them in the same row only about once or
   less, such as two values that each occur in 10 of 100 rows. A few coincidences, or a single one for even rarer values,
   then look like a strong dependence.

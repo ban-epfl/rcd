@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 from numpy.polynomial.legendre import legvander
@@ -33,7 +34,10 @@ MIN_GROUP_SIZE = 5
 """Groups of samples need at least this many samples on average. The same number is in `src/additive_regression.rs`."""
 
 CURVE_LEVEL = 0.01
-"""Significance level of ``find_curve``, for all pairs of variables together."""
+"""Significance level of ``find_curves``, for all pairs of variables together."""
+
+MAX_TARGETS = 500
+"""``find_curves`` only looks at this many variables, chosen at random, and at how they depend on all others."""
 
 
 class PreparedAdditiveRegression(PreparedCiTest):
@@ -112,23 +116,34 @@ def is_number(column: np.ndarray) -> bool:
     return column.dtype == float
 
 
-def find_curve(columns: list[np.ndarray]) -> tuple[int, int] | None:
-    """Find the two numeric variables whose relation is most clearly not a straight line.
+def find_curves(columns: list[np.ndarray], dag: nx.DiGraph) -> list[tuple[int, int]]:
+    """Find the numeric variables that depend on others in ways that are not straight lines.
 
-    For each variable X and each other variable Y, this tests if functions of the ranks of X help to predict Y beyond a
-    straight line. That has to be true for the values and for the normal scores of Y. Returns ``None`` if it is not
-    significant for any X and Y.
+    For each variable Y, we subtract the straight lines that its parents in ``dag`` explain. If all causes have linear
+    effects, nothing is left that depends on other variables, except for the effects of Y. So we test if functions of
+    the ranks of any other variable X help to predict the rest of Y. That has to be true for the values and for the
+    normal scores of Y. Effects are left out, because even in a linear model, the best prediction of a cause from its
+    effect is a curve if the noise is not Gaussian.
+
+    Returns the pairs (X, Y) with the smallest p-value for each Y, if it is significant. With many variables, this only
+    looks at ``MAX_TARGETS`` of them as Y.
     """
 
     values = _standardize(np.column_stack(columns))
     ranks = _ranks(values)
-    scales = [
-        _standardize(np.column_stack([_limit_outliers(column) for column in columns])),
-        _standardize(ndtri(ranks)),
-    ]
     num_samples, num_vars = values.shape
+    targets = np.sort(np.random.default_rng(0).permutation(num_vars)[:MAX_TARGETS])
+    num_parents = np.array([dag.in_degree(y) for y in targets])
 
-    smallest, curve = CURVE_LEVEL / num_vars**2, None
+    scales = []
+    for responses in (np.column_stack([_limit_outliers(columns[y]) for y in targets]), ndtri(ranks[:, targets])):
+        rest = _standardize(responses)
+        for i in np.flatnonzero(num_parents):
+            parents = values[:, list(dag.pred[targets[i]])]
+            rest[:, i] -= parents @ np.linalg.lstsq(parents, rest[:, i])[0]
+        scales.append(rest / np.maximum(rest.std(axis=0), 1e-9))
+
+    p_values = np.ones((num_vars, len(targets)))
     # one large matrix product is much faster than one for each variable
     for chunk in np.array_split(np.arange(num_vars), num_vars // 50 + 1):
         blocks = [np.column_stack([values[:, x], _rank_functions(ranks[:, x], max_polynomials=5)]) for x in chunk]
@@ -136,19 +151,19 @@ def find_curve(columns: list[np.ndarray]) -> tuple[int, int] | None:
         num_curves = np.array([block.shape[1] for block in curves])
         curves, starts = np.hstack(curves), np.cumsum(num_curves) - num_curves
 
-        ratios = np.full((len(chunk), num_vars), np.inf)
-        for responses in scales:
-            line = np.square(values[:, chunk].T @ responses / num_samples)
-            explained = np.add.reduceat(np.square(curves.T @ responses / num_samples), starts, axis=0)
+        ratios = np.full((len(chunk), len(targets)), np.inf)
+        for rest in scales:
+            line = np.square(values[:, chunk].T @ rest / num_samples)
+            explained = np.add.reduceat(np.square(curves.T @ rest / num_samples), starts, axis=0)
             ratios = np.minimum(ratios, explained / np.maximum(1 - line - explained, 1e-12))
-        ratios[np.arange(len(chunk)), chunk] = 0  # a variable and itself
+        dof = num_samples - 2 - num_curves[:, None] - num_parents
+        p_values[chunk] = fdtrc(num_curves[:, None], dof, ratios * dof / num_curves[:, None])
 
-        dof = num_samples - 2 - num_curves
-        p_values = fdtrc(num_curves, dof, ratios.max(axis=1) * dof / num_curves)
-        if p_values.min() < smallest:
-            best = np.argmin(p_values)
-            smallest, curve = p_values[best], (int(chunk[best]), int(np.argmax(ratios[best])))
-    return curve
+    for i, y in enumerate(targets):
+        p_values[[y, *nx.descendants(dag, y)], i] = 1
+    best = p_values.argmin(axis=0)
+    significant = np.flatnonzero(p_values.min(axis=0) < CURVE_LEVEL / p_values.size)
+    return [(int(best[i]), int(targets[i])) for i in significant]
 
 
 def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarray | None]:
