@@ -110,7 +110,9 @@ def test_queues_contain_every_variable_whose_markov_boundary_changed():
 
     np.random.seed(2308)
     for _ in range(30):
-        learner = _Marvel(partial(fisher_z, significance_level=0.05), gen_gaussian_data(gen_er_dag_adj_mat(10, 0.4), 100))
+        learner = _Marvel(
+            partial(fisher_z, significance_level=0.05), gen_gaussian_data(gen_er_dag_adj_mat(10, 0.4), 100)
+        )
         find_removable = learner.find_removable
 
         def checked_find_removable(learner=learner, find_removable=find_removable):
