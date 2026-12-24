@@ -12,8 +12,9 @@ means usually are not sums, and the test would find dependencies that do not exi
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 from numpy.polynomial.legendre import legvander
@@ -24,6 +25,7 @@ from rcd import _core
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import MarkovBoundarySearches
 from rcd.prepared_ci_test import PreparedCiTest
+from rcd.utilities.directions import improve_directions
 from rcd.utilities.utils import CiTest
 
 MAX_CATEGORIES = 6
@@ -35,6 +37,12 @@ MIN_GROUP_SIZE = 5
 CURVE_LEVEL = 0.01
 """Significance level of ``find_curve``, for all pairs of variables together."""
 
+NUM_SCORE_COLUMNS = 4
+"""The score for the edge directions uses this many columns of a number: values, normal scores, ranks, and a U-shape."""
+
+SAMPLES_PER_COLUMN = 5
+"""With fewer samples for each column that is involved, the score is not reliable."""
+
 
 class PreparedAdditiveRegression(PreparedCiTest):
     """The test ``additive_regression``, prepared for a data set."""
@@ -43,15 +51,20 @@ class PreparedAdditiveRegression(PreparedCiTest):
         super().__init__(ci_test, data)
         self.log_level = np.log(significance_level)
 
-        blocks, variables = [], []
+        blocks, variables, self.score_columns, start = [], [], [], 0
         for column in read_columns(data):
-            block, *description = _prepare(column)
+            block, responses, *description = _prepare(column)
             blocks.append(block.T)
-            variables.append((len(block.T), *description))
+            variables.append((len(block.T), responses, *description))
+            num_tested = responses.shape[2]
+            num_used = min(num_tested, NUM_SCORE_COLUMNS) if is_number(column) else num_tested
+            self.score_columns.append(np.arange(start, start + num_used))
+            start += len(block.T)
         columns = np.concatenate(blocks, out=np.empty((sum(map(len, blocks)), len(data))))
         corr = correlation_matrix(columns.T)
         # this keeps the matrix invertible if variables determine each other
         corr[np.diag_indices(len(corr))] += 1e-9
+        self.block_corr = corr
         self.test = _core.AdditiveRegression(columns, corr, variables)
 
         num_vars = len(variables)
@@ -76,6 +89,37 @@ class PreparedAdditiveRegression(PreparedCiTest):
 
     def find_markov_boundary(self, x: int, variables: Sequence[int]) -> list[int]:
         return self.searches.find_one(x, variables)
+
+    def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
+        return improve_directions(dag, self._parent_gains, len(self.data), fixed)
+
+    def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
+        """Return what each candidate adds as another parent of ``var``, see ``ParentGains``.
+
+        A variable is a few columns of its block here, and the columns of all variables together are treated as normal.
+        This score is the same for all graphs of a CPDAG, like the one for ``fisher_z``. The score of a regression on
+        the parents is not. It prefers one direction of every edge, and often the wrong one if the noise does not simply
+        add to the effects. With few samples, noise increases the likelihood by more than 1 for each parameter, so we
+        count more parameters.
+        """
+
+        corr, own, num_samples = self.block_corr, self.score_columns[var], len(self.data)
+        given = np.concatenate([np.arange(0), *(self.score_columns[parent] for parent in parents)])
+        inverse_factor = np.linalg.inv(np.linalg.cholesky(corr[np.ix_(given, given)]))
+        gains = []
+        for candidate in candidates:
+            columns = np.concatenate([own, self.score_columns[candidate]])
+            explained = inverse_factor @ corr[np.ix_(given, columns)]
+            rest = corr[np.ix_(columns, columns)] - explained.T @ explained
+            parts = rest, rest[: len(own), : len(own)], rest[len(own) :, len(own) :]
+            together, var_alone, candidate_alone = (np.linalg.slogdet(part)[1] for part in parts)
+            log_likelihood = num_samples * (var_alone + candidate_alone - together)
+            num_involved = len(given) + len(columns)
+            if SAMPLES_PER_COLUMN * num_involved > num_samples:
+                log_likelihood = np.nan
+            num_parameters = len(own) * (len(columns) - len(own)) * num_samples / max(num_samples - num_involved, 1)
+            gains.append((log_likelihood, num_parameters))
+        return np.reshape(gains, (-1, 2)).T
 
 
 def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
