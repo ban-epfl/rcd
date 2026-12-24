@@ -1,6 +1,6 @@
 [project]
 name = "rcd"
-version = "0.3.0"
+version = "0.4.0"
 description = "Recursive causal discovery framework"
 authors = [{ name = "sepehr78", email = "elahisepehr@gmail.com" }]
 readme = "README.md"
