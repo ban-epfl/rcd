@@ -33,7 +33,8 @@ def data():
     ids=["skeleton", "CPDAG", "names", "PAG"],
 )
 def test_edge_types(graph, edges):
-    table = link_stability(lambda data: graph, np.zeros((5, 4)), num_resamples=3, num_processes=1)
+    data = pd.DataFrame(np.random.default_rng(0).normal(size=(5, 6)), columns=[0, 1, 2, 3, "x", "y"])
+    table = link_stability(lambda data: graph, data, num_resamples=3, num_processes=1)
     assert (table["link"] == 1).all()
     assert {(row["a"], row["b"]): table.columns[3:][row.iloc[3:] == 1].item() for _, row in table.iterrows()} == edges
 
@@ -49,7 +50,7 @@ def test_shares_of_different_graphs(data_type):
             graph.add_edge(*((0, 1) if values[0] < values[1] else (1, 0)))
         return graph
 
-    table = link_stability(learn, data_type(np.arange(12)[:, None]), num_resamples=2000, num_processes=1)
+    table = link_stability(learn, data_type(np.arange(24).reshape(12, 2)), num_resamples=2000, num_processes=1)
     assert table.columns.tolist() == ["a", "b", "link", "-->", "<--"]
     a, b, link, forward, backward = table.iloc[0]
     assert (a, b) == (0, 1)
@@ -92,8 +93,18 @@ def test_rare_category(data, value):
 
 
 def test_no_links():
-    table = link_stability(lambda data: nx.empty_graph(4), np.zeros((5, 4)), num_resamples=3, num_processes=1)
+    """No variable varies in these resamples, and the algorithms cannot learn from an empty table."""
+
+    table = link_stability(partial(rsl_d.learn_and_get_cpdag, fisher_z), np.zeros((5, 4)), num_resamples=3)
     assert table.empty and table.columns.tolist() == ["a", "b", "link"]
+
+
+def test_order_of_the_nodes_does_not_matter(data):
+    def learn(resample):
+        return nx.Graph([("W", "X") if resample.index[0] % 2 else ("X", "W")])
+
+    table = link_stability(learn, data, num_resamples=20)
+    assert table.values.tolist() == [["W", "X", 1, 1]]
 
 
 @pytest.mark.parametrize("learn", [rsl_d.learn_and_get_cpdag, l_marvel.learn_and_get_pag], ids=["rsl_d", "l_marvel"])

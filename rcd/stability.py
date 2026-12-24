@@ -55,7 +55,7 @@ def link_stability(
         One row for each pair ``a`` and ``b`` that has an edge at least once, the most frequent ones first. The column
         ``link`` is the share of graphs with an edge between them. The other columns are the shares of each type of
         edge: ``"-->"``, ``"<--"`` and ``"---"`` for CPDAGs, and also ``"<->"``, ``"o->"``, ``"<-o"`` and ``"o-o"`` for
-        PAGs.
+        PAGs. Only the types that occur have a column.
     """
 
     seeds = np.random.SeedSequence(seed).spawn(num_resamples)
@@ -80,13 +80,17 @@ def _learn_from_resample(
     resample = pd.DataFrame(data).iloc[rows]
     first_values = resample.bfill().iloc[0]
     resample = resample.loc[:, (resample.notna() & (resample != first_values)).any()]
-    return list(_get_typed_edges(learn(resample)))
+    if resample.shape[1] == 0:
+        return []
+    return list(_get_typed_edges(learn(resample), resample.columns))
 
 
-def _get_typed_edges(graph: nx.Graph) -> Iterator[tuple[int, int, str]]:
-    """Yield every edge once, as ``(a, b, type)`` with a type like ``"-->"``. ``a`` comes before ``b`` in the graph."""
+def _get_typed_edges(graph: nx.Graph, columns: pd.Index) -> Iterator[tuple[int, int, str]]:
+    """Yield every edge once, as ``(a, b, type)`` with a type like ``"-->"``. ``a`` comes before ``b`` in the data."""
 
-    for a, b in nx.Graph(graph).edges:
+    position = {name: index for index, name in enumerate(columns)}
+    for edge in nx.Graph(graph).edges:
+        a, b = sorted(edge, key=position.__getitem__)
         if not graph.is_directed():
             yield a, b, "---"
         elif "mark" in graph.get_edge_data(a, b, {}):
