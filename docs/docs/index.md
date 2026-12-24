@@ -69,7 +69,7 @@ learn_cpdag(FisherZ(data))
 <tr><th scope="row"><a href="https://cran.r-project.org/package=pcalg">pcalg</a> <span>GES</span></th><td><i style="--share: 0.879"></i>0.88</td><td><i style="--share: 0.010"></i>8 s</td></tr>
 <tr><th scope="row"><a href="https://github.com/cmu-phil/tetrad">Tetrad</a> <span>BOSS, <abbr title="Took over 15 minutes, and count as 0.">6 unfinished</abbr></span></th><td><i style="--share: 0.874"></i>0.87</td><td><i style="--share: 0.019"></i>17 s</td></tr>
 <tr><th scope="row"><a href="https://www.bnlearn.com">bnlearn</a> <span>tabu</span></th><td><i style="--share: 0.721"></i>0.72</td><td><i style="--share: 0.025"></i>22 s</td></tr>
-<tr><th scope="row"><a href="https://github.com/py-why/causal-learn">causal-learn</a> <span>GRaSP, <abbr title="Took over 15 minutes, and count as 0.">25 unfinished</abbr></span></th><td><i style="--share: 0.705"></i>0.70</td><td><i style="--share: 0.445"></i>7 min</td></tr>
+<tr><th scope="row"><a href="https://github.com/py-why/causal-learn">causal-learn</a> <span>GRaSP, <abbr title="Took over 15 minutes, and count as 0.">25 unfinished</abbr></span></th><td><i style="--share: 0.705"></i>0.71</td><td><i style="--share: 0.445"></i>7 min</td></tr>
 <tr><th scope="row"><a href="https://pgmpy.org">pgmpy</a> <span>PC, <abbr title="Took over 15 minutes, and count as 0.">59 unfinished</abbr></span></th><td><i style="--share: 0.249"></i>0.25</td><td><i style="--share: 1.000"></i>&gt; 15 min</td></tr>
 </tbody>
 </table>
