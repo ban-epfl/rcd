@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterator
+from heapq import heapify, heappop, heappush
 from itertools import combinations
 
 import networkx as nx
@@ -141,12 +142,19 @@ def _find_dag(graph: nx.DiGraph) -> nx.DiGraph:
         )
         return num_reversed + num_v_structures
 
+    position = {v: i for i, v in enumerate(rest)}  # to choose the first one of equally good variables
     changes = {v: count_changes(v) for v in rest}
-    while changes:
-        last = min(changes, key=changes.get)
+    queue = [(changes[v], position[v], v) for v in rest]  # also has old entries, with a number that is wrong by now
+    heapify(queue)
+    while queue:
+        num_changes, _, last = heappop(queue)
+        if changes.get(last) != num_changes:
+            continue
         neighbors = set(nx.all_neighbors(rest, last))
         dag.add_edges_from((u, last) for u in neighbors)
         rest.remove_node(last)
         del changes[last]
-        changes.update((u, count_changes(u)) for u in neighbors)
+        for u in neighbors:
+            changes[u] = count_changes(u)
+            heappush(queue, (changes[u], position[u], u))
     return dag
