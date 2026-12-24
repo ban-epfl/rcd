@@ -1,4 +1,4 @@
-"""Recursive causal discovery: learn the skeleton of a causal graph from observational data."""
+"""Recursive causal discovery: learn a causal graph from observational data."""
 
 from rcd.l_marvel import l_marvel
 from rcd.marvel import marvel

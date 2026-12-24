@@ -76,6 +76,30 @@ class GroundTruth:
         )
 
 
+def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
+    """Return the CPDAG of ``dag``, by going through all equivalent DAGs.
+
+    Two DAGs are equivalent if and only if reversing covered edges, one at a time, turns one into the other
+    (Chickering, 1995). An edge a -> b is covered if b has the same parents as a, plus a itself. Unlike the code we
+    test, this does not use v-structures, separating sets or Meek rules.
+    """
+
+    equivalent_dags = {frozenset(dag.edges)}
+    to_visit = list(equivalent_dags)
+    while to_visit:
+        edges = to_visit.pop()
+        parents = {v: {a for a, b in edges if b == v} for v in dag}
+        for a, b in edges:
+            reversed_dag = edges - {(a, b)} | {(b, a)}
+            if parents[b] == parents[a] | {a} and reversed_dag not in equivalent_dags:
+                equivalent_dags.add(reversed_dag)
+                to_visit.append(reversed_dag)
+
+    cpdag = nx.empty_graph(dag.nodes, create_using=nx.DiGraph)
+    cpdag.add_edges_from(edge for edges in equivalent_dags for edge in edges)
+    return cpdag
+
+
 def random_graphs(num_graphs: int, num_vars: int, edge_prob: float, num_latent: int = 0) -> Iterator[GroundTruth]:
     """Generate random causal graphs, always the same ones."""
 

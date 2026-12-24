@@ -1,7 +1,8 @@
 # Recursive Causal Discovery (RCD)
 
-RCD is a Python package that learns the skeleton of a causal graph from observational data, that is, which variables
-are connected by an edge. It implements the algorithms of our paper
+RCD is a Python package that learns a causal graph from observational data: which variables are connected by an edge
+(the skeleton), and the directions of the edges as far as CI tests can determine them (the CPDAG). It implements the
+algorithms of our paper
 [*Recursive Causal Discovery*](https://www.jmlr.org/papers/v26/24-0384.html) (JMLR 2025).
 
 The algorithms find a variable that can be removed without changing the rest of the graph, learn its neighbors, remove
@@ -57,13 +58,44 @@ named_skeleton = nx.relabel_nodes(skeleton, dict(enumerate(data.columns)))
 adjacency_matrix = nx.to_numpy_array(skeleton)
 ```
 
+## Edge directions
+
+`learn_and_get_cpdag` takes the same arguments as `learn_and_get_skeleton`, but also returns the directions of the
+edges. It needs some additional CI tests, all given at most one variable:
+
+```python
+from rcd.utilities.orientation import dag_to_cpdag
+
+cpdag = rsl_d.learn_and_get_cpdag(ci_test, data)
+
+directed_edges = [(a, b) for a, b in cpdag.edges if not cpdag.has_edge(b, a)]
+undirected_edges = cpdag.to_undirected(reciprocal=True).edges
+skeleton = cpdag.to_undirected()
+
+# compare it with the true one: how many edges are missing, extra, or have the wrong direction?
+true_cpdag = dag_to_cpdag(nx.from_numpy_array(adj_mat, create_using=nx.DiGraph))
+wrong_edges = nx.to_numpy_array(cpdag) != nx.to_numpy_array(true_cpdag)
+print(np.triu(wrong_edges | wrong_edges.T).sum(), "wrong edges")
+```
+
+Several causal graphs can have exactly the same independencies, for example `X -> Y -> Z` and `X <- Y <- Z`, and no CI
+test can tell them apart. The CPDAG (completed partially directed acyclic graph) represents all of them. An edge is
+directed if it has the same direction in all of these graphs, and undirected if it does not. The result is a networkx
+`DiGraph`, in which an undirected edge is stored as two edges, one in each direction.
+
+On real data the CI tests make mistakes, and their results can contradict each other. You still get a CPDAG that belongs
+to at least one causal graph, but not all of its edges then agree with all tests.
+
+`l_marvel` only has `learn_and_get_skeleton`, because a CPDAG cannot represent latent variables.
+
 ## Algorithms
 
-Every algorithm is a module with one function, `learn_and_get_skeleton(ci_test, data, ...)`.
+Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, data, ...)` and, except for `l_marvel`,
+`learn_and_get_cpdag(ci_test, data, ...)`.
 
 | Module | Assumptions | Notes |
 | --- | --- | --- |
-| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges. |
+| `rsl_d` | no latent variables, no diamonds in the graph | The fastest one, and a good first choice. If the graph does have diamonds, it can return extra edges, and then also wrong directions. |
 | `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
 | `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
 | `l_marvel` | latent variables are allowed | Learns the skeleton of the maximal ancestral graph (MAG) over the observed variables. Needs even more CI tests than `marvel`. |
@@ -123,8 +155,9 @@ not exist.
 
 ## Examples
 
-The [`examples`](https://github.com/ban-epfl/rcd/tree/main/examples) folder has a script for each algorithm. Clone the
-repository and run, for example, `python examples/rsl/rsl_d_demo.py`. The RSL-W example also needs matplotlib.
+The [`examples`](https://github.com/ban-epfl/rcd/tree/main/examples) folder has a script for each algorithm, and
+one for edge directions. Clone the repository and run, for example, `python examples/rsl/rsl_d_demo.py`. The RSL-W
+example also needs matplotlib.
 
 ## Contributing
 
@@ -135,9 +168,6 @@ Pull requests are welcome. Please open an issue first to describe what you want 
 poetry install
 poetry run pytest
 ```
-
-RCD currently returns the skeleton without edge directions. We plan to add orientation with Meek rules, and CPDAGs as
-output.
 
 ## Citation
 
