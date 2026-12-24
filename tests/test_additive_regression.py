@@ -71,7 +71,8 @@ def test_error_rate_with_rare_categories():
     p_values = []
     for _ in range(5):
         categories = rng.choice(["a", "b", "c", "d", "e"], (1000, 25), p=[0.55, 0.4, 0.03, 0.01, 0.01])
-        data = pd.concat([pd.DataFrame(categories), pd.DataFrame(np.exp(rng.normal(size=(1000, 25))))], axis=1)
+        numbers = np.exp(rng.normal(size=(1000, 25)))
+        data = pd.concat([pd.DataFrame(categories), pd.DataFrame(numbers)], axis=1, ignore_index=True)
         prepared = additive_regression.prepare(data)
         p_values += [np.exp(prepared.log_p_values(x, range(x + 1, 50), [])) for x in range(25)]
     assert np.mean(np.concatenate(p_values) < 0.001) < 0.003

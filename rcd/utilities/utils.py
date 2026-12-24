@@ -29,7 +29,7 @@ def sanitize_data(data: pd.DataFrame | np.ndarray) -> np.ndarray:
 
     if isinstance(data, pd.DataFrame):
         if not data.columns.is_unique:
-            raise ValueError(f"Several columns are called {data.columns[data.columns.duplicated()][0]!r}.")
+            raise ValueError(f"Several columns are called '{data.columns[data.columns.duplicated()][0]}'.")
         return data.to_numpy()
     if not isinstance(data, np.ndarray):
         raise TypeError("Input must be a pandas DataFrame or a numpy array.")
