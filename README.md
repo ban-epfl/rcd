@@ -190,7 +190,7 @@ nothing changes for them.
 For numbers with linear relations, a search can improve the CPDAG further. It also adds and removes edges:
 
 ```python
-from rcd.utilities.order_search import search_orders
+from rcd import search_orders
 
 better_cpdag = search_orders(cpdag, data)
 ```
@@ -211,7 +211,7 @@ better_cpdag = search_orders(cpdag, data)
 If you let RCD choose the CI test, only search if it chose `fisher_z`:
 
 ```python
-from rcd.utilities.ci_tests import choose_ci_test
+from rcd import choose_ci_test
 
 chosen_test = choose_ci_test(data)
 cpdag = rsl_d.learn_and_get_cpdag(chosen_test, data)
@@ -296,7 +296,7 @@ If you know the order in time of your variables, or that some edges must or cann
 ```python
 import pandas as pd
 
-from rcd.background_knowledge import BackgroundKnowledge
+from rcd import BackgroundKnowledge
 
 # age -> exercise -> weight -> blood_pressure
 patients = pd.DataFrame(np.random.normal(size=(5000, 4)), columns=["age", "exercise", "weight", "blood_pressure"])
@@ -345,7 +345,7 @@ The learned graph does not show which of its edges were a close call. `link_stab
 random resamples of your data, and counts how often it finds each edge and each direction:
 
 ```python
-from rcd.stability import link_stability
+from rcd import link_stability
 
 learn = partial(rsl_d.learn_and_get_cpdag, ci_test)
 table = link_stability(learn, data, replace=True)  # replace=True is only for fisher_z and pearsonr
