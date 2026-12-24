@@ -10,6 +10,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.recursive_learner import RecursiveLearner
 from rcd.utilities.pag import orient_skeleton_with_latents
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
@@ -19,6 +20,7 @@ def learn_and_get_skeleton(
     ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.Graph:
     """Learn the skeleton of a causal graph that may have latent variables with L-MARVEL.
 
@@ -35,6 +37,9 @@ def learn_and_get_skeleton(
         Data with one column per observed variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+    background_knowledge : BackgroundKnowledge, optional
+        The order of the variables in time, see ``rcd.background_knowledge``. L-MARVEL only takes ``tiers``. Required
+        and forbidden edges raise a ``ValueError``.
 
     Returns
     -------
@@ -42,7 +47,7 @@ def learn_and_get_skeleton(
         The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
-    l_marvel = _LMarvel(ci_test, data, find_markov_boundary_matrix_fun)
+    l_marvel = _LMarvel(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
     l_marvel.run()
     return name_nodes(l_marvel.skeleton, data)
 
@@ -51,6 +56,7 @@ def learn_and_get_pag(
     ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+    background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
 ) -> nx.DiGraph:
     """Learn the PAG of a causal graph that may have latent variables with L-MARVEL.
 
@@ -65,9 +71,10 @@ def learn_and_get_pag(
         if it can be both. See ``rcd.utilities.pag``.
     """
 
-    l_marvel = _LMarvel(ci_test, data, find_markov_boundary_matrix_fun)
+    l_marvel = _LMarvel(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
     l_marvel.run()
-    return name_nodes(orient_skeleton_with_latents(l_marvel.skeleton, l_marvel.get_sep_set), data)
+    pag = orient_skeleton_with_latents(l_marvel.skeleton, l_marvel.get_sep_set, l_marvel.background_knowledge)
+    return name_nodes(pag, data)
 
 
 class _LMarvel(RecursiveLearner):
@@ -78,8 +85,10 @@ class _LMarvel(RecursiveLearner):
         ci_test: CiTest | str,
         data: np.ndarray | pd.DataFrame,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+        background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
     ) -> None:
-        super().__init__(ci_test, data, find_markov_boundary_matrix_fun)
+        background_knowledge.check_only_tiers()
+        super().__init__(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
 
         # (x, {y, z}) that passed Theorem 32 once and never need to be tested again (SkipCheck_mat in the paper)
         self.passed_check: set[tuple[int, frozenset[int]]] = set()

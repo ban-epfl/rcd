@@ -16,6 +16,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.prepared_ci_test import prepare_ci_test
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
@@ -33,6 +34,8 @@ class RecursiveLearner(ABC):
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
         If it is given, the Markov boundaries are updated with ``ci_test`` after each removal, as in the paper.
+    background_knowledge : BackgroundKnowledge, optional
+        What is already known about the causal graph.
     """
 
     def __init__(
@@ -40,7 +43,9 @@ class RecursiveLearner(ABC):
         ci_test: CiTest | str,
         data: np.ndarray | pd.DataFrame,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
+        background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
     ) -> None:
+        self.background_knowledge = background_knowledge.with_column_indices(data)
         self.prepared_ci_test = prepare_ci_test(ci_test, data)
         self.data = self.prepared_ci_test.data
         self.num_vars = self.data.shape[1]
@@ -87,6 +92,7 @@ class RecursiveLearner(ABC):
             self.position[var] = position
 
         self.position |= {var: self.num_vars - 1 for var in np.flatnonzero(self.is_remaining).tolist()}
+        self.background_knowledge.correct_edges(self.skeleton)
         return list(self.position)
 
     def get_sep_set(self, x: int, y: int) -> set[int]:
