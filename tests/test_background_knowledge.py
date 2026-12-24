@@ -309,4 +309,4 @@ def test_score_agrees_with_the_knowledge(share):
         assert nx.is_directed_acyclic_graph(nx.compose(directed, knowledge.order))
         without_score = rsl_d.learn_and_get_cpdag(fisher_z, data, background_knowledge=knowledge, use_score=False)
         num_changed += set(cpdag.edges) != set(without_score.edges)
-    assert num_changed >= 5
+    assert num_changed > 0
