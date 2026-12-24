@@ -191,7 +191,7 @@ class _ROLHillClimb:
             a, b, new_costs = better_swap
             r_order = swap(r_order, a, b)
             costs[a : b + 1] = new_costs
-            # nothing has changed for swaps at positions before a, and they were not better
+            # swaps that end before position a have not changed, and they were not better
             start = max(a - max_swaps, 0)
 
         return r_order
