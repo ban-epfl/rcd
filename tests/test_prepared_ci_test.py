@@ -93,8 +93,8 @@ def test_search_starts_from_total_conditioning():
     data[:, 1] = data[:, 0] + 0.01 * difference
     data[:, 2] += 2 * difference
     prepared = prepare_ci_test(ci_tests.fisher_z, data)
-    start_from_nothing = [[]] * 20
-    assert _core.local_markov_boundaries(prepared.corr, *prepared.boundary_critical, start_from_nothing)[2] == []
+    start_from_nothing = [[]] * 20, [True] * 20
+    assert _core.local_markov_boundaries(prepared.corr, *prepared.boundary_critical, *start_from_nothing)[2] == []
     assert sorted(prepared.find_markov_boundary(2, [0, 1, *range(3, 20)])) == [0, 1]
 
 
@@ -123,6 +123,31 @@ def test_search_drops_variables_also_with_near_copies():
     data[:, 4] = 0.8 * data[:, 2] + rng.normal(size=200)
     boundaries = prepare_ci_test(ci_tests.fisher_z, data).find_markov_boundaries()
     assert np.flatnonzero(boundaries[2]).tolist() == [0, 1, 4]
+
+
+def test_hidden_variable_that_influences_all_others():
+    """With many samples, the search does not connect variables that only depend on each other because of it."""
+
+    rng = np.random.default_rng(0)
+    for num_samples, is_correct in ((1100, False), (1200, True)):
+        data = rng.normal(size=(num_samples, 40)) + 0.3 * rng.normal(size=(num_samples, 1))
+        boundaries = prepare_ci_test(ci_tests.fisher_z, data).find_markov_boundaries()
+        assert (boundaries.mean() < 0.01) == is_correct
+
+
+def test_search_still_helps_near_copies_with_many_samples():
+    """Variable 0 influences 1. Given 2, which is almost a copy of 1, this is hard to see."""
+
+    data = np.random.default_rng(0).normal(size=(1000, 4))
+    difference = data[:, 2].copy()
+    data[:, 1] += 0.5 * data[:, 0]
+    data[:, 2] = data[:, 1] + 0.01 * difference
+    data[:, 3] += 2 * difference
+    prepared = prepare_ci_test(ci_tests.fisher_z, data)
+    assert not compute_mb_gaussian(data)[0].any()
+    assert prepared.find_markov_boundaries()[0].any()
+    assert prepared.find_markov_boundary(0, [1, 2, 3])
+    assert prepared.find_markov_boundaries_along([0, 1, 2, 3])[0]
 
 
 def test_total_conditioning_needs_two_samples_per_variable():
@@ -271,7 +296,9 @@ def test_gpu_is_only_used_if_it_can_do_the_work(monkeypatch):
     assert np.array_equal(compute_mb_gaussian(data), expected)
 
     monkeypatch.setattr(linear_algebra.gpu, "correlation_matrix", lambda data: np.eye(NUM_VARS))
-    monkeypatch.setattr(linear_algebra.gpu, "strong_partial_correlations", lambda corr, *args: corr > 0)
+    monkeypatch.setattr(
+        linear_algebra.gpu, "strong_partial_correlations", lambda corr, *args: (corr > 0, np.ones(NUM_VARS))
+    )
     assert np.array_equal(compute_mb_gaussian(data), np.eye(NUM_VARS, dtype=bool))
 
 
@@ -295,10 +322,11 @@ def test_gpu(monkeypatch):
     np.random.seed(0)
     data = gen_gaussian_data(gen_er_dag_adj_mat(300, 0.02), 1000, return_numpy=True)
     corr = linear_algebra.correlation_matrix(data)
-    strong = linear_algebra.strong_partial_correlations(corr, 0.1)
+    strong, inflation = linear_algebra.strong_partial_correlations_if_regular(corr, 0.1)
     monkeypatch.setattr(linear_algebra.gpu, "_MIN_MULTIPLICATIONS", 0)
     assert np.allclose(linear_algebra.gpu.correlation_matrix(data), corr, rtol=0, atol=1e-12)
-    assert np.array_equal(linear_algebra.gpu.strong_partial_correlations(corr, 0.1, 1e10), strong)
+    strong_on_gpu, inflation_on_gpu = linear_algebra.gpu.strong_partial_correlations(corr, 0.1, 1e10)
+    assert np.array_equal(strong_on_gpu, strong) and np.allclose(inflation_on_gpu, inflation)
     assert linear_algebra.gpu.strong_partial_correlations(np.ones((3, 3)), 0.1, 1e10) is None
 
 

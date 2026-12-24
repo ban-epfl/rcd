@@ -14,6 +14,17 @@ from rcd.linear_algebra import strong_partial_correlations, strong_partial_corre
 # With fewer samples, tests given almost all variables are too weak to be of use. It is then also slightly better to
 # update the Markov boundaries with CI tests after a removal, as in the paper, than to search for them again.
 MIN_SAMPLES_PER_VARIABLE = 2
+# With many samples, total conditioning misses little. The search would then do more harm than good if a hidden variable
+# influences many others: these all become dependent on each other, given only a few of them. Total conditioning is still
+# weak for a variable that the others almost determine, such as a near copy of another one, so we search for these.
+MANY_SAMPLES_PER_VARIABLE = 30
+HIGH_INFLATION = 10
+
+
+def min_inflation_to_search(num_samples: int, num_vars: int) -> float:
+    """Return which variance inflation factor one of two variables must exceed for the search to connect them."""
+
+    return HIGH_INFLATION if num_samples >= MANY_SAMPLES_PER_VARIABLE * num_vars else 0
 
 
 def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int) -> np.ndarray:
@@ -21,15 +32,19 @@ def markov_boundaries_gaussian(corr: np.ndarray, num_samples: int) -> np.ndarray
 
     This is ``compute_mb_gaussian_local``. With enough samples, the search starts from the result of
     ``compute_mb_gaussian``, because it could otherwise miss variables that only matter together with others. We do not
-    use that result if some variables depend linearly on others, since it is then arbitrary.
+    use that result if some variables depend linearly on others, since it is then arbitrary. With many samples, the search
+    only adds what ``compute_mb_gaussian`` is likely to miss.
     """
 
     num_vars = len(corr)
-    start = None
+    start = is_inflated = None
     if num_samples >= MIN_SAMPLES_PER_VARIABLE * num_vars:
         critical = fisher_z_critical_value(num_samples, num_vars - 2, 1 / num_vars**2)
-        start = strong_partial_correlations_if_regular(corr, critical)
-    return local_search_gaussian(corr, local_search_critical_values(corr, num_samples), start)
+        result = strong_partial_correlations_if_regular(corr, critical)
+        if result is not None:
+            start, inflation = result
+            is_inflated = inflation > min_inflation_to_search(num_samples, num_vars)
+    return local_search_gaussian(corr, local_search_critical_values(corr, num_samples), start, is_inflated)
 
 
 def total_conditioning_gaussian(corr: np.ndarray, num_samples: int, sig_level: float) -> np.ndarray:
@@ -71,16 +86,20 @@ def local_search_critical_values(
 
 
 def local_search_gaussian(
-    corr: np.ndarray, critical: tuple[np.ndarray, np.ndarray], start: np.ndarray | None = None
+    corr: np.ndarray,
+    critical: tuple[np.ndarray, np.ndarray],
+    start: np.ndarray | None = None,
+    is_inflated: np.ndarray | None = None,
 ) -> np.ndarray:
     """Do the work of ``compute_mb_gaussian_local``, given the correlation matrix and the critical values.
 
     ``start`` is a boolean matrix whose row ``i`` has the variables that are already chosen for variable ``i`` when the
-    search starts.
+    search starts. The search only connects two variables if ``is_inflated`` is true for one of them, by default all.
     """
 
     chosen = [[]] * len(corr) if start is None else [np.flatnonzero(row).tolist() for row in start]
-    return symmetric_matrix(_core.local_markov_boundaries(corr, *critical, chosen))
+    is_inflated = [True] * len(corr) if is_inflated is None else is_inflated.tolist()
+    return symmetric_matrix(_core.local_markov_boundaries(corr, *critical, chosen, is_inflated))
 
 
 def discrete_boundary_search(values: np.ndarray, sig_level: float | None = None) -> _core.DiscreteBoundarySearch:

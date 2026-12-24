@@ -223,7 +223,8 @@ All algorithms start from the Markov boundary of every variable. How these are f
 
 - For Gaussian data, `compute_mb_gaussian_local` searches for the variables that matter, one after the other. With at
   least two samples per variable, the search starts from the result of `compute_mb_gaussian`, which tests every pair of
-  variables given all the others.
+  variables given all the others. With at least 30, this result is nearly complete. The search then only adds a pair if
+  the other variables explain more than 90% of the variance of one of the two.
 - For discrete data, `compute_mb_discrete` does a similar search. If a variable has more than 256 different values, the
   Gaussian functions are used.
 - `additive_regression` does this search as well, with its own tests.
@@ -240,10 +241,10 @@ In the paper, the Markov boundaries come from `compute_mb_gaussian` and are upda
 `compute_mb_gaussian` as `find_markov_boundary_matrix_fun`. In `rol_hc` this is much slower, and the significance level
 then depends on the number of remaining variables. In our simulations with Gaussian data, the default was more accurate,
 above all with fewer than 10 samples per variable. The exception is a hidden variable that influences many of the
-others, such as a batch effect. `rsl_d` then finds many false edges, but with 10 or more samples per variable,
-`compute_mb_gaussian` gave far fewer of them than the default. On single-cell gene expression data, the default found 3
-to 37 times as many edges, and usually a smaller share of them agreed with experiments (44% instead of 59% on one data
-set). With a significance level of 1e-9, about half of the edges remained, and that share was a little higher (51%).
+others, such as a batch effect, if there are fewer than 30 samples per variable. The default then finds many false edges.
+On single-cell gene expression data, it found 3 to 37 times as many edges as `compute_mb_gaussian`, and usually a
+smaller share of them agreed with experiments (44% instead of 59% on one data set, and 51% with a significance level of
+1e-9). On some of these data, `l_marvel` did not finish within 30 minutes. With `compute_mb_gaussian`, it took a second.
 
 For example, with binary data:
 

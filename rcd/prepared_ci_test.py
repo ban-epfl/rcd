@@ -15,7 +15,11 @@ import pandas as pd
 
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
-from rcd.markov_boundaries import local_search_critical_values, markov_boundaries_gaussian
+from rcd.markov_boundaries import (
+    local_search_critical_values,
+    markov_boundaries_gaussian,
+    min_inflation_to_search,
+)
 from rcd.utilities.utils import CiTest, sanitize_data
 
 
@@ -112,7 +116,8 @@ class PreparedCiTest:
         variables. Otherwise the tests would get less and less strict as variables are removed.
         """
 
-        return _core.local_markov_boundary(self.corr, *self.boundary_critical, var, candidates)
+        min_inflation = min_inflation_to_search(*self.data.shape)
+        return _core.local_markov_boundary(self.corr, *self.boundary_critical, min_inflation, var, candidates)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
         """Return the Markov boundary of each variable in ``order`` among itself and the variables after it."""

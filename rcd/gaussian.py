@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from rcd import _core
-from rcd.markov_boundaries import MIN_SAMPLES_PER_VARIABLE, fisher_z_critical_value
+from rcd.markov_boundaries import MIN_SAMPLES_PER_VARIABLE, fisher_z_critical_value, min_inflation_to_search
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -64,7 +64,11 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
             return super().find_markov_boundaries_along(order)
         reverse = order[::-1]
         return _core.markov_boundaries_along(
-            self.corr[np.ix_(reverse, reverse)], factor, *self.boundary_critical, order
+            self.corr[np.ix_(reverse, reverse)],
+            factor,
+            *self.boundary_critical,
+            min_inflation_to_search(*self.data.shape),
+            order,
         )
 
     def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:

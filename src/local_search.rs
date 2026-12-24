@@ -6,6 +6,8 @@
 //!
 //! The search can start with some variables already chosen. With enough samples, these are the ones that total
 //! conditioning finds. The search alone would miss variables that only matter together with others.
+//!
+//! With many samples, it is limited to pairs with a variable of high variance inflation, see `markov_boundaries.py`.
 
 use multiversion::multiversion;
 use numpy::ndarray::ArrayView2;
@@ -65,6 +67,16 @@ impl Conditional {
         self.variance[chosen] = 0.0;
         self.update(&direction, weight);
         self.directions.push(direction);
+    }
+
+    /// Only these variables can still be chosen.
+    fn limit_to(&mut self, can_choose: &[bool]) {
+        for (variance, can_choose) in self.variance.iter_mut().zip(can_choose) {
+            if !can_choose {
+                *variance = 0.0;
+            }
+        }
+        self.update(&vec![0.0; can_choose.len()], 0.0);
     }
 
     fn update(&mut self, direction: &[f64], weight: f64) {
@@ -130,17 +142,22 @@ fn drop_weak(corr: ArrayView2<f64>, target: usize, chosen: &mut Vec<usize>, keep
     *chosen = members.iter().map(|i| chosen[i - 1]).collect();
 }
 
-/// The variables that the search chooses for `target`, starting with those in `chosen`.
+/// The variables that the search chooses for `target`, starting with those in `chosen`. It only adds a variable if that
+/// or the target is in `is_inflated`.
 pub fn search(
     corr: ArrayView2<f64>,
     target: usize,
     mut chosen: Vec<usize>,
+    is_inflated: &[bool],
     add_critical: &[f64],
     keep_critical: &[f64],
 ) -> Vec<usize> {
     for round in 0..MAX_ROUNDS {
         let mut conditional = Conditional::new(corr, target);
         chosen.iter().for_each(|&v| conditional.choose(corr, v));
+        if !is_inflated[target] {
+            conditional.limit_to(is_inflated);
+        }
 
         let num_before = chosen.len();
         while chosen.len() < add_critical.len() {
@@ -176,6 +193,7 @@ pub fn local_markov_boundaries(
     add_critical: PyReadonlyArray1<f64>,
     keep_critical: PyReadonlyArray1<f64>,
     start: Vec<Vec<usize>>,
+    is_inflated: Vec<bool>,
 ) -> PyResult<Vec<Vec<usize>>> {
     let n = corr.as_array().nrows();
     let (add_critical, keep_critical) = (add_critical.as_slice()?, keep_critical.as_slice()?);
@@ -185,7 +203,7 @@ pub fn local_markov_boundaries(
         threads::for_each(boundaries.chunks_mut(TARGETS_PER_TASK).enumerate(), |(task, boundaries)| {
             for (i, boundary) in boundaries.iter_mut().enumerate() {
                 let target = task * TARGETS_PER_TASK + i;
-                *boundary = search(corr, target, start[target].clone(), add_critical, keep_critical);
+                *boundary = search(corr, target, start[target].clone(), &is_inflated, add_critical, keep_critical);
             }
         })
     });
@@ -193,11 +211,13 @@ pub fn local_markov_boundaries(
 }
 
 /// The same for one variable, when only `candidates` exist besides it. Starts from the result of total conditioning.
+/// A variable is inflated if its variance inflation is larger than `min_inflation`.
 #[pyfunction]
 pub fn local_markov_boundary(
     corr: PyReadonlyArray2<f64>,
     add_critical: PyReadonlyArray1<f64>,
     keep_critical: PyReadonlyArray1<f64>,
+    min_inflation: f64,
     target: usize,
     candidates: Vec<usize>,
 ) -> PyResult<Vec<usize>> {
@@ -205,14 +225,16 @@ pub fn local_markov_boundary(
     let variables = [&[target], &candidates[..]].concat();
     let block = Block::new(corr.as_array(), &variables);
 
-    let mut start = Vec::new();
+    let (mut start, mut is_inflated) = (Vec::new(), vec![true; variables.len()]);
     if (1..=keep_critical.len()).contains(&candidates.len()) {
         let critical = keep_critical[candidates.len() - 1];
         let mut inverse = block.clone();
         if inverse.invert_above(MIN_VARIANCE).is_some() {
             start = (1..variables.len()).filter(|&i| !inverse.is_weak(0, i, critical)).collect();
+            // `inverse` has minus the inverse
+            is_inflated = (0..variables.len()).map(|i| -inverse.get(i, i) > min_inflation).collect();
         }
     }
-    let chosen = search(block.view(), 0, start, add_critical, keep_critical);
+    let chosen = search(block.view(), 0, start, &is_inflated, add_critical, keep_critical);
     Ok(chosen.into_iter().map(|i| variables[i]).collect())
 }

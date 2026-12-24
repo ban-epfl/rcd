@@ -222,13 +222,14 @@ pub fn improve_removal_order(
 
 /// The Markov boundary of each variable among the variables that are removed after it. `corr` and `inverse_factor` are
 /// the correlation matrix and its inverse Cholesky factor for the REVERSED `order`. The factor gives the result of total
-/// conditioning, from which the search starts.
+/// conditioning, from which the search starts, and the variance inflations.
 #[pyfunction]
 pub fn markov_boundaries_along(
     corr: PyReadonlyArray2<f64>,
     inverse_factor: PyReadonlyArray2<f64>,
     add_critical: PyReadonlyArray1<f64>,
     keep_critical: PyReadonlyArray1<f64>,
+    min_inflation: f64,
     order: Vec<usize>,
 ) -> PyResult<Vec<Vec<usize>>> {
     let n = order.len();
@@ -243,7 +244,8 @@ pub fn markov_boundaries_along(
         let critical = if k > 0 { *keep_critical.get(k - 1).unwrap_or(&f64::INFINITY) } else { 0.0 };
         let start = (0..k).filter(|&j| row[j].powi(2) > critical.powi(2) * sums[j]).collect();
         let left = corr.as_array().slice_move(s![..=k, ..=k]);
-        let chosen = search(left, k, start, add_critical, keep_critical);
+        let is_inflated: Vec<bool> = sums[..=k].iter().map(|&inflation| inflation > min_inflation).collect();
+        let chosen = search(left, k, start, &is_inflated, add_critical, keep_critical);
         let mut mb: Vec<usize> = chosen.into_iter().map(|j| order[n - 1 - j]).collect();
         mb.sort_unstable();
         boundaries.push(mb);
