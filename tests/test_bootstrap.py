@@ -12,14 +12,14 @@ from rcd.bootstrap import _learn_from_resample, _start_worker, _work, bootstrap
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_gaussian_data
 
-# 0 -> 2 <- 1, and 2 -> 3
+# W -> Y <- X, and Y -> Z
 ADJ_MAT = nx.to_numpy_array(nx.DiGraph([(0, 2), (1, 2), (2, 3)]), nodelist=range(4))
 
 
 @pytest.fixture
 def data():
     np.random.seed(2308)
-    return gen_gaussian_data(ADJ_MAT, 500)
+    return gen_gaussian_data(ADJ_MAT, 500).set_axis([*"WXYZ"], axis=1)
 
 
 @pytest.mark.parametrize(
@@ -66,8 +66,8 @@ def test_no_links():
 @pytest.mark.parametrize("learn", [rsl_d.learn_and_get_cpdag, l_marvel.learn_and_get_pag], ids=["rsl_d", "l_marvel"])
 def test_real_links_come_first(learn, data):
     table = bootstrap(partial(learn, fisher_z), data, num_resamples=20, num_processes=2)
-    assert set(zip(table["a"][:3], table["b"][:3])) == {(0, 2), (1, 2), (2, 3)}
-    assert table["link"].is_monotonic_decreasing and table["link"][2] > 0.9
+    assert set(zip(table["a"][:3], table["b"][:3])) == {("W", "Y"), ("X", "Y"), ("Y", "Z")}
+    assert table["link"].is_monotonic_decreasing and table["link"][2] > 0.9 and table["link"][0] == 1
     pd.testing.assert_frame_equal(table, bootstrap(partial(learn, fisher_z), data, num_resamples=20, num_processes=1))
 
 

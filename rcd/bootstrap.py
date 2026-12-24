@@ -18,7 +18,7 @@ def bootstrap(
     learn: Learner,
     data: np.ndarray | pd.DataFrame,
     num_resamples: int = 200,
-    num_processes: int | None = None,
+    num_processes: int = 1,
     seed: int = 0,
 ) -> pd.DataFrame:
     """Learn a graph from many resamples of the data, and return how often each link was found.
@@ -29,14 +29,15 @@ def bootstrap(
     ----------
     learn : Callable
         Function that maps data to a graph, for example ``partial(rsl_d.learn_and_get_cpdag, fisher_z)``. The graph can
-        be a skeleton, a CPDAG or a PAG. Functions that cannot be sent to another process, such as a ``lambda``, only
-        work with ``num_processes=1``.
+        be a skeleton, a CPDAG or a PAG.
     data : np.ndarray or pandas.DataFrame
         Data with one row per sample.
     num_resamples : int
         How many graphs to learn.
-    num_processes : int, optional
-        How many graphs to learn at the same time, each on one core. Defaults to the number of cores.
+    num_processes : int
+        How many graphs to learn at the same time. With more than one, each process uses one core, and ``learn`` cannot
+        be a ``lambda`` or a function from a notebook. A script then needs ``if __name__ == "__main__":`` around the
+        code that calls this function.
     seed : int
         Seed for drawing the resamples. The result does not depend on the number of processes.
 
@@ -57,10 +58,9 @@ def bootstrap(
 
     pairs = pd.MultiIndex.from_tuples(dict.fromkeys((a, b) for a, b, _ in counts), names=["a", "b"])
     edge_types = sorted({edge_type for _, _, edge_type in counts})
-    shares = [[counts[a, b, edge_type] / num_resamples for edge_type in edge_types] for a, b in pairs]
-    table = pd.DataFrame(shares, index=pairs, columns=edge_types)
+    table = pd.DataFrame([[counts[a, b, t] for t in edge_types] for a, b in pairs], index=pairs, columns=edge_types)
     table.insert(0, "link", table.sum(axis=1))
-    return table.sort_index().sort_values("link", ascending=False, kind="stable").reset_index()
+    return (table.sort_values("link", ascending=False, kind="stable") / num_resamples).reset_index()
 
 
 def _learn_from_resample(

@@ -18,6 +18,8 @@
 - `l_marvel.learn_and_get_pag`: returns the PAG, that is, the skeleton with all arrowheads and tails that CI
   tests can determine when there may be latent variables. It does the same CI tests as `learn_and_get_skeleton`.
 - `rcd.utilities.pag`, with `dag_to_mag` and `mag_to_pag` to get the true PAG of a known causal graph.
+- `rcd.bootstrap.bootstrap` learns the graph from many resamples of the data, and returns how often it finds each link and
+  each direction.
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
 
 ### Changed

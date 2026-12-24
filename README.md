@@ -129,6 +129,37 @@ functions about directions or paths, such as `nx.ancestors`, on a PAG.
 This does the same CI tests as `learn_and_get_skeleton`. If their results contradict each other, you still get a PAG that
 belongs to at least one causal graph with latent variables.
 
+## How sure is each link?
+
+The learned graph does not show which of its links were a close call. `bootstrap` draws 200 random resamples of your
+data, learns the graph from each of them, and counts how often it finds each link and each direction:
+
+```python
+from rcd.bootstrap import bootstrap
+
+learn = partial(rsl_d.learn_and_get_cpdag, ci_test)
+table = bootstrap(learn, data)
+print(table.head())
+```
+
+| a | b | link | `---` | `-->` | `<--` |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 26 | 1.0 | 0.010 | 0.970 | 0.02 |
+
+The most frequent links come first. This row says that all graphs link variables 2 and 26, and that 97% of the graphs
+have the edge `2 --> 26`. It works in the same way with every algorithm, and with `learn_and_get_skeleton` and
+`learn_and_get_pag`.
+
+In our simulations with 20 variables, 97% to 100% of the links with a share of at least 95% were real. Of the links that
+one run on all the data found, but fewer than half of the resamples, at most 34% were real.
+
+- **The shares are not probabilities.** They show how much a link depends on the samples that you happen to have. A
+  mistake that all resamples have in common, for example because of a latent variable, can have a share of 100%.
+- **Use more cores** with `bootstrap(learn, data, num_processes=8)`. In a script, this has to be inside
+  `if __name__ == "__main__":`.
+- **Few samples.** A resample repeats some rows and leaves out about 37% of them. With fewer than about twice as many
+  samples as variables, pass `compute_mb_gaussian_local`, see [Large problems](#large-problems).
+
 ## Algorithms
 
 Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, data, ...)` and
