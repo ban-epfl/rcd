@@ -242,8 +242,8 @@ cressie_read = partial(power_divergence, lambda_="cressie-read")
 def _complete_rows(columns: list[int], data: np.ndarray | pd.DataFrame) -> np.ndarray:
     """Return ``columns`` of the data, without the rows in which one of their values is missing."""
 
-    rows = sanitize_data(data)[:, columns]
-    return rows[pd.notna(rows).all(axis=1)]
+    rows = sanitize_data(data)[:, columns].astype(np.float64)
+    return rows[~np.isnan(rows).any(axis=1)]
 
 
 def _partial_correlation(rows: np.ndarray) -> float:

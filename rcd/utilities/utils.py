@@ -29,7 +29,7 @@ def sanitize_data(data: pd.DataFrame | np.ndarray) -> np.ndarray:
     """Return ``data`` as a two-dimensional NumPy array with one column per variable."""
 
     if isinstance(data, pd.DataFrame):
-        return data.to_numpy()
+        return data.to_numpy(na_value=np.nan)
     if not isinstance(data, np.ndarray):
         raise TypeError("Input must be a pandas DataFrame or a numpy array.")
     if data.ndim != 2:

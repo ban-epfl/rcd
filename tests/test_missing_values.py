@@ -4,6 +4,7 @@ from functools import partial
 
 import networkx as nx
 import numpy as np
+import pandas as pd
 import pytest
 
 from rcd import l_marvel, marvel, rol_hc, rsl_d, rsl_w
@@ -96,6 +97,14 @@ def test_single_test_uses_rows_that_are_complete_in_its_variables(ci_test):
     data = remove_at_random(rng.normal(size=(100, 4)), 0.2, rng)
     is_complete = ~np.isnan(data[:, [0, 1, 3]]).any(axis=1)
     assert ci_test(0, 1, [3], data) == ci_test(0, 1, [3], data[is_complete])
+
+
+def test_pandas_types_with_their_own_missing_value():
+    rng = np.random.default_rng(0)
+    data = pd.DataFrame(remove_at_random(rng.normal(size=(100, 3)), 0.1, rng))
+    expected = compute_mb_gaussian_local(data)
+    np.testing.assert_array_equal(compute_mb_gaussian_local(data.astype("Float64")), expected)
+    assert fisher_z(0, 1, [2], data.astype("Float64")) == fisher_z(0, 1, [2], data)
 
 
 def test_linearly_dependent_variables():
