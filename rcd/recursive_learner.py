@@ -35,7 +35,8 @@ class RecursiveLearner(ABC):
         Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
         If it is given, the Markov boundaries are updated with ``ci_test`` after each removal, as in the paper.
     background_knowledge : BackgroundKnowledge, optional
-        What is already known about the causal graph.
+        What is already known about the causal graph. If all variables are in tiers, they are removed tier by tier, the
+        last one first.
     """
 
     def __init__(
@@ -68,23 +69,36 @@ class RecursiveLearner(ABC):
         self.skeleton = nx.empty_graph(self.num_vars)
         self.is_remaining = np.ones(self.num_vars, dtype=bool)
 
-        # Priority queues of (size of the Markov boundary, variable). A variable is added again when its Markov boundary
-        # gets smaller, which makes its older entries invalid. ``to_check`` has the variables whose removability is not
-        # known. Once a variable was found not to be removable, it only comes back when its Markov boundary changes
-        # (SkipCheck_vec in the paper).
-        self.by_size = [(len(mb), var) for var, mb in enumerate(self.markov_boundaries)]
-        heapify(self.by_size)
-        self.to_check = self.by_size.copy()
-
         # sep_sets[x][y] is a set that separates x from y, which is in the Markov boundary of x but not a neighbor
         self.sep_sets: dict[int, dict[int, set[int]]] = {}
         # when each variable was removed
         self.position: dict[int, int] = {}
 
+        self.earlier_tiers = self.background_knowledge.get_complete_tiers(range(self.num_vars))
+        self.start_tier()
+
+    def start_tier(self) -> None:
+        """Take the last tier that remains. Only its variables can be removed until none of them is left.
+
+        One of them is always removable: the one that comes last in the causal order has no effects.
+        """
+
+        self.tier = self.earlier_tiers.pop()
+
+        # Priority queues of (size of the Markov boundary, variable). A variable is added again when its Markov boundary
+        # gets smaller, which makes its older entries invalid. ``to_check`` has the variables whose removability is not
+        # known. Once a variable was found not to be removable, it only comes back when its Markov boundary changes
+        # (SkipCheck_vec in the paper).
+        self.by_size = [(len(self.markov_boundaries[var]), var) for var in self.tier]
+        heapify(self.by_size)
+        self.to_check = self.by_size.copy()
+
     def run(self) -> list[int]:
         """Remove all variables one by one, fill in ``self.skeleton``, and return the removal order."""
 
         for position in range(self.num_vars - 1):
+            if not self.tier:
+                self.start_tier()
             var = self.find_removable()
             neighbors = self.find_neighbors(var)
             self.skeleton.add_edges_from((var, neighbor) for neighbor in neighbors)
@@ -135,12 +149,13 @@ class RecursiveLearner(ABC):
         """
 
         self.is_remaining[var] = False
+        self.tier.remove(var)
         changed = self.markov_boundaries[var].copy()
         for v in changed:
             self.markov_boundaries[v].remove(var)
         changed |= self.search_again(var) if self.searches_again else self.test_again(affected_vars)
 
-        for v in changed:
+        for v in changed & self.tier:
             for queue in (self.by_size, self.to_check):
                 heappush(queue, (len(self.markov_boundaries[v]), v))
 
