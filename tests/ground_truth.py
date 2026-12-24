@@ -53,7 +53,7 @@ class GroundTruth:
         prepared = PreparedPartialCorrelationTest(
             self.ci_test, data[:, : self.num_observed], num_samples=10**12, critical=np.full(self.num_observed, 1e-6)
         )
-        prepared.data = self.data
+        prepared.data = prepared.original_data = self.data
         return prepared
 
     def find_mb(self, data: np.ndarray) -> np.ndarray:

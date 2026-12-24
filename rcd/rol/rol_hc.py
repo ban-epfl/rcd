@@ -120,7 +120,7 @@ def _learn(
     """Return the skeleton, and a function that returns a separating set for two variables that are not neighbors."""
 
     if initial_r_order is None:
-        initial_r_order = _RSLDiamondFree(ci_test, ci_test.data, find_markov_boundary_matrix_fun).run()
+        initial_r_order = _RSLDiamondFree(ci_test, ci_test.original_data, find_markov_boundary_matrix_fun).run()
     r_order = np.asarray(initial_r_order).tolist()
     if sorted(r_order) != list(range(ci_test.data.shape[1])):
         raise ValueError("initial_r_order must contain every column index exactly once.")

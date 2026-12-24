@@ -199,8 +199,19 @@ def test_wrapped_test_is_used():
         prepared = prepare_ci_test(ci_test, data)
         assert type(prepared) is PreparedCiTest and prepared.ci_test is ci_test
 
-    stricter_test.prepare = lambda data: "its own fast version"
-    assert prepare_ci_test(stricter_test, data) == "its own fast version"
+    stricter_test.prepare = lambda data: PreparedCiTest("its own fast version", data)
+    assert prepare_ci_test(stricter_test, data).ci_test == "its own fast version"
+
+
+def test_prepared_test_only_works_with_its_data():
+    data = np.random.default_rng(0).normal(size=(50, 3))
+    data[0, 0] = np.nan
+    mixed_data = pd.DataFrame({"a": [*"xyz"] * 20, "b": range(60)})
+    for test, given in ((ci_tests.fisher_z, data), (ci_tests.choose_ci_test(mixed_data), mixed_data)):
+        prepared = prepare_ci_test(test, given)
+        assert prepare_ci_test(prepared, given) is prepared
+        with pytest.raises(ValueError, match="prepared for other data"):
+            prepare_ci_test(prepared, given[1:])
 
 
 @pytest.mark.parametrize("name", ["fisher_z", "pearsonr", "power_divergence", "additive_regression"])

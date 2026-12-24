@@ -45,6 +45,7 @@ class PreparedCiTest:
     def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame) -> None:
         self.ci_test = ci_test
         self.data = sanitize_data(data)
+        self.original_data = self.data  # from the user, if a test like Spearman's gives transformed data to this class
         self.num_samples = len(self.data)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
@@ -171,6 +172,8 @@ def prepare_ci_test(ci_test: CiTest | PreparedCiTest | str, data: np.ndarray | p
     """
 
     if isinstance(ci_test, PreparedCiTest):
+        if not pd.DataFrame(ci_test.original_data).equals(pd.DataFrame(sanitize_data(data))):
+            raise ValueError("The CI test was prepared for other data. Pass the test itself, and not a prepared one.")
         return ci_test
     if isinstance(ci_test, str):
         from rcd.utilities.ci_tests import CI_TESTS, choose_ci_test  # it needs this module
@@ -188,6 +191,6 @@ def prepare_ci_test(ci_test: CiTest | PreparedCiTest | str, data: np.ndarray | p
     prepare = getattr(function, "prepare", None)
     # functools.wraps copies this attribute from the wrapped test, but the new test can do something else
     is_copied = prepare == getattr(getattr(function, "__wrapped__", None), "prepare", None)
-    if prepare is None or is_copied:
-        return PreparedCiTest(ci_test, data)
-    return prepare(data, **options)
+    prepared = PreparedCiTest(ci_test, data) if prepare is None or is_copied else prepare(data, **options)
+    prepared.original_data = sanitize_data(data)
+    return prepared
