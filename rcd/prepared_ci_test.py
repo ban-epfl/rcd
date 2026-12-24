@@ -152,7 +152,9 @@ class PreparedCiTest:
         return None
 
     def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
-        """Reverse edges of a DAG, but not those in ``fixed``, to improve a score that suits this test.
+        """Reverse edges of a DAG to improve a score that suits this test.
+
+        For each pair ``(a, b)`` in ``fixed``, ``b`` cannot become a cause of ``a``, direct or indirect.
 
         A subclass that has such a score can use ``rcd.utilities.directions.improve_directions``. Without one, the
         directions stay as they are.

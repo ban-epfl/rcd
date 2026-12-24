@@ -65,6 +65,18 @@ class BackgroundKnowledge:
         is_later = self.tier_of.get(a, -math.inf) > self.tier_of.get(b, math.inf)
         return is_later or (a, b) in self.forbidden or (b, a) in self.required
 
+    def get_order(self, graph: nx.Graph) -> nx.DiGraph:
+        """Return a graph with an edge or a path from ``a`` to ``b`` if ``b`` cannot be a cause of ``a``.
+
+        This includes the edges of ``graph`` that have only one possible direction. If all variables are in tiers, these
+        already prevent all paths back in time, so we leave out the order of the tiers to save time.
+        """
+
+        order = nx.DiGraph(self.required) if graph.nodes <= self.tier_of.keys() else self.order.copy()
+        edges = [*graph.edges, *((b, a) for a, b in graph.edges)]
+        order.add_edges_from((a, b) for a, b in edges if self.forbids(b, a))
+        return order
+
     def check_only_tiers(self) -> None:
         """Raise a ``ValueError`` if there are required or forbidden edges."""
 
@@ -78,8 +90,7 @@ class BackgroundKnowledge:
         skeleton.remove_edges_from([(a, b) for a, b in skeleton.edges if self.forbids(a, b) and self.forbids(b, a)])
 
         # If the edges with only one possible direction form a cycle, the data must be wrong about one that they added.
-        order = self.order.copy()
-        order.add_edges_from((a, b) for a, b in nx.DiGraph(skeleton).edges if self.forbids(b, a))
+        order = self.get_order(skeleton)
         while not nx.is_directed_acyclic_graph(order):
             wrong_edge = next((a, b) for a, b in nx.find_cycle(order) if not self.order.has_edge(a, b))
             order.remove_edge(*wrong_edge)

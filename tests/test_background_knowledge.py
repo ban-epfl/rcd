@@ -287,3 +287,26 @@ def test_true_knowledge_and_few_samples(name):
         directed_edges.add_nodes_from(truth.dag)
         assert nx.is_directed_acyclic_graph(directed_edges)
         assert agrees(directed_edges, knowledge)
+
+
+@pytest.mark.parametrize("share", [0.5, 1])
+def test_score_agrees_with_the_knowledge(share):
+    """The score reverses edges, but never so that they contradict the knowledge, also not indirectly."""
+
+    np.random.seed(2308)
+    rng = np.random.default_rng(2308)
+    num_changed = 0
+    for truth in random_graphs(30, num_vars=10, edge_prob=0.3):
+        data = gen_gaussian_data(nx.to_numpy_array(truth.dag), 300, return_numpy=True)
+        order = list(nx.topological_sort(truth.dag))
+        tiers = [[var for var in tier if rng.random() < share] for tier in (order[:3], order[3:7], order[7:])]
+        edges = list(truth.dag.edges)
+        knowledge = BackgroundKnowledge(tiers, required=edges[:1], forbidden=[(b, a) for a, b in edges[1:3]])
+
+        cpdag = rsl_d.learn_and_get_cpdag(fisher_z, data, background_knowledge=knowledge)
+        directed = nx.DiGraph((a, b) for a, b in cpdag.edges if not cpdag.has_edge(b, a))
+        assert not any(knowledge.forbids(a, b) for a, b in cpdag.edges)
+        assert nx.is_directed_acyclic_graph(nx.compose(directed, knowledge.order))
+        without_score = rsl_d.learn_and_get_cpdag(fisher_z, data, background_knowledge=knowledge, use_score=False)
+        num_changed += set(cpdag.edges) != set(without_score.edges)
+    assert num_changed >= 5

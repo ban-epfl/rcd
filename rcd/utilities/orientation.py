@@ -15,7 +15,7 @@ We store a CPDAG as a ``networkx.DiGraph``, in which an undirected edge ``a - b`
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from heapq import heappop, heappush
 from itertools import combinations
 
@@ -29,7 +29,7 @@ def orient_skeleton(
     get_sep_set: Callable[[int, int], set[int]],
     ci_test: Callable[[int, int, list[int]], bool],
     background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
-    improve_directions: Callable[[nx.DiGraph], nx.DiGraph] | None = None,
+    improve_directions: Callable[[nx.DiGraph, Collection[tuple[int, int]]], nx.DiGraph] | None = None,
 ) -> nx.DiGraph:
     """Turn a skeleton into a CPDAG.
 
@@ -55,8 +55,9 @@ def orient_skeleton(
         adjacent, and ``cond_set`` is empty or one of their common neighbors.
     background_knowledge : BackgroundKnowledge, optional
         Knowledge about the variables in the skeleton.
-    improve_directions : Callable[[nx.DiGraph], nx.DiGraph], optional
-        Function that reverses some edges of the graph that we found with the tests, before we turn it into a CPDAG.
+    improve_directions : Callable[[nx.DiGraph, Collection[tuple[int, int]]], nx.DiGraph], optional
+        Function that reverses some edges of the graph that we found with the tests, before we turn it into a CPDAG. It
+        is called with this graph and with the pairs ``(a, b)`` such that ``b`` cannot be a cause of ``a``.
 
     Returns
     -------
@@ -86,7 +87,7 @@ def orient_skeleton(
 
     dag = _find_dag(_orient(skeleton, v_structures, background_knowledge), background_knowledge)
     if improve_directions is not None:
-        dag = improve_directions(dag)
+        dag = improve_directions(dag, background_knowledge.get_order(dag).edges)
     return dag_to_cpdag(dag, background_knowledge)
 
 

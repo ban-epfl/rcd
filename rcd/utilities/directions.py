@@ -43,7 +43,9 @@ def improve_directions(
     num_samples : int
         Number of samples in the data.
     fixed : Collection[tuple[int, int]], optional
-        Edges ``(a, b)`` of ``dag`` that cannot be reversed.
+        Pairs ``(a, b)`` such that ``b`` cannot be a cause of ``a``, direct or indirect. This means that together with
+        the edges of the DAG, these pairs never form a cycle. This must already be the case at the start. The pairs can
+        also have nodes that are not in the DAG.
 
     Returns
     -------
@@ -65,7 +67,8 @@ class _DirectionSearch:
         self.dag = dag.copy()
         self.parent_gains = parent_gains
         self.num_samples = num_samples
-        self.fixed = set(fixed)
+        self.fixed = nx.DiGraph(fixed)
+        self.fixed.add_nodes_from(dag)
 
     def run(self) -> None:
         """Go through the variables, and after each change again through those around it."""
@@ -96,8 +99,7 @@ class _DirectionSearch:
 
         def find_candidates(parents: list[int]) -> list[int]:
             children = set(neighbors) - set(parents)
-            blocked = set().union(*(descendants[u] for u in children))
-            return [u for u in children - blocked if (var, u) not in self.fixed]
+            return list(children - later.union(*(descendants[u] for u in children)))
 
         def find_gains(parents: list[int], candidates: list[int]) -> np.ndarray:
             return self.parent_gains(var, parents, candidates) - np.array([losses[u] for u in candidates]).T
@@ -109,11 +111,14 @@ class _DirectionSearch:
         neighbors = list(nx.all_neighbors(self.dag, var))
         current = list(self.dag.pred[var])
         descendants = {u: self.find_descendants(u, var) for u in neighbors}
+        # a parent cannot be a descendant of these
+        later = set(self.fixed.succ[var]).union(*(self.find_descendants(v, var) for v in self.fixed.succ[var]))
         # what is lost if a neighbor is no longer a child
         losses = {u: gain(u, [p for p in self.dag.pred[u] if p != var], var) for u in neighbors}
 
         # these have to stay parents, or we do not know what is lost, and then their ancestors have to stay parents too
-        staying = {u for u in current if (u, var) in self.fixed or np.isnan(losses[u][0])}
+        earlier = self.fixed.pred[var].keys()
+        staying = {u for u in current if u in earlier or descendants[u] & earlier or np.isnan(losses[u][0])}
         parents = [u for u in current if u in staying or descendants[u] & staying]
         num_staying = len(parents)
         # what is gained by all changes so far, compared with the current parents
@@ -140,13 +145,20 @@ class _DirectionSearch:
             parents.append(candidates[best])
 
     def find_descendants(self, start: int, var: int) -> set[int]:
-        """Return the neighbors of ``var`` that are descendants of its neighbor ``start`` by paths without ``var``."""
+        """Return the neighbors of ``var`` that are descendants of its neighbor ``start`` by paths without ``var``.
 
+        The pairs in ``fixed`` count as edges here.
+        """
+
+        others = set(self.dag.succ[var]) - {start}
         # a parent cannot be a descendant of a child, so there is often nothing to look for
-        others = set(self.dag.succ[var] if start in self.dag.succ[var] else nx.all_neighbors(self.dag, var)) - {start}
+        if start not in self.dag.succ[var] and start not in self.fixed.succ[var]:
+            others.update(self.dag.pred[var], self.fixed.pred[var])
+            others.discard(start)
         found, to_do = {var}, [start] if others else []
         while to_do:
-            for child in self.dag.succ[to_do.pop()]:
+            current = to_do.pop()
+            for child in [*self.dag.succ.get(current, ()), *self.fixed.succ[current]]:
                 if child not in found:
                     found.add(child)
                     to_do.append(child)

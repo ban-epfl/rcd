@@ -130,6 +130,8 @@ def test_descendants_without_paths_through_the_variable():
     dag = nx.DiGraph([(0, 1), (1, 2), (0, 3), (3, 4), (1, 4), (4, 5), (1, 5)])
     search = _DirectionSearch(dag, parent_gains=None, num_samples=100, fixed=())
     assert [search.find_descendants(u, var=1) for u in (0, 2, 4, 5)] == [{4, 5}, set(), {5}, set()]
+    search = _DirectionSearch(dag, parent_gains=None, num_samples=100, fixed=[(2, 6), (6, 4), (0, 7), (7, 1)])
+    assert [search.find_descendants(u, var=1) for u in (0, 2, 4, 5)] == [{4, 5, 7}, {4, 5}, {5}, set()]
 
 
 def test_parents_of_one_variable():
@@ -185,6 +187,19 @@ def test_fixed_edges_are_not_reversed():
         num_reversed += len(set(start.edges) - set(dag.edges))
         assert set(prepared.improve_directions(start, start.edges).edges) == set(start.edges)
     assert num_reversed > 20
+
+
+def test_no_indirect_causes_that_fixed_excludes():
+    """The truth is 0 -> 2 <- 1 and 2 -> 3, and the search starts with 2 as the cause of all others."""
+
+    np.random.seed(2308)
+    prepared = prepare_ci_test(fisher_z, gaussian_data(nx.DiGraph([(0, 2), (1, 2), (2, 3)]), 1000))
+    start = nx.DiGraph([(2, 0), (2, 1), (2, 3)])
+    assert set(prepared.improve_directions(start).edges) == {(0, 2), (1, 2), (2, 3)}
+    # if 0 cannot be a cause of 3, then either 2 is no effect of 0, or 3 is no effect of 2
+    for fixed in ([(3, 0)], [(3, "an event in between"), ("an event in between", 0)]):
+        dag = prepared.improve_directions(start, fixed)
+        assert set(dag) == set(range(4)) and not nx.has_path(dag, 0, 3)
 
 
 def test_two_parents_are_found_next_to_a_fixed_one():
