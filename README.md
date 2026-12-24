@@ -180,10 +180,11 @@ RCD estimates the correlation matrix from all values that are there. This assume
 whether a value is missing may depend on the values that are there, but not on the missing value itself. For example, the
 result can be wrong if people with a high income often do not answer the question about their income.
 
-With more than about 20% missing values, you get more false links. The data need more rows than variables, and with only a
-few times as many, the result is clearly worse than without missing values. The estimate took 0.2 to 3 seconds for 100
-variables, and 2 to 23 seconds for 300 variables, with 5% to 20% missing values. The tests for discrete data raise an
-error if values are missing.
+With more than about 20% missing values, you get more false links. This also holds for a single variable, even if all
+others are complete: with 60% of its values missing, it had about four times as many false links in our simulations. The
+data need more rows than variables, and with only a few times as many, the result is clearly worse than without missing
+values. The estimate took 0.2 to 3 seconds for 100 variables, and 2 to 23 seconds for 300 variables, with 5% to 20%
+missing values. The tests for discrete data raise an error if values are missing.
 
 ## Markov boundaries
 

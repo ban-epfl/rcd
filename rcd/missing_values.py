@@ -27,7 +27,7 @@ def count_samples(data: np.ndarray) -> int:
     """Return the number of samples for tests on ``data``.
 
     With missing values, this is the number of rows that have both values of a pair of variables, on average over all
-    pairs.
+    pairs. It is too large for the tests of a variable that misses many more values than the others.
     """
 
     if not np.isnan(data.sum()):
