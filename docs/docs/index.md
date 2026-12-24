@@ -59,9 +59,8 @@ learn_cpdag(FisherZ(data))
 </section>
 
 <section class="home bench">
-<h2 id="compared-with-other-packages">Benchmark</h2>
 <table class="bars">
-<thead><tr><th>Library</th><th>Correct edges (F1)</th><th>Time</th></tr></thead>
+<thead><tr><th><h2 id="compared-with-other-packages">Benchmark</h2></th><th>Correct edges (F1)</th><th>Time</th></tr></thead>
 <tbody>
 <tr class=ours><th scope="row"><a href="guide/graphs/#search-for-a-better-graph">rcd</a> <span>RSL-D, <code>search_orders</code></span></th><td><i style="--share: 0.992"></i>0.99</td><td><i style="--share: 0.011"></i>4 s</td></tr>
 <tr><th scope="row"><a href="https://github.com/Abel-ai-lab/Andrey">Andrey</a> <span>XGES</span></th><td><i style="--share: 0.972"></i>0.97</td><td><i style="--share: 0.010"></i>4 s</td></tr>

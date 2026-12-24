@@ -547,7 +547,7 @@
 }
 
 .md-typeset .home h3 {
-  font-size: 1rem;
+  font-size: 0.9rem;
   font-weight: 600;
   margin: 0 0 0.5rem;
 }
@@ -695,18 +695,21 @@
   font-size: 0.7rem;
 }
 
+/* The graphs are in line, also if the code above one of them takes two lines */
+.three > div {
+  display: flex;
+  flex-direction: column;
+}
+
 .three .figure {
-  margin-top: 1rem;
+  margin-top: auto;
   max-width: 14.5rem;
+  width: 100%;
 }
 
 .md-typeset .five {
   gap: 1.6rem 2rem;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-
-.md-typeset .five h3 {
-  font-size: 0.85rem;
 }
 
 .md-typeset .five p {
@@ -760,12 +763,17 @@
 }
 
 .md-typeset .bars thead th {
-  font-size: 0.75rem;
   color: var(--muted);
-  padding-bottom: 0.5rem;
+  font-size: 0.75rem;
+  padding-bottom: 0.7rem;
+  vertical-align: baseline;
 }
 
-.md-typeset .bars thead th:first-child {
+.md-typeset .bars h2 {
+  margin: 0;
+}
+
+.md-typeset .bars tr > :first-child {
   width: 38%;
 }
 
@@ -849,13 +857,40 @@ body:has([name="language"]:focus-visible) .switch {
 
 /* Tablets and phones */
 
+@media screen and (max-width: 70em) {
+  .md-typeset .five {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .md-typeset .three code {
+    font-size: 0.58rem;
+  }
+}
+
 @media screen and (max-width: 59.9375em) {
-  .md-typeset .home.first {
+  .md-typeset :is(.home.first, .three) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .md-typeset .five {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* The code is at the left of the graph */
+  .three > div {
+    display: grid;
+    gap: 0 2rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+  }
+
+  .three .figure {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+
+  .md-typeset .three code {
+    font-size: 0.7rem;
+  }
+
+  .md-typeset .five h3 {
+    font-size: 0.76rem;
   }
 }
 
@@ -885,8 +920,8 @@ body:has([name="language"]:focus-visible) .switch {
     font-size: 0.72rem;
   }
 
-  .md-typeset .three {
-    grid-template-columns: minmax(0, 1fr);
+  .three > div {
+    display: flex;
   }
 
   .three .figure {
@@ -897,10 +932,6 @@ body:has([name="language"]:focus-visible) .switch {
   .md-typeset .five {
     gap: 1.6rem 1.2rem;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .md-typeset .five h3 {
-    font-size: 0.8rem;
   }
 
   .md-typeset .five code {
@@ -921,10 +952,7 @@ body:has([name="language"]:focus-visible) .switch {
 
   .md-typeset .bars tr > :first-child {
     grid-column: 1 / -1;
-  }
-
-  .md-typeset .bars thead th:first-child {
-    display: none;
+    width: auto;
   }
 
   .md-typeset .four-panels {
