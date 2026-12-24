@@ -6,20 +6,17 @@ refer to that paper.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from itertools import combinations
-
 import networkx as nx
 import numpy as np
 import pandas as pd
 
 from rcd.recursive_learner import RecursiveLearner
 from rcd.utilities.orientation import orient_skeleton
-from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
 
 
 def learn_and_get_skeleton(
-    ci_test: CiTest,
+    ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
 ) -> nx.Graph:
@@ -31,26 +28,27 @@ def learn_and_get_skeleton(
 
     Parameters
     ----------
-    ci_test : CiTest
-        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``.
+    ci_test : CiTest or "auto"
+        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``. With ``"auto"``,
+        ``rcd.utilities.ci_tests.choose_ci_test`` chooses one that suits the data.
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
 
     Returns
     -------
     nx.Graph
-        The learned skeleton. Node ``i`` is the variable in column ``i``.
+        The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
     rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
     rsl_d.run()
-    return rsl_d.skeleton
+    return name_nodes(rsl_d.skeleton, data)
 
 
 def learn_and_get_cpdag(
-    ci_test: CiTest,
+    ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
 ) -> nx.DiGraph:
@@ -63,13 +61,13 @@ def learn_and_get_cpdag(
     Returns
     -------
     nx.DiGraph
-        The learned CPDAG. Node ``i`` is the variable in column ``i``. An undirected edge is stored as two edges, one
-        in each direction. See ``rcd.utilities.orientation``.
+        The learned CPDAG. Its nodes are the column names of a DataFrame, or the column indices of an array. An
+        undirected edge is stored as two edges, one in each direction. See ``rcd.utilities.orientation``.
     """
 
     rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun)
     rsl_d.run()
-    return orient_skeleton(rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test)
+    return name_nodes(orient_skeleton(rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test), data)
 
 
 class _RSLDiamondFree(RecursiveLearner):
@@ -78,14 +76,17 @@ class _RSLDiamondFree(RecursiveLearner):
     def is_removable(self, var: int) -> bool:
         """Check Theorem 39: every Y and Z are dependent given ``var`` and the rest of its Markov boundary."""
 
-        mb = self.get_markov_boundary(var)
-        return not any(self.ci_test(y, z, [v for v in mb if v not in (y, z)] + [var]) for y, z in combinations(mb, 2))
+        return not self.prepared_ci_test.any_independent(self.get_markov_boundary(var), given=[var])
 
     def find_neighbors(self, var: int) -> list[int]:
-        """Return the neighbors of a removable variable."""
+        """Split the Markov boundary of a removable variable into neighbors and co-parents (Proposition 40).
+
+        Y is a co-parent if removing some Z from the conditioning set makes it independent of ``var``. Z is then their
+        only common child.
+        """
 
         mb = self.get_markov_boundary(var)
-        self.sep_sets[var] = find_co_parents_diamond_free(self.ci_test, var, mb)
+        self.sep_sets[var] = self.prepared_ci_test.find_co_parents(var, mb, num_left_out=1)
         return [y for y in mb if y not in self.sep_sets[var]]
 
     def find_affected_vars(self, var: int, neighbors: list[int]) -> list[int]:
@@ -97,22 +98,3 @@ class _RSLDiamondFree(RecursiveLearner):
 
         has_co_parents = len(self.get_markov_boundary(var)) > len(neighbors)
         return [] if has_co_parents else neighbors
-
-
-def find_co_parents_diamond_free(
-    ci_test: Callable[[int, int, list[int]], bool], var: int, mb: list[int]
-) -> dict[int, set[int]]:
-    """Find the co-parents of ``var`` in its Markov boundary ``mb``, and a separating set for each (Proposition 40).
-
-    Y is a co-parent if removing some Z from the conditioning set makes it independent of ``var``. Z is then their
-    only common child. All other variables in the Markov boundary are neighbors of ``var``.
-    """
-
-    sep_sets = {}
-    for y in mb:
-        for z in mb:
-            others = [v for v in mb if v not in (y, z)]
-            if y != z and ci_test(var, y, others):
-                sep_sets[y] = set(others)
-                break
-    return sep_sets

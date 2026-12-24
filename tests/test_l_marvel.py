@@ -1,10 +1,11 @@
 import networkx as nx
 import numpy as np
+import pytest
 
-from ground_truth import GroundTruth, random_graphs
+from ground_truth import GroundTruth, gen_mixed_data, random_graphs
 from rcd import l_marvel
 from rcd.l_marvel.l_marvel import _LMarvel
-from rcd.utilities.ci_tests import fisher_z
+from rcd.utilities.ci_tests import additive_regression, fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
 from rcd.utilities.pag import _find_mag, dag_to_mag, mag_to_pag
 from rcd.utilities.utils import f1_score_edges
@@ -39,8 +40,10 @@ def test_exact_pag_with_latent_variables():
             l_marvel.learn_and_get_skeleton(ci_test, truth.data, truth.find_mb)
             num_ci_tests = len(ci_tests)
             pag = l_marvel.learn_and_get_pag(ci_test, truth.data, truth.find_mb)
-            assert nx.utils.graphs_equal(pag, mag_to_pag(dag_to_mag(truth.dag, range(truth.num_observed))))
+            true_pag = mag_to_pag(dag_to_mag(truth.dag, range(truth.num_observed)))
+            assert nx.utils.graphs_equal(pag, true_pag)
             assert ci_tests[:num_ci_tests] == ci_tests[num_ci_tests:]  # the directions do not need more CI tests
+            assert nx.utils.graphs_equal(l_marvel.learn_and_get_pag(truth.prepare_fast_ci_test(), truth.data), true_pag)
 
             marks |= {(pag[a][b]["mark"], pag[b][a]["mark"]) for a, b in pag.edges}
 
@@ -65,3 +68,12 @@ def test_with_gaussian_data():
         mark_accuracies.append(len(true_marks & set(pag.edges(data="mark"))) / len(true_marks))
     assert np.mean(f1_scores) > 0.9
     assert np.mean(mark_accuracies) > 0.8
+
+
+@pytest.mark.parametrize("ci_test", ["auto", additive_regression])
+def test_pag_with_numbers_and_text(ci_test):
+    """The PAG is x o-> z <-o y and z --> w."""
+
+    pag = l_marvel.learn_and_get_pag(ci_test, gen_mixed_data())
+    marks = {("x", "z", ">"), ("z", "x", "o"), ("y", "z", ">"), ("z", "y", "o"), ("z", "w", ">"), ("w", "z", "-")}
+    assert set(pag.edges(data="mark")) == marks

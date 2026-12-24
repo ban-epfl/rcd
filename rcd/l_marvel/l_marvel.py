@@ -12,11 +12,11 @@ import pandas as pd
 
 from rcd.recursive_learner import RecursiveLearner
 from rcd.utilities.pag import orient_skeleton_with_latents
-from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
 
 
 def learn_and_get_skeleton(
-    ci_test: CiTest,
+    ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
 ) -> nx.Graph:
@@ -28,26 +28,27 @@ def learn_and_get_skeleton(
 
     Parameters
     ----------
-    ci_test : CiTest
-        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``.
+    ci_test : CiTest or "auto"
+        Conditional independence test, called as ``ci_test(x, y, cond_set, data)``. With ``"auto"``,
+        ``rcd.utilities.ci_tests.choose_ci_test`` chooses one that suits the data.
     data : np.ndarray or pandas.DataFrame
         Data with one column per observed variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
 
     Returns
     -------
     nx.Graph
-        The learned skeleton. Node ``i`` is the variable in column ``i``.
+        The learned skeleton. Its nodes are the column names of a DataFrame, or the column indices of an array.
     """
 
     l_marvel = _LMarvel(ci_test, data, find_markov_boundary_matrix_fun)
     l_marvel.run()
-    return l_marvel.skeleton
+    return name_nodes(l_marvel.skeleton, data)
 
 
 def learn_and_get_pag(
-    ci_test: CiTest,
+    ci_test: CiTest | str,
     data: np.ndarray | pd.DataFrame,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
 ) -> nx.DiGraph:
@@ -59,14 +60,14 @@ def learn_and_get_pag(
     Returns
     -------
     nx.DiGraph
-        The learned PAG. Node ``i`` is the variable in column ``i``. For two neighbors ``a`` and ``b``,
-        ``pag[a][b]["mark"]`` is the mark at the end of ``b``: ``">"``, ``"-"``, or ``"o"`` if it can be both. See
-        ``rcd.utilities.pag``.
+        The learned PAG. Its nodes are the column names of a DataFrame, or the column indices of an array. For two
+        neighbors ``a`` and ``b``, ``pag[a][b]["mark"]`` is the mark at the end of ``b``: ``">"``, ``"-"``, or ``"o"``
+        if it can be both. See ``rcd.utilities.pag``.
     """
 
     l_marvel = _LMarvel(ci_test, data, find_markov_boundary_matrix_fun)
     l_marvel.run()
-    return orient_skeleton_with_latents(l_marvel.skeleton, l_marvel.get_sep_set)
+    return name_nodes(orient_skeleton_with_latents(l_marvel.skeleton, l_marvel.get_sep_set), data)
 
 
 class _LMarvel(RecursiveLearner):
@@ -74,7 +75,7 @@ class _LMarvel(RecursiveLearner):
 
     def __init__(
         self,
-        ci_test: CiTest,
+        ci_test: CiTest | str,
         data: np.ndarray | pd.DataFrame,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:

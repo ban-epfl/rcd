@@ -63,3 +63,14 @@ def test_separating_sets_from_earlier_iterations():
     truth = GroundTruth(nx.to_numpy_array(nx.DiGraph(edges), nodelist=range(7)))
     learned = marvel.learn_and_get_skeleton(truth.ci_test, truth.data, truth.find_mb)
     assert nx.utils.graphs_equal(learned, truth.skeleton)
+
+
+def test_with_a_random_ci_test():
+    """It gives a different answer to the same question the second time."""
+
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        learned = marvel.learn_and_get_skeleton(
+            lambda *_: rng.random() < 0.1, np.zeros((1, 7)), lambda _: np.ones((7, 7))
+        )
+        assert learned.number_of_nodes() == 7

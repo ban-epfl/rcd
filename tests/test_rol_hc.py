@@ -3,7 +3,8 @@ import numpy as np
 import pytest
 
 from ground_truth import GroundTruth, random_graphs
-from rcd import rol_hc
+from rcd import gaussian, rol_hc
+from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.rol.rol_hc import _ROLHillClimb, swap
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
@@ -14,6 +15,12 @@ def chain():
     """0 -> 1 -> 2"""
 
     return GroundTruth(np.array([[0, 1, 0], [0, 0, 1], [0, 0, 0]]))
+
+
+def learn_along(order, truth, find_mb=None):
+    """Learn the skeleton that belongs to an order, without looking for a better one."""
+
+    return rol_hc.learn_and_get_skeleton(truth.ci_test, truth.data, 0, 0, order, find_mb or truth.find_mb)
 
 
 def test_exact_on_diamond_free_graphs():
@@ -31,9 +38,9 @@ def test_skeleton_depends_on_the_order():
     """Algorithm 3: removing the middle of a chain first connects its two ends."""
 
     truth = chain()
-    rol = _ROLHillClimb(truth.ci_test, truth.data, truth.find_mb)
-    assert nx.utils.graphs_equal(rol.learn_skeleton([0, 1, 2]), nx.path_graph(3))
-    assert nx.utils.graphs_equal(rol.learn_skeleton([1, 0, 2]), nx.complete_graph(3))
+    assert nx.utils.graphs_equal(learn_along([0, 1, 2], truth), nx.path_graph(3))
+    assert nx.utils.graphs_equal(learn_along([1, 0, 2], truth), nx.complete_graph(3))
+    rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
     assert rol.compute_costs([0, 1, 2], 0, 2) == [1, 1, 0]
     assert rol.compute_costs([1, 0, 2], 0, 2) == [2, 1, 0]
 
@@ -59,10 +66,10 @@ def test_swap_only_changes_the_costs_between_the_swapped_positions():
     """Algorithm 10 only compares the costs from position a to b, which must include b itself."""
 
     for truth in random_graphs(10, num_vars=6, edge_prob=0.4):
-        rol = _ROLHillClimb(truth.ci_test, truth.data, truth.find_mb)
+        rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
         order = np.random.permutation(6).tolist()
         costs = rol.compute_costs(order, 0, 5)
-        assert sum(costs) == rol.learn_skeleton(order).number_of_edges()
+        assert sum(costs) == learn_along(order, truth).number_of_edges()
 
         for a, b in [(0, 1), (1, 4), (2, 5)]:
             new_costs = costs[:a] + rol.compute_costs(swap(order, a, b), a, b) + costs[b + 1 :]
@@ -72,10 +79,10 @@ def test_swap_only_changes_the_costs_between_the_swapped_positions():
 def test_never_increases_the_number_of_edges():
     num_improved = 0
     for truth in random_graphs(10, num_vars=7, edge_prob=0.4):
-        rol = _ROLHillClimb(truth.ci_test, truth.data, truth.find_mb)
+        rol = _ROLHillClimb(prepare_ci_test(truth.ci_test, truth.data), truth.find_mb)
         order = np.random.permutation(7).tolist()
-        before = rol.learn_skeleton(order)
-        after = rol.learn_skeleton(rol.improve_order(order, max_iters=10, max_swaps=4))
+        before = learn_along(order, truth)
+        after = learn_along(rol.improve_order(order, max_iters=10, max_swaps=4), truth)
         assert after.number_of_edges() <= before.number_of_edges()
         assert all(after.has_edge(*edge) for edge in truth.skeleton.edges)
         num_improved += after.number_of_edges() < before.number_of_edges()
@@ -93,7 +100,71 @@ def test_with_gaussian_data():
     assert np.mean(f1_scores) > 0.95
 
 
+def test_fewer_samples_than_variables():
+    """The last Markov boundaries are those of a few variables, for which there would be enough samples."""
+
+    np.random.seed(0)
+    f1_scores = []
+    for _ in range(8):
+        adj_mat = gen_er_dag_adj_mat(20, 0.1)
+        data = gen_gaussian_data(adj_mat, 15)
+        learned = rol_hc.learn_and_get_skeleton(fisher_z, data, max_iters=5, max_swaps=3)
+        f1_scores.append(f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned))
+    assert np.mean(f1_scores) > 0.5
+
+
+def test_automatic_ci_test_with_few_samples():
+    """The hill climbing also has to find the Markov boundaries by the local search."""
+
+    np.random.seed(0)
+    f1_scores = []
+    for _ in range(8):
+        adj_mat = gen_er_dag_adj_mat(20, 0.1)
+        data = gen_gaussian_data(adj_mat, 30)
+        learned = rol_hc.learn_and_get_skeleton("auto", data, max_iters=5, max_swaps=3)
+        f1_scores.append(f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned))
+    assert np.mean(f1_scores) > 0.65
+
+
+def test_diagonal_of_the_markov_boundary_matrix_is_ignored():
+    truth = chain()
+    learned = learn_along([0, 1, 2], truth, lambda data: truth.find_mb(data) | np.eye(data.shape[1], dtype=bool))
+    assert nx.utils.graphs_equal(learned, nx.path_graph(3))
+
+
 def test_rejects_an_order_that_is_not_a_permutation():
     truth = chain()
     with pytest.raises(ValueError, match="every column index exactly once"):
         rol_hc.learn_and_get_skeleton(truth.ci_test, truth.data, 5, 3, [0, 1], truth.find_mb)
+
+
+@pytest.mark.parametrize("swaps_per_factorization", [1, 1000])
+def test_compiled_hill_climbing_finds_the_same_order(swaps_per_factorization, monkeypatch):
+    monkeypatch.setattr(gaussian, "SWAPS_PER_FACTORIZATION", swaps_per_factorization)
+    np.random.seed(0)
+    num_swapped = 0
+    for num_samples in (30, 100, 1000):
+        data = gen_gaussian_data(gen_er_dag_adj_mat(12, 0.3), num_samples, return_numpy=True)
+        fast, slow = prepare_ci_test(fisher_z, data), PreparedCiTest(fisher_z, data)
+        order = np.random.permutation(12).tolist()
+        assert fast.find_markov_boundaries_along(order) == slow.find_markov_boundaries_along(order)
+
+        better_order = fast.improve_removal_order(order, max_iters=40, max_swaps=4)
+        assert better_order == _ROLHillClimb(slow).improve_order(order, max_iters=40, max_swaps=4)
+        num_swapped += better_order != order
+    assert num_swapped == 3
+
+
+@pytest.mark.parametrize("num_samples", [8, 100])
+def test_without_compiled_hill_climbing(num_samples):
+    """It does not support fewer samples than variables, or variables that are linearly dependent."""
+
+    np.random.seed(0)
+    data = gen_gaussian_data(gen_er_dag_adj_mat(8, 0.3), num_samples, return_numpy=True)
+    data[:, 1] = data[:, 0]
+    fast, slow = prepare_ci_test(fisher_z, data), PreparedCiTest(fisher_z, data)
+    order = np.random.permutation(8).tolist()
+    assert fast.improve_removal_order(order, max_iters=5, max_swaps=3) is None
+    assert slow.improve_removal_order(order, max_iters=5, max_swaps=3) is None
+    assert fast.find_markov_boundaries_along(order) == slow.find_markov_boundaries_along(order)
+    assert rol_hc.learn_and_get_skeleton(fisher_z, data, max_iters=5, max_swaps=3).number_of_edges() > 0

@@ -1,11 +1,12 @@
 """Tests of the recursion that RSL-D, RSL-W, MARVEL and L-MARVEL share."""
 
+from functools import partial
+
 import networkx as nx
 import numpy as np
-import pandas as pd
 import pytest
 
-from ground_truth import GroundTruth, random_graphs
+from ground_truth import GroundTruth, gen_mixed_data, random_graphs
 from rcd import l_marvel, marvel, rol_hc, rsl_d, rsl_w
 from rcd.l_marvel.l_marvel import _LMarvel
 from rcd.marvel.marvel import _Marvel
@@ -13,7 +14,7 @@ from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.rsl.rsl_w import _RSLBoundedClique
 from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.utils import compute_mb_gaussian, get_clique_number
+from rcd.utilities.utils import compute_mb_gaussian, f1_score_edges, get_clique_number
 
 LEARNERS = {
     "rsl_d": _RSLDiamondFree,
@@ -38,8 +39,8 @@ def assert_markov_boundaries_stay_correct(learner, truth):
 
     def checked_find_removable():
         remaining = np.flatnonzero(learner.is_remaining)
-        tracked = learner.markov_boundary_matrix[np.ix_(remaining, remaining)]
-        assert np.array_equal(tracked, truth.find_mb(truth.data[:, remaining]))
+        for var, mb in zip(remaining, truth.find_mb(truth.data[:, remaining]), strict=True):
+            assert learner.get_markov_boundary(var) == remaining[mb].tolist()
         return find_removable()
 
     learner.find_removable = checked_find_removable
@@ -62,11 +63,14 @@ def test_separating_sets(name):
         clique_num = get_clique_number(truth.skeleton)
         if truth.has_diamond() or clique_num > 3:
             continue
-        learner = LEARNERS[name](truth.ci_test, truth.data, truth.find_mb)
-        if name == "rsl_w":
-            learner.clique_num = clique_num
-        learner.run()
-        assert all(truth.ci_test(x, y, learner.get_sep_set(x, y)) for x, y in nx.non_edges(learner.skeleton))
+        for learner in (
+            LEARNERS[name](truth.ci_test, truth.data, truth.find_mb),
+            LEARNERS[name](truth.prepare_fast_ci_test(), truth.data),
+        ):
+            if name == "rsl_w":
+                learner.clique_num = clique_num
+            learner.run()
+            assert all(truth.ci_test(x, y, learner.get_sep_set(x, y)) for x, y in nx.non_edges(learner.skeleton))
 
 
 def test_l_marvel_updates_markov_boundaries_along_longer_collider_paths():
@@ -100,6 +104,25 @@ def test_removability_is_only_checked_again_when_the_markov_boundary_changes():
     assert len(checks) == len(set(checks))
 
 
+def test_queues_contain_every_variable_whose_markov_boundary_changed():
+    """On real data, a neighbor of the removed variable may no longer be in its Markov boundary."""
+
+    np.random.seed(2308)
+    for _ in range(30):
+        learner = _Marvel(
+            partial(fisher_z, significance_level=0.05), gen_gaussian_data(gen_er_dag_adj_mat(10, 0.4), 100)
+        )
+        find_removable = learner.find_removable
+
+        def checked_find_removable(learner=learner, find_removable=find_removable):
+            for var in np.flatnonzero(learner.is_remaining).tolist():
+                assert (len(learner.get_markov_boundary(var)), var) in learner.by_size
+            return find_removable()
+
+        learner.find_removable = checked_find_removable
+        learner.run()
+
+
 def test_removability_is_checked_again_when_a_variable_leaves_the_markov_boundary():
     edges = [(0, 8), (1, 8), (2, 1), (2, 4), (2, 6), (2, 7), (2, 8), (3, 4), (3, 6), (3, 7), (5, 4), (7, 1)]
     truth = GroundTruth(nx.to_numpy_array(nx.DiGraph(edges), nodelist=range(9)))
@@ -123,6 +146,11 @@ def test_markov_boundary_matrix_can_have_any_type_and_is_not_modified(name):
         assert np.array_equal(given, markov_boundaries)
 
 
+def test_markov_boundary_matrix_must_be_symmetric():
+    with pytest.raises(ValueError, match="symmetric"):
+        _Marvel(fisher_z, np.zeros((5, 3)), lambda _: np.triu(np.ones((3, 3)), k=1))
+
+
 @pytest.mark.parametrize("name", LEARNERS)
 def test_every_variable_is_removed_once_when_none_is_removable(name):
     """No DAG has the independencies of an undirected cycle of four variables, so no variable is removable."""
@@ -144,21 +172,28 @@ def test_every_variable_is_removed_once_when_none_is_removable(name):
 
 
 @pytest.mark.parametrize("name", ALGORITHMS)
-def test_dataframe_and_array_give_the_same_result(name):
-    np.random.seed(2308)
-    data = gen_gaussian_data(gen_er_dag_adj_mat(8, 0.3), 500, return_numpy=True)
-    data_df = pd.DataFrame(data, columns=[f"var_{i}" for i in range(8)])
-
-    from_array = ALGORITHMS[name](fisher_z, data)
-    from_df = ALGORITHMS[name](fisher_z, data_df)
-    assert set(from_array.nodes) == set(range(8))
-    assert from_array.number_of_edges() > 0
-    assert nx.utils.graphs_equal(from_array, from_df)
-
-
-@pytest.mark.parametrize("name", ALGORITHMS)
 def test_independent_variables_give_an_empty_graph(name):
     data = np.random.default_rng(0).normal(size=(1000, 6))
     learned = ALGORITHMS[name](lambda x, y, z, d: fisher_z(x, y, z, d, significance_level=1e-6), data)
     assert set(learned.nodes) == set(range(6))
     assert learned.number_of_edges() == 0
+
+
+@pytest.mark.parametrize("ci_test", [fisher_z, lambda x, y, z, data: fisher_z(x, y, z, data)])
+def test_fewer_samples_than_variables(ci_test):
+    np.random.seed(2308)
+    adj_mat = gen_er_dag_adj_mat(60, 1 / 60)
+    learned = rsl_d.learn_and_get_skeleton(ci_test, gen_gaussian_data(adj_mat, 50))
+    assert f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned) > 0.8
+
+
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_automatic_ci_test(name, capsys):
+    learned = ALGORITHMS[name]("auto", gen_mixed_data())
+    assert nx.utils.edges_equal(learned.edges, [("x", "z"), ("y", "z"), ("z", "w")])
+    assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.05")
+
+
+def test_unknown_ci_test():
+    with pytest.raises(ValueError, match='must be a function or "auto"'):
+        rsl_d.learn_and_get_skeleton("fisher", np.zeros((10, 2)))

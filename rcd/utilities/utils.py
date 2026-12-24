@@ -1,4 +1,4 @@
-"""Shared helpers: Markov boundaries, data conversion and evaluation of learned skeletons."""
+"""Shared helpers: Markov boundaries, data conversion, names and evaluation of learned skeletons."""
 
 from __future__ import annotations
 
@@ -8,7 +8,14 @@ from itertools import combinations
 import networkx as nx
 import numpy as np
 import pandas as pd
-from scipy.special import ndtri
+
+from rcd.linear_algebra import correlation_matrix
+from rcd.markov_boundaries import (
+    local_search_gaussian,
+    markov_boundaries_discrete,
+    number_values,
+    total_conditioning_gaussian,
+)
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
 """``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
@@ -21,12 +28,22 @@ def sanitize_data(data: pd.DataFrame | np.ndarray) -> np.ndarray:
     """Return ``data`` as a two-dimensional NumPy array with one column per variable."""
 
     if isinstance(data, pd.DataFrame):
+        if not data.columns.is_unique:
+            raise ValueError(f"Several columns are called '{data.columns[data.columns.duplicated()][0]}'.")
         return data.to_numpy()
     if not isinstance(data, np.ndarray):
         raise TypeError("Input must be a pandas DataFrame or a numpy array.")
     if data.ndim != 2:
         raise ValueError("Input numpy array is not a matrix (2-dimensional).")
     return data
+
+
+def name_nodes(graph: nx.Graph, data: pd.DataFrame | np.ndarray) -> nx.Graph:
+    """Replace the column indices in ``graph`` by the column names of ``data``, if it has any."""
+
+    if not isinstance(data, pd.DataFrame) or data.columns.equals(pd.RangeIndex(data.shape[1])):
+        return graph
+    return nx.relabel_nodes(graph, dict(enumerate(data.columns)))
 
 
 def get_clique_number(graph: nx.Graph) -> int:
@@ -71,21 +88,24 @@ def f1_score_edges(
     return precision, recall, f1_score
 
 
-def compute_mb(data: np.ndarray, ci_test: CiTest) -> np.ndarray:
+def compute_mb(data: np.ndarray | pd.DataFrame, ci_test: CiTest) -> np.ndarray:
     """Compute the Markov boundary matrix with any CI test, by total conditioning (Section 5.5 of the paper).
 
     Two variables are in each other's Markov boundary if they are dependent given all other variables.
     """
 
+    from rcd.prepared_ci_test import prepare_ci_test  # it needs this module
+
+    ci_test = prepare_ci_test(ci_test, data)
     num_vars = data.shape[1]
     markov_boundary_matrix = np.zeros((num_vars, num_vars), dtype=bool)
     for i, j in combinations(range(num_vars), 2):
         others = [v for v in range(num_vars) if v not in (i, j)]
-        markov_boundary_matrix[i, j] = markov_boundary_matrix[j, i] = not ci_test(i, j, others, data)
+        markov_boundary_matrix[i, j] = markov_boundary_matrix[j, i] = not ci_test.is_independent(i, j, others)
     return markov_boundary_matrix
 
 
-def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.ndarray:
+def compute_mb_gaussian(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
     """Compute the Markov boundary matrix of Gaussian data, by total conditioning with Fisher's z-test.
 
     Gives the same result as ``compute_mb`` with ``fisher_z``, but gets all partial correlations at once from the
@@ -93,65 +113,65 @@ def compute_mb_gaussian(data: np.ndarray, sig_level: float | None = None) -> np.
 
     Parameters
     ----------
-    data : np.ndarray
+    data : np.ndarray or pandas.DataFrame
         Data with one column per variable. Needs at least two more samples than variables.
     sig_level : float, optional
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
+    data = sanitize_data(data)
     num_samples, num_vars = data.shape
-    if num_samples <= num_vars + 1:
-        raise ValueError(
-            f"compute_mb_gaussian needs more than {num_vars + 1} samples for {num_vars} variables, got {num_samples}."
-        )
     if sig_level is None:
         sig_level = 1 / num_vars**2
-
-    precision = np.linalg.pinv(np.corrcoef(data, rowvar=False))
-    scale = np.sqrt(np.diag(precision))
-    partial_corr = np.abs(precision / np.outer(scale, scale))
-
-    # each test conditions on num_vars - 2 variables, which leaves num_samples - (num_vars - 2) - 3 degrees of freedom
-    threshold = np.tanh(ndtri(1 - sig_level / 2) / np.sqrt(num_samples - num_vars - 1))
-    markov_boundary_matrix = partial_corr > threshold
-    np.fill_diagonal(markov_boundary_matrix, False)
-    return markov_boundary_matrix
+    return total_conditioning_gaussian(correlation_matrix(data), num_samples, sig_level)
 
 
-def update_markov_boundary_matrix(
-    markov_boundary_matrix: np.ndarray,
-    ci_test: Callable[[int, int, list[int]], bool],
-    var: int,
-    affected_vars: list[int],
-    skip_check: np.ndarray,
-) -> None:
-    """Update the Markov boundaries in place after removing ``var`` (Algorithm 11).
+def compute_mb_gaussian_local(
+    data: np.ndarray | pd.DataFrame, add_level: float | None = None, keep_level: float | None = None
+) -> np.ndarray:
+    """Compute the Markov boundary matrix of Gaussian data by a local search, also with fewer samples than variables.
+
+    For each variable, adds the variable with the largest partial correlation given those already chosen, as long as
+    Fisher's z-test finds a dependence. Then removes the chosen variables that are independent given the others, and
+    repeats. Two variables are in each other's Markov boundary if at least one of the two searches finds the other.
 
     Parameters
     ----------
-    markov_boundary_matrix : np.ndarray
-        Symmetric boolean Markov boundary matrix.
-    ci_test : Callable[[int, int, list[int]], bool]
-        Conditional independence test, called as ``ci_test(x, y, cond_set)``.
-    var : int
-        Variable that is removed.
-    affected_vars : list[int]
-        Variables that might leave each other's Markov boundary because ``var`` is removed.
-    skip_check : np.ndarray
-        Boolean array that is set to ``False`` for each variable whose Markov boundary changes.
+    data : np.ndarray or pandas.DataFrame
+        Data with one column per variable.
+    add_level : float, optional
+        Significance level to add a variable. Defaults to ``0.5 / num_vars``.
+    keep_level : float, optional
+        Significance level to keep a variable. Defaults to ``1 / num_vars**2``.
     """
 
-    skip_check[markov_boundary_matrix[var]] = False
-    markov_boundary_matrix[var, :] = False
-    markov_boundary_matrix[:, var] = False
+    data = sanitize_data(data)
+    num_samples, num_vars = data.shape
+    if add_level is None:
+        add_level = 0.5 / num_vars
+    if keep_level is None:
+        keep_level = 1 / num_vars**2
+    return local_search_gaussian(correlation_matrix(data), num_samples, add_level, keep_level)
 
-    for y, z in combinations(affected_vars, 2):
-        if not markov_boundary_matrix[y, z]:
-            continue
 
-        # given its Markov boundary, a variable is independent of all others, so test with the smaller boundary
-        smaller = min(z, y, key=lambda v: markov_boundary_matrix[v].sum())
-        cond_set = [v for v in np.flatnonzero(markov_boundary_matrix[smaller]).tolist() if v not in (y, z)]
-        if ci_test(y, z, cond_set):
-            markov_boundary_matrix[y, z] = markov_boundary_matrix[z, y] = False
-            skip_check[[y, z]] = False
+def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
+    """Compute the Markov boundary matrix of discrete data by a local search with the G-test.
+
+    Works for many variables, because each test conditions on only a few of them. For each variable, adds the variable
+    with the strongest dependence given those already chosen, and drops those that are independent. A second run among
+    the neighbors of neighbors finds the co-parents. After each run, removes the chosen variables that are independent
+    given the others. Two variables are in each other's Markov boundary if at least one of the two searches finds the
+    other.
+
+    Parameters
+    ----------
+    data : np.ndarray or pandas.DataFrame
+        Data with one column per variable, which has at most 256 different values.
+    sig_level : float, optional
+        Significance level of the tests. Defaults to ``1 / num_vars**2``.
+    """
+
+    data = sanitize_data(data)
+    if sig_level is None:
+        sig_level = 1 / data.shape[1] ** 2
+    return markov_boundaries_discrete(number_values(data), sig_level)

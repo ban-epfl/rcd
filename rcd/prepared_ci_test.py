@@ -1,0 +1,133 @@
+"""CI tests that are prepared once for a data set, and then answer many questions about it quickly.
+
+The learning algorithms never call a CI test directly. They ask a ``PreparedCiTest``, which has a method for each kind
+of question that they have. ``PreparedCiTest`` itself works with any CI test and answers every question with one call of
+the test after another. Subclasses give the same answers faster, because they know what the test computes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from functools import partial
+from itertools import combinations
+
+import numpy as np
+import pandas as pd
+
+from rcd.linear_algebra import correlation_matrix
+from rcd.markov_boundaries import markov_boundaries_gaussian
+from rcd.utilities.utils import CiTest, sanitize_data
+
+
+class PreparedCiTest:
+    """Any CI test, together with the data that it is used on.
+
+    To make a CI test faster, write a subclass that overrides ``is_independent``, and the other methods if they can be
+    answered faster than with one test after another. Then set the attribute ``prepare`` of the test to a function that
+    returns an object of this class. It is called with the data, and with the keyword arguments that the user gave to
+    ``functools.partial``.
+    """
+
+    always_finds_smallest = True
+    """Whether ``find_sep_set`` returns the first of the smallest sets even if this is not asked for."""
+
+    def __init__(self, ci_test: CiTest, data: np.ndarray | pd.DataFrame) -> None:
+        self.ci_test = ci_test
+        self.data = sanitize_data(data)
+
+    def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
+        """Return whether ``x`` and ``y`` are independent given ``cond_set``."""
+
+        return self.ci_test(x, y, cond_set, self.data)
+
+    def any_independent(self, variables: list[int], given: list[int]) -> bool:
+        """Return whether any two of ``variables`` are independent given ``given`` and the other ``variables``."""
+
+        return any(
+            self.is_independent(y, z, [v for v in variables if v not in (y, z)] + given)
+            for y, z in combinations(variables, 2)
+        )
+
+    def find_co_parents(self, x: int, mb: list[int], num_left_out: int) -> dict[int, set[int]]:
+        """Find the variables in the Markov boundary ``mb`` of ``x`` that are only there because of common children.
+
+        Y is a co-parent if it is independent of ``x`` given the rest of ``mb``, except for some ``num_left_out``
+        variables. Returns the co-parents, each with the first set that separates it from ``x``.
+        """
+
+        sep_sets = {}
+        for left_out in combinations(mb, num_left_out):
+            others = [v for v in mb if v not in left_out]
+            for y in others:
+                cond_set = [v for v in others if v != y]
+                if y not in sep_sets and self.is_independent(x, y, cond_set):
+                    sep_sets[y] = set(cond_set)
+        return sep_sets
+
+    def find_sep_set(
+        self, x: int, y: int, candidates: list[int], given: tuple[int, ...] = (), smallest: bool = False
+    ) -> set[int] | None:
+        """Search for a set that separates ``x`` and ``y``.
+
+        Returns a subset ``S`` of ``candidates`` such that ``x`` and ``y`` are independent given ``S`` and ``given``, or
+        ``None`` if there is no such subset. If ``smallest`` is ``True``, it has to be the first of the smallest ones.
+        Otherwise a subclass can return any of them, which can be much faster to find. It then has to set
+        ``always_finds_smallest`` to ``False``.
+        """
+
+        for size in range(len(candidates) + 1):
+            for subset in combinations(candidates, size):
+                if self.is_independent(x, y, [*subset, *given]):
+                    return set(subset)
+        return None
+
+    def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
+        """Return the Markov boundary matrix of ``variables``, when no other variables exist.
+
+        This is used if the user does not pass a ``find_markov_boundary_matrix_fun``.
+        """
+
+        num_samples, num_vars = self.data.shape
+        corr = correlation_matrix(self.data[:, variables])
+        return markov_boundaries_gaussian(corr, num_samples, num_vars)
+
+    def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
+        """Return the Markov boundary of each variable in ``order`` among itself and the variables after it."""
+
+        markov_boundaries = [[] for _ in order]
+        for t, var in enumerate(order[:-1]):
+            remaining = sorted(order[t:])
+            is_in_boundary = self.find_markov_boundaries(remaining)[remaining.index(var)]
+            markov_boundaries[t] = [remaining[i] for i in np.flatnonzero(is_in_boundary)]
+        return markov_boundaries
+
+    def improve_removal_order(self, order: list[int], max_iters: int, max_swaps: int) -> list[int] | None:
+        """Do the hill climbing of ROL-HC. Returns ``None`` if there is no fast version of it for this test."""
+
+        return None
+
+
+def prepare_ci_test(ci_test: CiTest | PreparedCiTest | str, data: np.ndarray | pd.DataFrame) -> PreparedCiTest:
+    """Prepare a CI test for ``data``, with the fast version of the test if it has one.
+
+    ``"auto"`` chooses a test that suits the data, see ``rcd.utilities.ci_tests.choose_ci_test``.
+    """
+
+    if isinstance(ci_test, PreparedCiTest):
+        return ci_test
+    if isinstance(ci_test, str):
+        from rcd.utilities.ci_tests import choose_ci_test  # it needs this module
+
+        if ci_test != "auto":
+            raise ValueError(f'ci_test must be a function or "auto", got {ci_test!r}.')
+        ci_test = choose_ci_test(data)
+        print(f"Chosen CI test: {ci_test}")
+
+    is_partial = isinstance(ci_test, partial) and not ci_test.args
+    function, options = (ci_test.func, ci_test.keywords) if is_partial else (ci_test, {})
+    prepare = getattr(function, "prepare", None)
+    # functools.wraps copies this attribute from the wrapped test, but the new test can do something else
+    is_copied = prepare == getattr(getattr(function, "__wrapped__", None), "prepare", None)
+    if prepare is None or is_copied:
+        return PreparedCiTest(ci_test, data)
+    return prepare(data, **options)
