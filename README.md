@@ -104,8 +104,10 @@ better_cpdag = search_orders(cpdag, data)
 ```
 
 - **When to use it:** if `fisher_z` suits your data. In our tests, the F1 score of the edges with their directions rose
-  from 0.86 to 0.97 on average for simulated linear data with 20 to 1,000 variables, from 0.30 to 0.36 for data
-  simulated from four networks from genetics, and from 0.39 to 0.45 for five real data sets with known answers.
+  from 0.86 to 0.97 on average for simulated linear data with 20 to 1,000 variables, and from 0.30 to 0.36 for data
+  simulated from four networks from genetics. For three real systems with known answers, it rose from 0.49 to 0.61 (a
+  light tunnel) and from 0.22 to 0.27 (a wind tunnel, but it fell for 4 of 10 data sets), and stayed at 0.52 (the cell
+  data of Sachs et al.).
 - **When not to use it:** if relations are curved, or if variables are categories. It then adds edges that do not exist.
   The result can also be worse if there are few variables and their effects are weak: with 10 variables in a chain and
   200 samples, the F1 score fell from 0.80 to 0.69. The search does not always find the best graph.
