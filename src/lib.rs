@@ -2,8 +2,10 @@
 
 use pyo3::prelude::*;
 
+mod additive_regression;
 mod discrete;
 mod discrete_boundaries;
+mod f_test;
 mod gaussian;
 mod linear_algebra;
 mod local_search;
@@ -14,6 +16,8 @@ mod threads;
 
 #[pymodule]
 mod _core {
+    #[pymodule_export]
+    use crate::additive_regression::AdditiveRegression;
     #[pymodule_export]
     use crate::discrete::PowerDivergenceTest;
     #[pymodule_export]

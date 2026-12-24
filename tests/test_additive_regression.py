@@ -1,3 +1,7 @@
+import time
+from _thread import interrupt_main
+from threading import Timer
+
 import networkx as nx
 import numpy as np
 import pandas as pd
@@ -248,6 +252,16 @@ def test_copies_of_a_variable():
     assert additive_regression(0, 3, [2], data)
 
 
+def test_order_of_the_samples_does_not_matter():
+    """Z only has 9 different values, so some functions of it are combinations of others, up to rounding errors."""
+
+    rng = np.random.default_rng(0)
+    z = np.repeat([-1, 0, 1, 2, 3, 4, 5, 6, 15], [89, 367, 30, 5, 1, 3, 2, 2, 1])
+    data = np.column_stack([z + rng.normal(size=500), 0.1 * z + rng.normal(size=500), z])
+    p_values = [additive_regression(0, 1, [2], d, return_p_value=True) for d in (data, data[::-1])]
+    assert p_values[0] == pytest.approx(p_values[1], rel=1e-6)
+
+
 def test_too_few_samples_mean_no_evidence():
     data = np.random.default_rng(0).normal(size=(20, 10))
     data[:, 1] = data[:, 0]
@@ -289,6 +303,16 @@ def test_markov_boundary_search_removes_variables():
     assert np.argmin(prepared.log_p_values(2, [0, 1, 3], [])) == 2
     markov_boundaries = nx.from_numpy_array(prepared.find_markov_boundaries(range(4)), create_using=nx.Graph)
     assert set(markov_boundaries.edges) == {(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)}
+
+
+def test_long_boundary_search_can_be_interrupted(monkeypatch):
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    prepared = additive_regression.prepare(np.random.default_rng(0).normal(size=(200, 1000)))
+    start = time.perf_counter()
+    Timer(0.2, interrupt_main).start()
+    with pytest.raises(KeyboardInterrupt):
+        prepared.find_markov_boundaries(range(1000))
+    assert time.perf_counter() - start < 2  # the whole search takes much longer
 
 
 def test_read_columns():

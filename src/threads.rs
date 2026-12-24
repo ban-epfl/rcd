@@ -3,8 +3,10 @@
 //! A thread pool that stays would be a little faster, but its threads do not exist in a forked process
 //! (`multiprocessing` on Linux), which would then wait for them forever.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::{env, thread};
+
+use pyo3::prelude::*;
 
 /// The environment variable `OMP_NUM_THREADS`, which also limits NumPy, or all cores that this process may use.
 fn num_threads() -> usize {
@@ -29,4 +31,26 @@ pub fn for_each<T>(items: impl ExactSizeIterator<Item = T> + Send, work: impl Fn
         (1..num_threads).for_each(|_| drop(scope.spawn(work_on_all)));
         work_on_all();
     });
+}
+
+/// The same, but Ctrl-C ends the work after the current items.
+pub fn for_each_interruptible<T>(
+    items: impl ExactSizeIterator<Item = T> + Send,
+    work: impl Fn(T) + Sync,
+) -> PyResult<()> {
+    let interrupt = OnceLock::new();
+    let caller = thread::current().id();
+    for_each(items, |item| {
+        if interrupt.get().is_some() {
+            return;
+        }
+        work(item);
+        // other threads do not get to know about it
+        if thread::current().id() == caller
+            && let Err(error) = Python::attach(|py| py.check_signals())
+        {
+            let _ = interrupt.set(error);
+        }
+    });
+    interrupt.into_inner().map_or(Ok(()), Err)
 }

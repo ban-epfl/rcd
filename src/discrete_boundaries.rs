@@ -146,18 +146,22 @@ impl Search {
         *chosen = left.into_iter().map(|i| chosen[i]).collect();
     }
 
-    fn for_each_target(&self, boundaries: &mut [Vec<usize>], work: impl Fn(usize, &mut Vec<usize>) + Sync) {
-        threads::for_each(boundaries.iter_mut().enumerate(), |(target, boundary)| work(target, boundary));
+    fn for_each_target(
+        &self,
+        boundaries: &mut [Vec<usize>],
+        work: impl Fn(usize, &mut Vec<usize>) + Sync,
+    ) -> PyResult<()> {
+        threads::for_each_interruptible(boundaries.iter_mut().enumerate(), |(target, boundary)| work(target, boundary))
     }
 
-    fn run(&self) -> Vec<Vec<usize>> {
+    fn run(&self) -> PyResult<Vec<Vec<usize>>> {
         let num_vars = self.table.columns.len();
         let mut boundaries = vec![Vec::new(); num_vars];
         self.for_each_target(&mut boundaries, |target, chosen| {
             let others = (0..num_vars).filter(|&v| v != target).collect();
             self.grow(target, chosen, others, 0);
             self.shrink(target, chosen);
-        });
+        })?;
 
         let mut near = boundaries.clone();
         for (target, boundary) in boundaries.iter().enumerate() {
@@ -171,15 +175,19 @@ impl Search {
             candidates.retain(|v| *v != target && !chosen.contains(v));
             self.grow(target, chosen, candidates, MIN_SAMPLES_PER_DOF);
             self.shrink(target, chosen);
-        });
-        boundaries
+        })?;
+        Ok(boundaries)
     }
 }
 
 /// The Markov boundary that the search finds for each variable. `values` has one ROW per variable, with its values
 /// numbered from 0 on. `critical` is the normal quantile of the significance level.
 #[pyfunction]
-pub fn discrete_markov_boundaries(py: Python, values: PyReadonlyArray2<u8>, critical: f64) -> Vec<Vec<usize>> {
+pub fn discrete_markov_boundaries(
+    py: Python,
+    values: PyReadonlyArray2<u8>,
+    critical: f64,
+) -> PyResult<Vec<Vec<usize>>> {
     let table = Table::new(values);
     py.detach(|| Search::new(table, critical).run())
 }

@@ -67,8 +67,9 @@ impl Conditional {
     }
 }
 
+/// Subtract the part of a direction that the earlier ones explain, and scale the rest.
 #[multiversion(targets = "simd")]
-fn subtract_and_scale(direction: &mut [f64], earlier: &[Vec<f64>], chosen: usize, scale: f64) {
+pub fn subtract_and_scale(direction: &mut [f64], earlier: &[Vec<f64>], chosen: usize, scale: f64) {
     for (i, direction) in direction.chunks_mut(CHUNK).enumerate() {
         for earlier in earlier {
             let weight = earlier[chosen];
@@ -172,11 +173,11 @@ pub fn local_markov_boundaries(
     let corr = corr.as_array();
     let mut boundaries = vec![Vec::new(); n];
     py.detach(|| {
-        threads::for_each(boundaries.chunks_mut(TARGETS_PER_TASK).enumerate(), |(task, boundaries)| {
+        threads::for_each_interruptible(boundaries.chunks_mut(TARGETS_PER_TASK).enumerate(), |(task, boundaries)| {
             for (i, boundary) in boundaries.iter_mut().enumerate() {
                 *boundary = search(corr, task * TARGETS_PER_TASK + i, add_critical, keep_critical);
             }
         })
-    });
+    })?;
     Ok(boundaries)
 }

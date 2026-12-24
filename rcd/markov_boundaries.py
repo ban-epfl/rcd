@@ -57,16 +57,16 @@ def local_search_gaussian(corr: np.ndarray, num_samples: int, add_level: float, 
         fisher_z_critical_value(num_samples, num_given, add_level),
         fisher_z_critical_value(num_samples, num_given, keep_level),
     )
-    return _symmetric_matrix(searches)
+    return symmetric_matrix(searches)
 
 
 def markov_boundaries_discrete(values: np.ndarray, sig_level: float) -> np.ndarray:
     """Do the work of ``compute_mb_discrete``, given the result of ``number_values``."""
 
-    return _symmetric_matrix(_core.discrete_markov_boundaries(values, -ndtri(sig_level)))
+    return symmetric_matrix(_core.discrete_markov_boundaries(values, -ndtri(sig_level)))
 
 
-def _symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
+def symmetric_matrix(searches: list[list[int]]) -> np.ndarray:
     """Return the matrix that is true for two variables if the search for one of them has found the other."""
 
     matrix = np.zeros((len(searches), len(searches)), dtype=bool)
