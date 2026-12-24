@@ -58,9 +58,10 @@ learn_cpdag(FisherZ(data))
 </div>
 </section>
 
-<section class="home bench" id="compared-with-other-packages">
+<section class="home bench">
+<h2 id="compared-with-other-packages">Benchmark</h2>
 <table class="bars">
-<thead><tr><th>300 variables, linear data</th><th>Correct edges (F1)</th><th>Time</th></tr></thead>
+<thead><tr><th>Library</th><th>Correct edges (F1)</th><th>Time</th></tr></thead>
 <tbody>
 <tr class=ours><th scope="row"><a href="guide/graphs/#search-for-a-better-graph">rcd</a> <span>RSL-D, <code>search_orders</code></span></th><td><i style="--share: 0.992"></i>0.99</td><td><i style="--share: 0.011"></i>4 s</td></tr>
 <tr><th scope="row"><a href="https://github.com/Abel-ai-lab/Andrey">Andrey</a> <span>XGES</span></th><td><i style="--share: 0.972"></i>0.97</td><td><i style="--share: 0.010"></i>4 s</td></tr>
@@ -73,50 +74,52 @@ learn_cpdag(FisherZ(data))
 <tr><th scope="row"><a href="https://pgmpy.org">pgmpy</a> <span>PC</span></th><td><i style="--share: 0.315"></i>0.32</td><td><i style="--share: 0.196"></i>70 s</td></tr>
 </tbody>
 </table>
-<p class="small">100 simulated graphs, one CPU core. Mean F1 of the edges with their directions, and median time. Each library with its most accurate algorithm. <span class="jl">Measured with the Python package.</span></p>
+<p class="small">100 simulated graphs with 300 variables, linear data, one CPU core. Mean F1 of the edges with their directions, and median time. Each library with its most accurate algorithm. <span class="jl">Measured with the Python package.</span></p>
 </section>
 
-<section class="home three" id="what-else-it-can-do">
+<section class="home three">
+<h2 id="what-else-it-can-do">Other features</h2>
 <div>
-<h2 id="which-algorithm"><a class="py" href="guide/cookbook/#a-common-cause-may-be-missing">A common cause may be missing</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#Latent-variables">A common cause may be missing</a></h2>
+<h3 id="which-algorithm"><a class="py" href="guide/cookbook/#a-common-cause-may-be-missing">Hidden common causes</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#Latent-variables">Hidden common causes</a></h3>
 <p><code class="py"><mark>l_marvel</mark>.learn_and_get_<mark>pag</mark>("auto", data)</code><code class="jl">learn_<mark>pag</mark>(FisherZ(data))</code></p>
 --8<-- "docs/figures/pag-all.svg"
 </div>
 <div>
-<h2><a class="py" href="guide/knowledge-and-stability/">Known order in time</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#Use-what-you-already-know">Known order in time</a></h2>
+<h3><a class="py" href="guide/knowledge-and-stability/">Known order in time</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#Use-what-you-already-know">Known order in time</a></h3>
 <p><code class="py">time_order=<mark>[["age"], ["exercise"]]</mark></code><code class="jl">time_order = <mark>[[:age], [:exercise]]</mark></code></p>
 --8<-- "docs/figures/known.svg"
 </div>
 <div>
-<h2><a class="py" href="guide/knowledge-and-stability/#how-stable-is-each-edge">Stability of each edge</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#How-stable-is-each-edge?">Stability of each edge</a></h2>
+<h3><a class="py" href="guide/knowledge-and-stability/#how-stable-is-each-edge">Stability of each edge</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#How-stable-is-each-edge?">Stability of each edge</a></h3>
 <p><code class="py"><mark>link_stability</mark>(learn, data)</code><code class="jl"><mark>link_stability</mark>(learn, data)</code></p>
 --8<-- "docs/figures/stability.svg"
 </div>
 </section>
 
-<section class="home five" id="which-ci-test">
+<section class="home five">
+<h2 id="which-ci-test">Conditional independence tests for different data</h2>
 <div>
-<h2><a class="py" href="guide/ci-tests/">Linear relations</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/#Which-CI-test?">Linear relations</a></h2>
+<h3><a class="py" href="guide/ci-tests/">Linear relations</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/#Which-CI-test?">Linear relations</a></h3>
 --8<-- "docs/figures/data-linear.svg"
 <p><code class="py">"fisher_z"</code><code class="jl">FisherZ</code></p>
 </div>
 <div class="py">
-<h2><a class="py" href="guide/ci-tests/">Curves</a></h2>
+<h3><a class="py" href="guide/ci-tests/">Nonlinear relations</a></h3>
 --8<-- "docs/figures/data-curved.svg"
 <p><code class="py">"additive_regression"</code></p>
 </div>
 <div>
-<h2><a class="py" href="guide/ci-tests/">Categories</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/#Which-CI-test?">Categories</a></h2>
+<h3><a class="py" href="guide/ci-tests/">Categorical data</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/#Which-CI-test?">Categorical data</a></h3>
 --8<-- "docs/figures/data-categories.svg"
 <p><code class="py">"chi_square"</code><code class="jl">ChiSquare</code></p>
 </div>
 <div class="py">
-<h2><a class="py" href="guide/ci-tests/">Numbers with categories</a></h2>
+<h3><a class="py" href="guide/ci-tests/">Mixed data</a></h3>
 --8<-- "docs/figures/data-mixed.svg"
 <p><code class="py">"additive_regression"</code></p>
 </div>
 <div>
-<h2><a class="py" href="guide/ci-tests/#missing-values">Missing values</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#Prepare-the-data">Missing values</a></h2>
+<h3><a class="py" href="guide/ci-tests/#missing-values">Missing values</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/guide/#Prepare-the-data">Missing values</a></h3>
 --8<-- "docs/figures/data-missing.svg"
 <p><code class="py">"fisher_z"</code><code class="jl">FisherZ</code></p>
 </div>
