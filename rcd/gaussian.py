@@ -27,6 +27,9 @@ SWAPS_PER_FACTORIZATION = 1000
 # score finite when variables are linearly dependent.
 NOISE_VARIANCE = 1e-8
 
+# With fewer samples for each parent of a variable, the score is not reliable.
+SAMPLES_PER_PARENT = 5
+
 
 class PreparedPartialCorrelationTest(PreparedCiTest):
     """A CI test that only depends on the partial correlation and on the number of conditioning variables.
@@ -110,15 +113,23 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         return improve_directions(dag, self._parent_gains, len(self.data), fixed)
 
     def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
-        """Return what each candidate adds as another parent of ``var``, see ``ParentGains``."""
+        """Return what each candidate adds as another parent of ``var``, see ``ParentGains``.
 
+        With few samples, a parent without any effect increases twice the log-likelihood by more than 1 on average. So
+        we count it as more than one parameter.
+        """
+
+        num_samples = len(self.data)
+        if SAMPLES_PER_PARENT * (len(parents) + 1) > num_samples:
+            return np.full((2, len(candidates)), np.nan)
         between_parents = self.corr[np.ix_(parents, parents)] + NOISE_VARIANCE * np.eye(len(parents))
         with_parents = self.corr[np.ix_(parents, [var, *candidates])]
         coefficients = np.linalg.solve(between_parents, with_parents)
         variances = 1 + NOISE_VARIANCE - (with_parents * coefficients).sum(axis=0)
         covariances = self.corr[var, candidates] - with_parents[:, 0] @ coefficients[:, 1:]
-        log_likelihoods = -len(self.data) * np.log1p(-(covariances**2) / (variances[0] * variances[1:]))
-        return np.array([log_likelihoods, np.ones(len(candidates))])
+        log_likelihoods = -num_samples * np.log1p(-(covariances**2) / (variances[0] * variances[1:]))
+        num_parameters = num_samples / (num_samples - len(parents) - 2)
+        return np.array([log_likelihoods, np.full(len(candidates), num_parameters)])
 
     def _boundary_critical(self) -> np.ndarray:
         """Return the critical values of the tests that decide which variables are in a Markov boundary."""

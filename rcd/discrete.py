@@ -70,7 +70,8 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
     def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
         """Return what each candidate adds as another parent of ``var``, see ``ParentGains``.
 
-        These are the statistic and the degrees of freedom of the G-test.
+        The increase is the statistic of the G-test. Each combination of values of the parents has its own parameters,
+        also if it does not occur in the data.
         """
 
         num_strata = self.num_values[parents].prod()
@@ -78,7 +79,7 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
         num_parameters = num_strata * (self.num_values[var] - 1) * (self.num_values[candidates] - 1)
         log_likelihoods = np.full(len(candidates), np.nan)
         is_large_enough = SAMPLES_PER_CELL * num_cells <= len(self.data)
-        log_likelihoods[is_large_enough] = self.test.g_statistics(
-            var, parents, np.array(candidates, dtype=int)[is_large_enough].tolist()
-        )
+        if is_large_enough.any():
+            large_enough = np.array(candidates)[is_large_enough].tolist()
+            log_likelihoods[is_large_enough] = self.test.g_statistics(var, parents, large_enough)
         return np.array([log_likelihoods, num_parameters])
