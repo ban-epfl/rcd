@@ -125,25 +125,31 @@ def test_restarts_find_better_graphs():
     assert num_wrong[20] < 0.5 * num_wrong[0], num_wrong
 
 
-def test_nodes_are_positions():
+@pytest.mark.parametrize("columns", [["a", "b", "c"], [1, 0, 2]])
+def test_nodes_are_column_names(columns):
     data = np.random.normal(size=(1000, 3))
     data[:, 1] += data[:, 0] + data[:, 2]
-    start = nx.empty_graph(3, create_using=nx.DiGraph)
-    assert set(search_orders(start, pd.DataFrame(data, columns=[1, 0, 2])).edges) == {(0, 1), (2, 1)}
+    data = pd.DataFrame(data, columns=columns)
+    cpdag = search_orders(rsl_d.learn_and_get_cpdag(fisher_z, data), data)
+    assert set(cpdag.edges) == {(columns[0], columns[1]), (columns[2], columns[1])}
+
+
+def test_missing_values():
+    data = np.random.normal(size=(1000, 3))
+    data[:, 1] += data[:, 0] + data[:, 2]
+    data[np.random.random(data.shape) < 0.2] = np.nan
+    assert set(search_orders(nx.empty_graph(3, create_using=nx.DiGraph), data).edges) == {(0, 1), (2, 1)}
 
 
 def test_wrong_arguments():
     data = np.random.normal(size=(100, 3))
     start = nx.empty_graph(3, create_using=nx.DiGraph)
-    with pytest.raises(ValueError, match="positions of the columns"):
+    with pytest.raises(ValueError, match="must be the columns of data"):
         search_orders(start, data[:, :2])
     with pytest.raises(ValueError, match="larger than 0"):
         search_orders(start, data, penalty=0)
-    data[0, 1] = np.nan
-    with pytest.raises(ValueError, match="missing values"):
-        search_orders(start, data)
     data[:, 1] = 3
-    with pytest.raises(ValueError, match="constant"):
+    with pytest.raises(ValueError, match="Column 1 has the same value in all rows"):
         search_orders(start, data)
 
 

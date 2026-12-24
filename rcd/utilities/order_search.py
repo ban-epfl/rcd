@@ -13,9 +13,10 @@ import numpy as np
 import pandas as pd
 
 from rcd import _core
-from rcd.linear_algebra import correlation_matrix
+from rcd.prepared_ci_test import prepare_ci_test
+from rcd.utilities.ci_tests import fisher_z
 from rcd.utilities.orientation import _find_dag, dag_to_cpdag
-from rcd.utilities.utils import sanitize_data
+from rcd.utilities.utils import name_nodes
 
 
 def search_orders(
@@ -28,14 +29,15 @@ def search_orders(
 
     This is only for numbers with linear effects, that is, for data that suit ``fisher_z``. If effects are curved, or if
     numbers are codes for categories, it adds edges that do not exist. The search does not always find the best graph,
-    and with few variables that have weak effects, the result can be worse than ``cpdag``.
+    and with few variables that have weak effects, the result can be worse than ``cpdag``. It does not take background
+    knowledge into account, so the result can contradict it.
 
     Parameters
     ----------
     cpdag : nx.DiGraph
-        The result of ``learn_and_get_cpdag``, where the search starts. Its nodes are the positions of the columns.
+        The result of ``learn_and_get_cpdag``, where the search starts.
     data : np.ndarray or pandas.DataFrame
-        The data that ``cpdag`` was learned from. There must be no missing values.
+        The data that ``cpdag`` was learned from. Values can be missing.
     penalty : float, optional
         By how much an edge has to increase twice the log-likelihood, more than 0. A larger value leads to fewer edges.
         The default is that of the extended BIC (Foygel and Drton, 2010), ``log(num_samples) + 2 * log(num_vars)``.
@@ -49,21 +51,19 @@ def search_orders(
         The CPDAG of the best graph that was found, with the same nodes as ``cpdag``.
     """
 
-    data = sanitize_data(data)
-    num_samples, num_vars = data.shape
-    if set(cpdag) != set(range(num_vars)):
-        raise ValueError(f"The nodes of cpdag must be the positions of the columns of data, 0 to {num_vars - 1}.")
+    prepared_ci_test = prepare_ci_test(fisher_z, data)
+    corr, num_samples, num_vars = prepared_ci_test.corr, prepared_ci_test.num_samples, len(cpdag)
+    index_of = {name: index for index, name in enumerate(pd.DataFrame(data).columns)}
+    if set(cpdag) != set(index_of):
+        raise ValueError("The nodes of cpdag must be the columns of data.")
     if penalty is None:
         penalty = np.log(num_samples) + 2 * np.log(num_vars)
     if penalty <= 0:
         raise ValueError(f"penalty must be larger than 0, got {penalty}.")
     if num_restarts is None:
         num_restarts = 20 if num_vars <= 400 else 0
-    corr = correlation_matrix(data)
-    if not np.isfinite(corr).all():
-        raise ValueError("The data have missing values or a variable that is constant.")
 
-    order = list(nx.topological_sort(_find_dag(cpdag)))
+    order = [index_of[name] for name in nx.topological_sort(_find_dag(cpdag))]
     best_score, best_order, best_parents = _core.search_orders(corr, num_samples, penalty, order)
     rng = np.random.default_rng(0)
     for _ in range(num_restarts):
@@ -77,4 +77,4 @@ def search_orders(
 
     dag = nx.empty_graph(num_vars, create_using=nx.DiGraph)
     dag.add_edges_from((parent, i) for i in range(num_vars) for parent in best_parents[i])
-    return dag_to_cpdag(dag)
+    return name_nodes(dag_to_cpdag(dag), data)
