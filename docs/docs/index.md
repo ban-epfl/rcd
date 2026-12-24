@@ -11,17 +11,17 @@ hide: [navigation, toc, footer]
   }
 </script>
 
-<section class="home first" id="install" markdown>
+<section class="home first" markdown>
 <div markdown>
 
-<h1>Recursive Causal Discovery</h1>
+<h1 id="install">Recursive Causal Discovery</h1>
 
 Learn a causal graph from observational data.
 { .lead }
 
-<p class="switch"><label for="python">Python</label><label for="julia">Julia</label></p>
+<p class="switch" id="quickstart"><label for="python">Python</label><label for="julia">Julia</label></p>
 
-<div class="py code" id="quickstart" markdown>
+<div class="py code" markdown>
 
 ```bash
 pip install rcd
@@ -91,7 +91,7 @@ learn_cpdag(FisherZ(data))
 <tr><th scope="row"><a href="https://pgmpy.org">pgmpy</a> <span>PC</span></th><td><i style="--share: 0.315"></i>0.32</td><td><i style="--share: 0.196"></i>70 s</td></tr>
 </tbody>
 </table>
-<p class="small">100 simulated graphs, one CPU core. Mean F1 of the edges with their directions, and median time. Each library with its most accurate algorithm. A run over ten minutes counts as 0. <span class="jl">Measured with the Python package.</span></p>
+<p class="small">100 simulated graphs, one CPU core. Mean F1 of the edges with their directions, and median time. Each library with its most accurate algorithm. <span class="jl">Measured with the Python package.</span></p>
 </section>
 
 <section class="home three" id="what-else-it-can-do">

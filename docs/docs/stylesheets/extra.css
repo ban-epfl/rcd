@@ -695,6 +695,26 @@
   margin-bottom: -4%;
 }
 
+/* The copy button has no box, and shows when the code is touched or pointed at */
+.md-typeset .md-code__nav {
+  background: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.md-typeset :is(:hover, :focus-within) > .md-code__nav {
+  background: none;
+  opacity: 1;
+}
+
+.md-typeset .md-code__button {
+  color: var(--muted);
+}
+
+.md-typeset .md-code__button:is(:hover, .focus-visible) {
+  color: var(--hot);
+}
+
 .md-typeset table.bars {
   border: 0;
   border-collapse: collapse;
