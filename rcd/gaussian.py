@@ -7,6 +7,9 @@ therefore answers a question about every pair in V. The arithmetic is done in Ru
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
+import networkx as nx
 import numpy as np
 import pandas as pd
 
@@ -14,10 +17,18 @@ from rcd import _core
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import MIN_SAMPLES_PER_VARIABLE, fisher_z_critical_value, min_inflation_to_search
 from rcd.prepared_ci_test import PreparedCiTest
+from rcd.utilities.directions import improve_directions
 from rcd.utilities.utils import CiTest
 
 # How many swaps of variables ROL-HC makes before the Cholesky factorization is computed again.
 SWAPS_PER_FACTORIZATION = 1000
+
+# The score of a graph treats each variable as if it had independent noise with this variance on top. This keeps the
+# score finite when variables are linearly dependent.
+NOISE_VARIANCE = 1e-8
+
+# With fewer samples for each parent of a variable, the score is not reliable.
+SAMPLES_PER_PARENT = 5
 
 
 class PreparedPartialCorrelationTest(PreparedCiTest):
@@ -95,6 +106,28 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
                 break
             max_iters -= num_swaps
         return order
+
+    def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
+        return improve_directions(dag, self._parent_gains, len(self.data), fixed)
+
+    def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
+        """Return what each candidate adds as another parent of ``var``, see ``ParentGains``.
+
+        With few samples, a parent without any effect increases twice the log-likelihood by more than 1 on average. So
+        we count it as more than one parameter.
+        """
+
+        num_samples = len(self.data)
+        if SAMPLES_PER_PARENT * (len(parents) + 1) > num_samples:
+            return np.full((2, len(candidates)), np.nan)
+        between_parents = self.corr[np.ix_(parents, parents)] + NOISE_VARIANCE * np.eye(len(parents))
+        with_parents = self.corr[np.ix_(parents, [var, *candidates])]
+        coefficients = np.linalg.solve(between_parents, with_parents)
+        variances = 1 + NOISE_VARIANCE - (with_parents * coefficients).sum(axis=0)
+        covariances = self.corr[var, candidates] - with_parents[:, 0] @ coefficients[:, 1:]
+        log_likelihoods = -num_samples * np.log1p(-(covariances**2) / (variances[0] * variances[1:]))
+        num_parameters = num_samples / (num_samples - len(parents) - 2)
+        return np.array([log_likelihoods, np.full(len(candidates), num_parameters)])
 
     def _inverse_factor(self, order: list[int]) -> np.ndarray | None:
         """Return the inverse of the Cholesky factor of the correlation matrix, with the variables in reverse order.

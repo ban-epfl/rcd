@@ -29,6 +29,7 @@ def orient_skeleton(
     get_sep_set: Callable[[int, int], set[int]],
     ci_test: Callable[[int, int, list[int]], bool],
     background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
+    improve_directions: Callable[[nx.DiGraph], nx.DiGraph] | None = None,
 ) -> nx.DiGraph:
     """Turn a skeleton into a CPDAG.
 
@@ -54,6 +55,8 @@ def orient_skeleton(
         adjacent, and ``cond_set`` is empty or one of their common neighbors.
     background_knowledge : BackgroundKnowledge, optional
         Knowledge about the variables in the skeleton.
+    improve_directions : Callable[[nx.DiGraph], nx.DiGraph], optional
+        Function that reverses some edges of the graph that we found with the tests, before we turn it into a CPDAG.
 
     Returns
     -------
@@ -82,6 +85,8 @@ def orient_skeleton(
     v_structures.sort(key=lambda triple: votes[triple[1], triple[0]] + votes[triple[1], triple[2]])
 
     dag = _find_dag(_orient(skeleton, v_structures, background_knowledge), background_knowledge)
+    if improve_directions is not None:
+        dag = improve_directions(dag)
     return dag_to_cpdag(dag, background_knowledge)
 
 

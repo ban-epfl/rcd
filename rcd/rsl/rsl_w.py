@@ -61,11 +61,17 @@ def learn_and_get_cpdag(
     clique_num: int,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE,
+    use_score: bool = True,
 ) -> nx.DiGraph:
     """Learn the CPDAG of a causal graph with RSL-W, which is the skeleton with edge directions where possible.
 
-    Takes the same arguments and makes the same assumptions as ``learn_and_get_skeleton``. It needs some
-    additional CI tests, all given at most one variable.
+    Takes the same arguments as ``learn_and_get_skeleton``, and also ``use_score``. It makes the same assumptions. It
+    needs some additional CI tests, all given at most one variable.
+
+    Parameters
+    ----------
+    use_score : bool, optional
+        Whether to improve the directions with a score, if ``ci_test`` has one. See the README.
 
     Returns
     -------
@@ -76,7 +82,10 @@ def learn_and_get_cpdag(
 
     rsl_w = _RSLBoundedClique(ci_test, data, clique_num, find_markov_boundary_matrix_fun, background_knowledge)
     rsl_w.run()
-    cpdag = orient_skeleton(rsl_w.skeleton, rsl_w.get_sep_set, rsl_w.ci_test, rsl_w.background_knowledge)
+    improve_directions = rsl_w.prepared_ci_test.improve_directions if use_score else None
+    cpdag = orient_skeleton(
+        rsl_w.skeleton, rsl_w.get_sep_set, rsl_w.ci_test, rsl_w.background_knowledge, improve_directions
+    )
     return name_nodes(cpdag, data)
 
 
