@@ -22,7 +22,7 @@ from scipy.special import betaln, fdtrc, ndtri
 from scipy.stats import rankdata
 
 from rcd.prepared_ci_test import PreparedCiTest
-from rcd.utilities.utils import CiTest
+from rcd.utilities.utils import CiTest, sanitize_data
 
 MAX_CATEGORIES = 6
 """Numbers with at most this many different values can be codes for categories, and are used to form groups."""
@@ -177,6 +177,7 @@ def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
     A variable with only two values counts as categorical. Raises a ``ValueError`` if a variable cannot be used.
     """
 
+    sanitize_data(data)  # raises an error if two columns have the same name
     columns = []
     for name, column in pd.DataFrame(data).infer_objects().items():
         if (column.isna() | column.isin([np.inf, -np.inf])).any():

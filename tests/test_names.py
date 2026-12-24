@@ -62,10 +62,11 @@ def test_ci_test_and_markov_boundary_function_get_an_array_and_column_indices(da
     rsl_d.learn_and_get_cpdag(ci_test, pd.DataFrame(data, columns=NAMES["text"]), find_markov_boundaries)
 
 
+@pytest.mark.parametrize("ci_test", [fisher_z, "auto"], ids=["fisher_z", "auto"])
 @pytest.mark.parametrize(("learn", "arguments"), FUNCTIONS)
-def test_columns_with_the_same_name(learn, arguments, data):
+def test_columns_with_the_same_name(learn, arguments, ci_test, data):
     with pytest.raises(ValueError, match="Several columns are called 'age'"):
-        learn(fisher_z, pd.DataFrame(data, columns=["bmi", "age", "sex", "age", "x", "y", "z", "w"]), **arguments)
+        learn(ci_test, pd.DataFrame(data, columns=["bmi", "age", "sex", "age", "x", "y", "z", "w"]), **arguments)
 
 
 def test_true_graphs_with_names():
