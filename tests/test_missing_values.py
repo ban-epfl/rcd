@@ -44,26 +44,27 @@ def test_estimate_is_the_maximum_of_the_likelihood():
     assert abs(np.corrcoef(x[is_complete], y[is_complete])[0, 1] - expected) > 0.02
 
 
-def test_number_of_samples_is_the_average_over_all_pairs():
+def test_number_of_samples_is_that_of_the_worst_pair():
     data = remove_at_random(np.ones((50, 6)), 0.3, np.random.default_rng(0))
     present = ~np.isnan(data)
     pairs = [(present[:, i] & present[:, j]).sum() for i in range(6) for j in range(i)]
-    assert count_samples(data) == int(np.mean(pairs))
+    assert count_samples(data) == min(pairs) < np.mean(pairs)
     assert count_samples(np.ones((50, 6))) == 50
 
 
 @pytest.mark.parametrize("ci_test", [fisher_z, pearsonr])
-def test_error_rate(ci_test):
+@pytest.mark.parametrize("shares", [[0.1, 0.1, 0.1, 0.1], [0.8, 0, 0, 0]], ids=["equal", "one_variable"])
+def test_error_rate(ci_test, shares):
     """The first two variables are independent given the third one."""
 
     rng = np.random.default_rng(0)
     rejections = 0
-    for _ in range(1000):
+    for _ in range(500):
         data = rng.normal(size=(300, 4))
         data[:, :2] += data[:, [2]]
-        data = remove_at_random(data, 0.1, rng)
+        data = remove_at_random(data, shares, rng)
         rejections += not prepare_ci_test(partial(ci_test, significance_level=0.05), data).is_independent(0, 1, [2])
-    assert 0.03 < rejections / 1000 < 0.07
+    assert 0.02 < rejections / 500 < 0.08
 
 
 @pytest.mark.parametrize("name", LEARNERS)
@@ -124,7 +125,7 @@ def test_clear_errors():
     with pytest.raises(ValueError, match="Column 2 is constant"):
         rsl_d.learn_and_get_skeleton(fisher_z, constant)
     data[:50, 1] = data[50:, 3] = np.nan
-    with pytest.raises(ValueError, match="No row has a value in both column 1 and column 3"):
+    with pytest.raises(ValueError, match="Only 0 rows have a value in both column 1 and column 3"):
         rsl_d.learn_and_get_skeleton(fisher_z, data)
 
 

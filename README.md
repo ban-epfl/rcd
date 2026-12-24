@@ -172,19 +172,25 @@ the NumPy array `data` are independent given the columns in the list `cond_set`.
 ## Missing values
 
 `fisher_z` and `pearsonr` also work if some values are missing (`NaN`), with every algorithm. You do not have to remove
-rows or to fill in values, and it is better not to. In simulations with 30 variables, 500 samples and 10% missing values,
-the F1 score of `rsl_d` was 0.95, almost the same as without missing values (0.96). It was 0.86 when we filled in the
-means, and 0.67 when we removed all rows with missing values.
+rows or to fill in values. In simulations with 30 variables, 500 samples and 10% missing values in all variables, the F1
+score of `rsl_d` was 0.95, almost the same as without missing values (0.96). It was 0.86 when we filled in the means, and
+0.67 when we removed all rows with missing values.
 
 RCD estimates the correlation matrix from all values that are there. This assumes that the data are Gaussian, and that
 whether a value is missing may depend on the values that are there, but not on the missing value itself. For example, the
 result can be wrong if people with a high income often do not answer the question about their income.
 
-With more than about 20% missing values, you get more false links. This also holds for a single variable, even if all
-others are complete: with 60% of its values missing, it had about four times as many false links in our simulations. The
-data need more rows than variables, and with only a few times as many, the result is clearly worse than without missing
-values. The estimate took 0.2 to 3 seconds for 100 variables, and 2 to 23 seconds for 300 variables, with 5% to 20%
-missing values. The tests for discrete data raise an error if values are missing.
+- **Leave out columns in which most values are missing.** All tests count only as many samples as there are for the two
+  variables with the fewest common rows, because variables with many missing values would otherwise get false links. One
+  such column therefore hides links between all variables. With 80% missing in one of 30 variables, the F1 score was 0.81,
+  and 0.93 without this variable. With 60% missing it made no difference. But if you leave out a common cause of other
+  variables, it becomes a [latent variable](#latent-variables).
+- **Many missing values in all variables** lead to more false links, from about 20% on.
+- **Few samples.** The data need more rows than variables. With only a few times as many, the result is clearly worse than
+  without missing values.
+- **Time.** The estimate took 0.2 to 3 seconds for 100 variables, and 2 to 23 seconds for 300 variables, with 5% to 20%
+  missing values.
+- **Discrete data.** The tests for discrete data raise an error if values are missing.
 
 ## Markov boundaries
 

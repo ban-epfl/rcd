@@ -9,6 +9,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+# The tests need at least this many samples.
+MIN_COMMON_ROWS = 5
 # The iterations stop when no entry of the covariance matrix of the standardized variables changes by more than this.
 # With 10,000 samples, the standard error of a correlation is up to 100 times larger.
 TOLERANCE = 1e-4
@@ -26,15 +28,20 @@ def reject_missing_values(data: np.ndarray, way_out: str = "Remove these rows.")
 def count_samples(data: np.ndarray) -> int:
     """Return the number of samples for tests on ``data``.
 
-    With missing values, this is the number of rows that have both values of a pair of variables, on average over all
-    pairs. It is too large for the tests of a variable that misses many more values than the others.
+    With missing values, this is the number of rows that have both values of a pair of variables, for the pair with the
+    fewest such rows. A larger number leads to false links of the variables with many missing values.
     """
 
     if not np.isnan(data.sum()):
         return len(data)
-    num_vars = data.shape[1]
-    num_values = pd.notna(data).sum(axis=1)
-    return int((num_values * (num_values - 1)).sum() / (num_vars * (num_vars - 1)))
+    return int(count_common_rows(pd.isna(data)).min())
+
+
+def count_common_rows(missing: np.ndarray) -> np.ndarray:
+    """Return the number of rows that have both values, for each pair of variables."""
+
+    present = (~missing).astype(np.float64)
+    return present.T @ present
 
 
 def estimate_correlation_matrix(data: np.ndarray) -> np.ndarray:
@@ -54,10 +61,12 @@ def estimate_correlation_matrix(data: np.ndarray) -> np.ndarray:
             f"{num_vars} variables."
         )
     missing = np.isnan(data)
-    present = (~missing).astype(np.float64)
-    never_together = np.argwhere(present.T @ present == 0)
-    if len(never_together) > 0:
-        raise ValueError("No row has a value in both column {} and column {}.".format(*never_together[0]))
+    common_rows = count_common_rows(missing)
+    if common_rows.min() < MIN_COMMON_ROWS:
+        i, j = np.unravel_index(common_rows.argmin(), common_rows.shape)
+        raise ValueError(
+            f"Only {common_rows[i, j]:.0f} rows have a value in both column {i} and column {j}. Leave out one of them."
+        )
     scales = np.nanstd(data, axis=0)
     if (scales == 0).any():
         raise ValueError(f"Column {np.argmin(scales)} is constant.")
