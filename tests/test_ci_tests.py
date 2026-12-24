@@ -154,7 +154,9 @@ def test_statistics_that_are_infinite_with_an_empty_cell(name):
 def test_chi_square_has_the_right_error_rate_and_finds_dependence():
     rng = np.random.default_rng(0)
     cond_set = [2, 3, 4]
-    rejection_rate = np.mean([not chi_square(0, 1, cond_set, discrete_data(rng, 2000)) for _ in range(400)])
+    rejection_rate = np.mean(
+        [not chi_square(0, 1, cond_set, discrete_data(rng, 2000), significance_level=0.05) for _ in range(400)]
+    )
     assert 0.02 < rejection_rate < 0.09
     assert not any(chi_square(0, 1, cond_set, discrete_data(rng, 2000, effect=0.4)) for _ in range(50))
 

@@ -133,7 +133,7 @@ def pearsonr(
     y_idx: int,
     cond_set: list[int],
     data: np.ndarray | pd.DataFrame,
-    significance_level: float = 0.05,
+    significance_level: float = 0.01,
     return_statistic: bool = False,
 ) -> bool | tuple[float, float]:
     """Student's t-test of zero partial correlation, for data with a joint Gaussian distribution.
@@ -155,7 +155,7 @@ def pearsonr(
 
 
 def _prepare_pearsonr(
-    data: np.ndarray | pd.DataFrame, significance_level: float = 0.05
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01
 ) -> PreparedPartialCorrelationTest:
     num_samples = count_samples(data)
     dof = num_samples - np.arange(data.shape[1]) - 2
@@ -185,7 +185,7 @@ def power_divergence(
     y_idx: int,
     cond_set: list[int],
     data: np.ndarray | pd.DataFrame,
-    significance_level: float = 0.05,
+    significance_level: float = 0.01,
     return_statistic: bool = False,
     *,
     lambda_: float | str = "cressie-read",
@@ -234,7 +234,7 @@ def power_divergence(
 
 
 def _prepare_power_divergence(
-    data: np.ndarray | pd.DataFrame, significance_level: float = 0.05, *, lambda_: float | str = "cressie-read"
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01, *, lambda_: float | str = "cressie-read"
 ) -> PreparedCiTest:
     test = partial(power_divergence, significance_level=significance_level, lambda_=lambda_)
     reject_missing_values(sanitize_data(data))

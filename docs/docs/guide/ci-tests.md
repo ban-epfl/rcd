@@ -76,8 +76,8 @@ ci_test = partial(fisher_z, significance_level=0.001)
 cpdag = rsl_d.learn_and_get_cpdag(ci_test, data)
 ```
 
-The default is 0.01 for `"auto"`, `fisher_z` and `additive_regression`, and 0.05 for `pearsonr`, `chi_square` and
-`g_sq`. To let RCD choose the test, but with another level, use `choose_ci_test`. Its result is a CI test, too:
+The default is 0.01 for all tests. To let RCD choose the test, but with another level, use `choose_ci_test`. Its result
+is a CI test, too:
 
 ```python
 from rcd import choose_ci_test
