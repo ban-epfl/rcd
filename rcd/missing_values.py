@@ -6,6 +6,8 @@ estimated from all values that are there. No rows are removed, and no values are
 
 from __future__ import annotations
 
+from collections.abc import Hashable, Sequence
+
 import numpy as np
 import pandas as pd
 
@@ -23,6 +25,15 @@ def reject_missing_values(data: np.ndarray, way_out: str = "Remove these rows.")
 
     if pd.isna(data).any():
         raise ValueError(f"The data have missing values, which only fisher_z and pearsonr can handle. {way_out}")
+
+
+def reject_constant_columns(data: np.ndarray, names: Sequence[Hashable]) -> None:
+    """Raise a ``ValueError`` if all values of a column are the same, because it then has no correlations."""
+
+    data = np.asarray(data, dtype=np.float64)
+    is_constant = np.fmin.reduce(data) == np.fmax.reduce(data)  # these ignore missing values
+    if is_constant.any():
+        raise ValueError(f"Column {names[is_constant.argmax()]!r} has the same value in all rows. Leave it out.")
 
 
 def count_samples(data: np.ndarray) -> int:
@@ -67,10 +78,8 @@ def estimate_correlation_matrix(data: np.ndarray) -> np.ndarray:
         raise ValueError(
             f"Only {common_rows[i, j]:.0f} rows have a value in both column {i} and column {j}. Leave out one of them."
         )
-    scales = np.nanstd(data, axis=0)
-    if (scales == 0).any():
-        raise ValueError(f"Column {np.argmin(scales)} is constant.")
-    data = (data - np.nanmean(data, axis=0)) / scales
+    reject_constant_columns(data, range(num_vars))
+    data = (data - np.nanmean(data, axis=0)) / np.nanstd(data, axis=0)
     data[missing] = 0
 
     # rows with equally many missing values are computed together: their numbers, and which variables are missing

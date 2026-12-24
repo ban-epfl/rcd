@@ -121,12 +121,22 @@ def test_clear_errors():
     data = remove_at_random(rng.normal(size=(100, 4)), 0.1, rng)
     with pytest.raises(ValueError, match="more samples than variables"):
         rsl_d.learn_and_get_skeleton(fisher_z, np.full((4, 4), np.nan))
-    constant = np.where(np.isnan(data), np.nan, [1, 1, 0, 1] * data)
-    with pytest.raises(ValueError, match="Column 2 is constant"):
-        rsl_d.learn_and_get_skeleton(fisher_z, constant)
     data[:50, 1] = data[50:, 3] = np.nan
     with pytest.raises(ValueError, match="Only 0 rows have a value in both column 1 and column 3"):
         rsl_d.learn_and_get_skeleton(fisher_z, data)
+
+
+@pytest.mark.parametrize("ci_test", [fisher_z, pearsonr])
+@pytest.mark.parametrize("dtype", ["float", "Float64"])
+@pytest.mark.parametrize("share", [0, 0.1])
+def test_same_value_in_all_rows(ci_test, dtype, share):
+    rng = np.random.default_rng(0)
+    data = pd.DataFrame(rng.normal(size=(100, 3)), columns=["age", "country", "weight"])
+    data = data.mask(rng.random(data.shape) < share).astype(dtype)
+    rsl_d.learn_and_get_skeleton(ci_test, data)
+    data["country"] = data["country"].where(data["country"].isna(), 0.1)
+    with pytest.raises(ValueError, match="Column 'country' has the same value in all rows"):
+        rsl_d.learn_and_get_skeleton(ci_test, data)
 
 
 def test_other_ci_tests_reject_missing_values():

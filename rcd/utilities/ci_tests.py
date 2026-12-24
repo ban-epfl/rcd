@@ -94,8 +94,7 @@ def fisher_z(
 def _prepare_fisher_z(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.01, local_search: bool = False
 ) -> PreparedPartialCorrelationTest:
-    data = sanitize_data(data)
-    num_samples = count_samples(data)
+    num_samples = count_samples(sanitize_data(data))
     critical = fisher_z_critical_value(num_samples, np.arange(data.shape[1]), significance_level)
     test = partial(fisher_z, significance_level=significance_level)
     return PreparedPartialCorrelationTest(test, data, num_samples, critical, local_search)
@@ -133,8 +132,7 @@ def pearsonr(
 def _prepare_pearsonr(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.05
 ) -> PreparedPartialCorrelationTest:
-    data = sanitize_data(data)
-    num_samples = count_samples(data)
+    num_samples = count_samples(sanitize_data(data))
     dof = num_samples - np.arange(data.shape[1]) - 2
     largest_t = stats.t.isf(significance_level / 2, np.maximum(dof, 1))
     # this is t / sqrt(t^2 + dof), also for an infinite t
