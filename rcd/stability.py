@@ -1,4 +1,4 @@
-"""How sure can you be of each link? Learn the graph again from resampled data, and count."""
+"""How stable is each link? Learn the graph again from random parts of the data, and count."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import pandas as pd
 Learner = Callable[[pd.DataFrame], nx.Graph]
 
 
-def bootstrap(
+def link_stability(
     learn: Learner,
     data: np.ndarray | pd.DataFrame,
     num_resamples: int = 200,
@@ -22,10 +22,11 @@ def bootstrap(
     seed: int = 0,
     replace: bool = False,
 ) -> pd.DataFrame:
-    """Learn a graph from many resamples of the data, and return how often each link was found.
+    """Learn a graph from many resamples of the data, and return how often each link has which type of edge.
 
-    By default, a resample is a random two thirds of the rows. A column that has only one value in a resample has no
-    links there. The shares of a very rare category are therefore rather too low than too high.
+    By default, a resample is a random two thirds of the rows. Each graph is therefore learned from fewer rows than you
+    have, and weak links have a lower share than they would have with as many rows as in the data. A column that has only
+    one value in a resample has no links there, so the shares of a very rare category are also rather too low.
 
     Parameters
     ----------

@@ -8,7 +8,7 @@ import pytest
 from test_pag import make_graph
 
 from rcd import l_marvel, rsl_d
-from rcd.bootstrap import _learn_from_resample, _start_worker, _work, bootstrap
+from rcd.stability import _learn_from_resample, _start_worker, _work, link_stability
 from rcd.utilities.ci_tests import additive_regression, fisher_z
 from rcd.utilities.data_graph_generation import gen_gaussian_data
 
@@ -33,7 +33,7 @@ def data():
     ids=["skeleton", "CPDAG", "names", "PAG"],
 )
 def test_edge_types(graph, edges):
-    table = bootstrap(lambda data: graph, np.zeros((5, 4)), num_resamples=3, num_processes=1)
+    table = link_stability(lambda data: graph, np.zeros((5, 4)), num_resamples=3, num_processes=1)
     assert (table["link"] == 1).all()
     assert {(row["a"], row["b"]): table.columns[3:][row.iloc[3:] == 1].item() for _, row in table.iterrows()} == edges
 
@@ -49,7 +49,7 @@ def test_shares_of_different_graphs(data_type):
             graph.add_edge(*((0, 1) if values[0] < values[1] else (1, 0)))
         return graph
 
-    table = bootstrap(learn, data_type(np.arange(12)[:, None]), num_resamples=2000, num_processes=1)
+    table = link_stability(learn, data_type(np.arange(12)[:, None]), num_resamples=2000, num_processes=1)
     assert table.columns.tolist() == ["a", "b", "link", "-->", "<--"]
     a, b, link, forward, backward = table.iloc[0]
     assert (a, b) == (0, 1)
@@ -64,7 +64,7 @@ def test_rows_of_a_resample(data, replace, num_rows):
         assert len(resample) == num_rows and resample.index.is_unique != replace
         return nx.empty_graph(4)
 
-    bootstrap(learn, data[:60], num_resamples=3, replace=replace)
+    link_stability(learn, data[:60], num_resamples=3, replace=replace)
 
 
 def test_repeated_rows_give_false_links():
@@ -72,7 +72,9 @@ def test_repeated_rows_give_false_links():
 
     x, y, noise = np.random.default_rng(3).normal(size=(3, 300))
     learn = partial(rsl_d.learn_and_get_skeleton, partial(additive_regression, significance_level=0.05))
-    tables = [bootstrap(learn, np.stack([x, y, x + y + noise], 1), 20, replace=replace) for replace in (True, False)]
+    tables = [
+        link_stability(learn, np.stack([x, y, x + y + noise], 1), 20, replace=replace) for replace in (True, False)
+    ]
     with_replacement, without = (table.set_index(["a", "b"])["link"].get((0, 1), 0) for table in tables)
     assert without <= 0.1 and with_replacement >= 0.4
 
@@ -82,22 +84,24 @@ def test_rare_category(data):
 
     data["sick"] = 0.0
     data.loc[0, ["X", "sick"]] = 50, 1
-    table = bootstrap(partial(rsl_d.learn_and_get_skeleton, fisher_z), data, num_resamples=30)
+    table = link_stability(partial(rsl_d.learn_and_get_skeleton, fisher_z), data, num_resamples=30)
     links = table.set_index(["a", "b"])["link"]
     assert links["Y", "Z"] == 1 and links["X", "sick"] == pytest.approx(2 / 3, abs=0.2)
 
 
 def test_no_links():
-    table = bootstrap(lambda data: nx.empty_graph(4), np.zeros((5, 4)), num_resamples=3, num_processes=1)
+    table = link_stability(lambda data: nx.empty_graph(4), np.zeros((5, 4)), num_resamples=3, num_processes=1)
     assert table.empty and table.columns.tolist() == ["a", "b", "link"]
 
 
 @pytest.mark.parametrize("learn", [rsl_d.learn_and_get_cpdag, l_marvel.learn_and_get_pag], ids=["rsl_d", "l_marvel"])
 def test_real_links_come_first(learn, data):
-    table = bootstrap(partial(learn, fisher_z), data, num_resamples=20, num_processes=2)
+    table = link_stability(partial(learn, fisher_z), data, num_resamples=20, num_processes=2)
     assert set(zip(table["a"][:3], table["b"][:3])) == {("W", "Y"), ("X", "Y"), ("Y", "Z")}
     assert table["link"].is_monotonic_decreasing and table["link"][2] > 0.9 and table["link"][0] == 1
-    pd.testing.assert_frame_equal(table, bootstrap(partial(learn, fisher_z), data, num_resamples=20, num_processes=1))
+    pd.testing.assert_frame_equal(
+        table, link_stability(partial(learn, fisher_z), data, num_resamples=20, num_processes=1)
+    )
 
 
 def test_worker_uses_one_thread(data, monkeypatch):
