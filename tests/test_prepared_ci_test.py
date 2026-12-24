@@ -93,8 +93,7 @@ def test_search_starts_from_total_conditioning():
     data[:, 1] = data[:, 0] + 0.01 * difference
     data[:, 2] += 2 * difference
     prepared = prepare_ci_test(ci_tests.fisher_z, data)
-    start_from_nothing = [[]] * 20, [True] * 20
-    assert _core.local_markov_boundaries(prepared.corr, *prepared.boundary_critical, *start_from_nothing)[2] == []
+    assert not prepared.searches_from_nothing.find([2], range(20))[2]
     assert sorted(prepared.find_markov_boundary(2, [0, 1, *range(3, 20)])) == [0, 1]
 
 
@@ -232,6 +231,24 @@ def test_long_search_with_threads():
     # the partial correlation given k candidates is about 1 / (k + 2)
     prepared = PreparedPartialCorrelationTest(ci_tests.fisher_z, data, len(data), critical=np.full(22, 1 / 7.5))
     assert prepared.find_sep_set(0, 21, list(range(1, 21)), smallest=True) == set(range(1, 7))
+
+
+def test_markov_boundary_among_some_of_the_variables():
+    """Searches among other variables are used again, and must not change the result."""
+
+    rng = np.random.default_rng(0)
+    np.random.seed(0)
+    data = gen_gaussian_data(gen_er_dag_adj_mat(30, 0.1), 30, return_numpy=True)
+    prepared = prepare_ci_test(ci_tests.fisher_z, data)
+    num_not_empty = 0
+    for num_vars in range(30, 1, -1):
+        for _ in range(3):
+            var, *candidates = variables = rng.permutation(30)[:num_vars].tolist()
+            is_in_boundary = compute_mb_gaussian_local(data[:, variables], 0.5 / 30, 1 / 30**2)[0]
+            boundary = prepared.find_markov_boundary(var, candidates)
+            assert boundary == [variables[i] for i in np.flatnonzero(is_in_boundary)]
+            num_not_empty += len(boundary) > 0
+    assert num_not_empty > 20
 
 
 def test_long_search_can_be_interrupted():

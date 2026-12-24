@@ -1,10 +1,16 @@
+import time
+import weakref
+from _thread import interrupt_main
+from itertools import permutations
+from threading import Timer
+
 import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
 
-from rcd.additive_regression import PreparedAdditiveRegression, find_curve, read_columns
+from rcd.additive_regression import PreparedAdditiveRegression, _prepare, find_curve, read_columns
 from rcd.utilities.ci_tests import additive_regression, pearsonr
 
 
@@ -131,6 +137,76 @@ def test_two_separate_groups_of_values_are_not_outliers():
     assert additive_regression(0, 1, [2], data, return_p_value=True) < 1e-6
 
 
+def many_categories(rng, num_samples, effect=0.0):
+    """X and Y have so many categories that the compiled code splits their matrices."""
+
+    z = rng.normal(size=num_samples)
+    x, y = rng.integers(0, num_samples // 8, (2, num_samples))
+    y = np.where(rng.random(num_samples) < effect, x, np.where(z > 1, 0, y))
+    return pd.DataFrame({"x": x.astype(str), "y": y.astype(str), "z": z})
+
+
+def reference_log_p_value(data, x, y, cond_set):
+    """The same test, with a separate regression for each question."""
+
+    blocks, weights, num_curve_responses, categories = zip(*map(_prepare, read_columns(data)))
+    given = [blocks[v] for v in cond_set]
+    grouping = [v for v in cond_set if categories[v] is not None]
+    if len(grouping) > 1:
+        combinations = np.column_stack([categories[v] for v in grouping])
+        groups = np.unique(combinations, axis=0, return_inverse=True)[1]
+        if 5 * (max(groups) + 1) <= len(data):
+            given = [np.eye(max(groups) + 1)[groups], *(blocks[v] for v in cond_set if v not in grouping)]
+    given = np.column_stack([np.ones(len(data)), *given])
+
+    def log_p_value(responses, before, new, num_new):
+        rests = []
+        for predictors in (np.column_stack([before, new]), before):
+            rest = responses - predictors @ np.linalg.lstsq(predictors, responses)[0]
+            rests.append(np.linalg.det(rest.T @ rest / len(data)))
+        num_responses = responses.shape[1]
+        dof = len(data) - np.linalg.matrix_rank(before)
+        if dof < 1.5 * (num_new + num_responses):
+            return 0
+        # Rao's approximation for Wilks' lambda
+        product, squares = num_new * num_responses, num_new**2 + num_responses**2
+        root = np.sqrt((product**2 - 4) / (squares - 5)) if squares > 5 else 1
+        dof = root * (dof - (num_new + num_responses + 1) / 2) - product / 2 + 1
+        return stats.f.logsf(((rests[1] / rests[0]) ** (1 / root) - 1) * dof / product, product, dof)
+
+    def combined_p_value(scale):
+        tested, responses = {}, {}
+        for v in (x, y):
+            weights_on_scale = weights[v][min(scale, len(weights[v]) - 1)]
+            tested[v] = blocks[v][:, : weights_on_scale.shape[1]]
+            responses[v] = tested[v] @ weights_on_scale.T
+        log_p_values = [log_p_value(responses[y], given, responses[x], responses[x].shape[1])]
+        for v, w in [(x, y), (y, x)]:
+            num_curves = tested[v].shape[1] - responses[v].shape[1]
+            if num_curves > 0 and num_curve_responses[w] > 0:
+                before = np.column_stack([given, responses[v]])
+                log_p_values.append(
+                    log_p_value(responses[w][:, : num_curve_responses[w]], before, tested[v], num_curves)
+                )
+        p_values = np.minimum(np.exp(log_p_values), 0.99)
+        return np.arctan2(1, np.mean(1 / np.tan(np.pi * p_values))) / np.pi
+
+    return np.log(max(combined_p_value(0), combined_p_value(1)))
+
+
+@pytest.mark.parametrize("num_samples", [30, 60, 500])
+@pytest.mark.parametrize("generate", [curved_data, mixed_data, categorical_data, count_data, many_categories])
+def test_same_p_values_as_separate_regressions(generate, num_samples):
+    data = generate(np.random.default_rng(0), num_samples, 0.1)
+    prepared = additive_regression.prepare(data)
+    variables = range(data.shape[1])
+    for x, y in permutations(variables, 2):
+        others = [v for v in variables if v not in (x, y)]
+        for cond_set in ([], others[:1], others):
+            expected = reference_log_p_value(data, x, y, cond_set)
+            assert prepared.log_p_values(x, [y], cond_set)[0] == pytest.approx(expected, rel=1e-4, abs=1e-4)
+
+
 def test_binary_variables_give_a_t_test():
     """With two categories the test is a linear regression, also on all combinations of several binary variables."""
 
@@ -249,6 +325,16 @@ def test_copies_of_a_variable():
     assert additive_regression(0, 3, [2], data)
 
 
+def test_order_of_the_samples_does_not_matter():
+    """Z only has 9 different values, so some functions of it are combinations of others, up to rounding errors."""
+
+    rng = np.random.default_rng(0)
+    z = np.repeat([-1, 0, 1, 2, 3, 4, 5, 6, 15], [89, 367, 30, 5, 1, 3, 2, 2, 1])
+    data = np.column_stack([z + rng.normal(size=500), 0.1 * z + rng.normal(size=500), z])
+    p_values = [additive_regression(0, 1, [2], d, return_p_value=True) for d in (data, data[::-1])]
+    assert p_values[0] == pytest.approx(p_values[1], rel=1e-6)
+
+
 def test_too_few_samples_mean_no_evidence():
     data = np.random.default_rng(0).normal(size=(20, 10))
     data[:, 1] = data[:, 0]
@@ -290,6 +376,67 @@ def test_markov_boundary_search_removes_variables():
     assert np.argmin(prepared.log_p_values(2, [0, 1, 3], [])) == 2
     markov_boundaries = nx.from_numpy_array(prepared.find_markov_boundaries(), create_using=nx.Graph)
     assert set(markov_boundaries.edges) == {(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)}
+
+
+def reference_search(prepared, x, variables):
+    """Search with one test after the other. Returns the Markov boundary, and all variables that were in it."""
+
+    num_vars = prepared.data.shape[1]
+    boundary, ever_chosen = [], []
+    for _ in range(5):
+        before = set(boundary)
+        while candidates := [v for v in variables if v != x and v not in boundary]:
+            log_p_values = prepared.log_p_values(x, candidates, boundary)
+            if min(log_p_values) >= np.log(0.5 / num_vars):
+                break
+            boundary.append(candidates[np.argmin(log_p_values)])
+            ever_chosen.append(boundary[-1])
+        while boundary:
+            log_p_values = [prepared.log_p_values(x, [v], [w for w in boundary if w != v])[0] for v in boundary]
+            if max(log_p_values) < np.log(1 / num_vars**2):
+                break
+            boundary.pop(np.argmax(log_p_values))
+        if set(boundary) == before:
+            break
+    return boundary, ever_chosen
+
+
+def test_same_markov_boundaries_as_one_test_after_the_other():
+    rng = np.random.default_rng(0)
+    num_removed = 0
+    for _ in range(5):
+        data = categorical_data(rng, 400, 0.1).join(mixed_data(rng, 400, 0.5).add_suffix("2"))
+        effect_of_two = 2.0 * (data["z"] == data["w"]) + data["z"] + data["w"]
+        data["sum"] = effect_of_two + data["y2"] + rng.normal(size=400)
+        data["sum2"] = data["sum"] + (data["group2"] == "high") + 0.5 * rng.normal(size=400)
+        prepared = additive_regression.prepare(data)
+        for num_vars in range(10, 1, -1):
+            variables = sorted(rng.permutation(10)[:num_vars].tolist())
+            expected = [reference_search(prepared, x, variables) for x in variables]
+            assert prepared.searches.search(variables, variables) == expected
+            num_removed += sum(set(boundary) != set(ever_chosen) for boundary, ever_chosen in expected)
+
+            for x, (boundary, _) in zip(variables, expected):
+                found = prepared.find_markov_boundary(x, [v for v in variables if v != x])
+                assert sorted(found) == sorted(boundary)
+    assert num_removed > 5
+
+
+def test_memory_is_freed_at_once():
+    prepared = additive_regression.prepare(np.random.default_rng(0).normal(size=(50, 3)))
+    reference = weakref.ref(prepared)
+    del prepared
+    assert reference() is None
+
+
+def test_long_boundary_search_can_be_interrupted(monkeypatch):
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    prepared = additive_regression.prepare(np.random.default_rng(0).normal(size=(200, 1000)))
+    start = time.perf_counter()
+    Timer(0.2, interrupt_main).start()
+    with pytest.raises(KeyboardInterrupt):
+        prepared.find_markov_boundaries()
+    assert time.perf_counter() - start < 2  # the whole search takes much longer
 
 
 def test_read_columns():
