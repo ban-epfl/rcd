@@ -47,11 +47,10 @@ class GroundTruth:
         noise = np.linalg.qr(noise).Q[:, 1:]  # now all correlations and means are zero
         data = noise @ np.linalg.inv(np.eye(len(weights)) - weights)
 
-        prepared = PreparedPartialCorrelationTest(
-            self.ci_test, data[:, : self.num_observed], critical=np.full(self.num_observed, 1e-6)
-        )
         # the tests for the Markov boundaries find any dependence if there are this many samples
-        prepared.num_samples = 10**12
+        prepared = PreparedPartialCorrelationTest(
+            self.ci_test, data[:, : self.num_observed], num_samples=10**12, critical=np.full(self.num_observed, 1e-6)
+        )
         prepared.data = self.data
         return prepared
 

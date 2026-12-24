@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from rcd import _core, gpu
-from rcd.missing_values import estimate_correlation_matrix, has_missing_values
+from rcd.missing_values import estimate_correlation_matrix
 
 # Largest variance inflation factor for which Cholesky factorizations are accurate enough to decide the tests.
 MAX_INFLATION = 1e10
@@ -20,7 +20,8 @@ def correlation_matrix(data: np.ndarray) -> np.ndarray:
     If values are missing, returns an estimate from all values that are there.
     """
 
-    if has_missing_values(data):
+    means = data.mean(axis=0, dtype=np.float64)
+    if np.isnan(means).any():
         return estimate_correlation_matrix(data.astype(np.float64))
 
     num_samples, num_vars = data.shape
@@ -29,7 +30,6 @@ def correlation_matrix(data: np.ndarray) -> np.ndarray:
         if corr is not None:
             return corr
 
-    means = data.mean(axis=0, dtype=np.float64)
     corr = np.zeros((num_vars, num_vars))
     # about 1,000,000 values at a time, but always enough rows for fast products
     rows_per_chunk = max(1_000_000 // num_vars, 384)

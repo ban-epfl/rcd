@@ -16,12 +16,6 @@ TOLERANCE = 1e-4
 RIDGE = 1e-8
 
 
-def has_missing_values(data: np.ndarray) -> bool:
-    """Return whether a value of a numeric matrix is NaN, without a copy of all data."""
-
-    return bool(np.isnan(data.mean(axis=0, dtype=np.float64)).any())
-
-
 def reject_missing_values(data: np.ndarray, way_out: str = "Remove these rows.") -> None:
     """Raise a ``ValueError`` if a value is missing. The data can also be text."""
 
@@ -36,7 +30,7 @@ def count_samples(data: np.ndarray) -> int:
     pairs.
     """
 
-    if not has_missing_values(data):
+    if not np.isnan(data.sum()):
         return len(data)
     num_vars = data.shape[1]
     num_values = pd.notna(data).sum(axis=1)

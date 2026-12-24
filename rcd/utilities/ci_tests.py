@@ -89,8 +89,10 @@ def _prepare_fisher_z(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.01
 ) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
-    critical = fisher_z_critical_value(count_samples(data), np.arange(data.shape[1]), significance_level)
-    return PreparedPartialCorrelationTest(partial(fisher_z, significance_level=significance_level), data, critical)
+    num_samples = count_samples(data)
+    critical = fisher_z_critical_value(num_samples, np.arange(data.shape[1]), significance_level)
+    test = partial(fisher_z, significance_level=significance_level)
+    return PreparedPartialCorrelationTest(test, data, num_samples, critical)
 
 
 fisher_z.prepare = _prepare_fisher_z
@@ -126,13 +128,15 @@ def _prepare_pearsonr(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.05
 ) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
-    dof = count_samples(data) - np.arange(data.shape[1]) - 2
+    num_samples = count_samples(data)
+    dof = num_samples - np.arange(data.shape[1]) - 2
     largest_t = stats.t.isf(significance_level / 2, np.maximum(dof, 1))
     # this is t / sqrt(t^2 + dof), also for an infinite t
     critical = np.sin(np.arctan2(largest_t, np.sqrt(np.maximum(dof, 1))))
     # without degrees of freedom there is no p-value, and nothing counts as independent
     critical = np.where(dof > 0, critical, -1)
-    return PreparedPartialCorrelationTest(partial(pearsonr, significance_level=significance_level), data, critical)
+    test = partial(pearsonr, significance_level=significance_level)
+    return PreparedPartialCorrelationTest(test, data, num_samples, critical)
 
 
 pearsonr.prepare = _prepare_pearsonr
