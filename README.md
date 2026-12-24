@@ -169,6 +169,22 @@ The tests are in `rcd.utilities.ci_tests`:
 You can also write your own: any function `ci_test(x, y, cond_set, data)` that returns `True` if columns `x` and `y` of
 the NumPy array `data` are independent given the columns in the list `cond_set`.
 
+## Missing values
+
+`fisher_z` and `pearsonr` also work if some values are missing (`NaN`), with every algorithm. You do not have to remove
+rows or to fill in values, and it is better not to. In simulations with 30 variables, 500 samples and 10% missing values,
+the F1 score of `rsl_d` was 0.95, almost the same as without missing values (0.96). It was 0.86 when we filled in the
+means, and 0.67 when we removed all rows with missing values.
+
+RCD estimates the correlation matrix from all values that are there. This assumes that the data are Gaussian, and that
+whether a value is missing may depend on the values that are there, but not on the missing value itself. For example, the
+result can be wrong if people with a high income often do not answer the question about their income.
+
+With more than about 20% missing values, you get more false links. The data need more rows than variables, and with only a
+few times as many, the result is clearly worse than without missing values. The estimate took 0.2 to 3 seconds for 100
+variables, and 2 to 23 seconds for 300 variables, with 5% to 20% missing values. The tests for discrete data raise an
+error if values are missing.
+
 ## Markov boundaries
 
 All algorithms start from the Markov boundary of every variable. How these are found depends on the CI test:

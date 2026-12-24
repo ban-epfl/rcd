@@ -15,6 +15,7 @@ The functions they work with:
 - [Edge directions with latent variables](code-reference/pag.md), from a skeleton to a PAG
 - [CI tests](code-reference/ci-tests.md), for Gaussian and discrete data
 - [Prepared CI tests](code-reference/prepared-ci-tests.md), which make the algorithms fast, and can do that for your own tests
+- [Missing values](code-reference/missing-values.md), how the tests for Gaussian data handle them
 - [Data generation](code-reference/data-generation.md), random graphs and synthetic data
 - [Utilities](code-reference/utilities.md), Markov boundaries and evaluation
 

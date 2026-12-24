@@ -18,6 +18,7 @@ from scipy.special import ndtri
 from rcd.discrete import PreparedPowerDivergenceTest
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.markov_boundaries import fisher_z_critical_value
+from rcd.missing_values import count_samples, reject_missing_values
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest, sanitize_data
 
@@ -70,12 +71,17 @@ def fisher_z(
     data: np.ndarray | pd.DataFrame,
     significance_level: float = 0.01,
 ) -> bool:
-    """Fisher's z-test of zero partial correlation, for data with a joint Gaussian distribution."""
+    """Fisher's z-test of zero partial correlation, for data with a joint Gaussian distribution.
 
-    data_mat = sanitize_data(data)
-    partial_corr = _partial_correlation(x_idx, y_idx, cond_set, data_mat)
+    The data can have missing values (NaN). The test then uses the rows that have a value in all of its variables. The
+    learning algorithms use all values instead, see ``rcd.missing_values``. This assumes that whether a value is missing
+    may depend on the values that are there, but not on the missing value itself.
+    """
 
-    dof = max(len(data_mat) - len(cond_set) - 3, 1)
+    rows = _complete_rows([x_idx, y_idx, *cond_set], data)
+    partial_corr = _partial_correlation(rows)
+
+    dof = max(len(rows) - len(cond_set) - 3, 1)
     return bool(abs(np.arctanh(partial_corr)) < ndtri(1 - significance_level / 2) / np.sqrt(dof))
 
 
@@ -83,7 +89,7 @@ def _prepare_fisher_z(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.01
 ) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
-    critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), significance_level)
+    critical = fisher_z_critical_value(count_samples(data), np.arange(data.shape[1]), significance_level)
     return PreparedPartialCorrelationTest(partial(fisher_z, significance_level=significance_level), data, critical)
 
 
@@ -101,12 +107,14 @@ def pearsonr(
     """Student's t-test of zero partial correlation, for data with a joint Gaussian distribution.
 
     If ``return_statistic`` is ``True``, returns ``(partial correlation, p-value)``.
+
+    Missing values are handled in the same way as in ``fisher_z``.
     """
 
-    data_mat = sanitize_data(data)
-    partial_corr = _partial_correlation(x_idx, y_idx, cond_set, data_mat)
+    rows = _complete_rows([x_idx, y_idx, *cond_set], data)
+    partial_corr = _partial_correlation(rows)
 
-    dof = len(data_mat) - len(cond_set) - 2
+    dof = len(rows) - len(cond_set) - 2
     p_value = 2 * stats.t.sf(abs(partial_corr) * np.sqrt(dof / (1 - partial_corr**2)), dof)
 
     if return_statistic:
@@ -118,7 +126,7 @@ def _prepare_pearsonr(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.05
 ) -> PreparedPartialCorrelationTest:
     data = sanitize_data(data)
-    dof = len(data) - np.arange(data.shape[1]) - 2
+    dof = count_samples(data) - np.arange(data.shape[1]) - 2
     largest_t = stats.t.isf(significance_level / 2, np.maximum(dof, 1))
     # this is t / sqrt(t^2 + dof), also for an infinite t
     critical = np.sin(np.arctan2(largest_t, np.sqrt(np.maximum(dof, 1))))
@@ -165,6 +173,7 @@ def power_divergence(
     """
 
     data_mat = sanitize_data(data)
+    reject_missing_values(data_mat[:, [x_idx, y_idx, *cond_set]])
     codes = [_number_rows(data_mat[:, columns]) for columns in ([*cond_set], [x_idx], [y_idx])]
     shape = [code.max() + 1 for code in codes]
     observed = np.bincount(np.ravel_multi_index(codes, shape), minlength=np.prod(shape)).reshape(shape)
@@ -195,6 +204,7 @@ def _prepare_power_divergence(
     data: np.ndarray | pd.DataFrame, significance_level: float = 0.05, *, lambda_: float | str = "cressie-read"
 ) -> PreparedCiTest:
     test = partial(power_divergence, significance_level=significance_level, lambda_=lambda_)
+    reject_missing_values(sanitize_data(data))
     try:
         return PreparedPowerDivergenceTest(test, data, _LAMBDAS.get(lambda_, lambda_), significance_level)
     except ValueError:  # a variable has too many different values
@@ -225,10 +235,17 @@ cressie_read = partial(power_divergence, lambda_="cressie-read")
 """Cressie-Read test, for discrete data. See ``power_divergence``."""
 
 
-def _partial_correlation(x_idx: int, y_idx: int, cond_set: list[int], data_mat: np.ndarray) -> float:
-    """Return the partial correlation of two columns given the columns in ``cond_set``."""
+def _complete_rows(columns: list[int], data: np.ndarray | pd.DataFrame) -> np.ndarray:
+    """Return ``columns`` of the data, without the rows in which one of their values is missing."""
 
-    corr = np.corrcoef(data_mat[:, [x_idx, y_idx, *cond_set]], rowvar=False)
+    rows = sanitize_data(data)[:, columns]
+    return rows[pd.notna(rows).all(axis=1)]
+
+
+def _partial_correlation(rows: np.ndarray) -> float:
+    """Return the partial correlation of the first two columns given all others."""
+
+    corr = np.corrcoef(rows, rowvar=False)
     precision = np.linalg.pinv(corr)
     return -precision[0, 1] / np.sqrt(precision[0, 0] * precision[1, 1])
 

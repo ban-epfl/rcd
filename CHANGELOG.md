@@ -18,12 +18,16 @@
 - `l_marvel.learn_and_get_pag`: returns the PAG, that is, the skeleton with all arrowheads and tails that CI
   tests can determine when there may be latent variables. It does the same CI tests as `learn_and_get_skeleton`.
 - `rcd.utilities.pag`, with `dag_to_mag` and `mag_to_pag` to get the true PAG of a known causal graph.
+- All algorithms work with missing values (`NaN`) if the CI test is `fisher_z` or `pearsonr`. They estimate the
+  correlation matrix from all values that are there. Before, this raised an error.
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
 
 ### Changed
 - With the tests for discrete data, the algorithms use `compute_mb_discrete` by default instead of
   `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results. They can be less accurate if the
   data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.
+- The tests for discrete data and `compute_mb_discrete` raise a `ValueError` if values are missing. Before, they silently
+  treated missing values as one more category, which can add false links.
 - `power_divergence` can also be used with a `lambda_` between -1 and 0 when a table has an empty cell.
 - `rsl_d`, `rsl_w`, `marvel` and `l_marvel` raise a `ValueError` if the Markov boundary matrix is not symmetric.
 - The recursive learners keep the Markov boundaries as sets, in `markov_boundaries` instead of `markov_boundary_matrix`.

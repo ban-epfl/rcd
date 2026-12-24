@@ -51,7 +51,8 @@ class GroundTruth:
             self.ci_test, data[:, : self.num_observed], critical=np.full(self.num_observed, 1e-6)
         )
         # the tests for the Markov boundaries find any dependence if there are this many samples
-        prepared.data = np.broadcast_to(self.data, (10**12, self.num_observed))
+        prepared.num_samples = 10**12
+        prepared.data = self.data
         return prepared
 
     def find_mb(self, data: np.ndarray) -> np.ndarray:

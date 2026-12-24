@@ -16,6 +16,7 @@ from rcd.markov_boundaries import (
     number_values,
     total_conditioning_gaussian,
 )
+from rcd.missing_values import count_samples, reject_missing_values
 
 CiTest = Callable[[int, int, list[int], np.ndarray], bool]
 """``ci_test(x, y, cond_set, data)`` returns ``True`` if columns ``x`` and ``y`` are independent given ``cond_set``."""
@@ -110,7 +111,7 @@ def compute_mb_gaussian(data: np.ndarray | pd.DataFrame, sig_level: float | None
     """
 
     data = sanitize_data(data)
-    num_samples, num_vars = data.shape
+    num_samples, num_vars = count_samples(data), data.shape[1]
     if sig_level is None:
         sig_level = 1 / num_vars**2
     return total_conditioning_gaussian(correlation_matrix(data), num_samples, sig_level)
@@ -136,7 +137,7 @@ def compute_mb_gaussian_local(
     """
 
     data = sanitize_data(data)
-    num_samples, num_vars = data.shape
+    num_samples, num_vars = count_samples(data), data.shape[1]
     if add_level is None:
         add_level = 0.5 / num_vars
     if keep_level is None:
@@ -162,6 +163,7 @@ def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None
     """
 
     data = sanitize_data(data)
+    reject_missing_values(data)
     if sig_level is None:
         sig_level = 1 / data.shape[1] ** 2
     return markov_boundaries_discrete(number_values(data), sig_level)

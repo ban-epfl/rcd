@@ -47,6 +47,7 @@ nav:
       - Edge directions with latent variables: code-reference/pag.md
       - CI tests: code-reference/ci-tests.md
       - Prepared CI tests: code-reference/prepared-ci-tests.md
+      - Missing values: code-reference/missing-values.md
       - Data generation: code-reference/data-generation.md
       - Utilities: code-reference/utilities.md
       - Recursive learner: code-reference/recursive-learner.md
