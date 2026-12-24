@@ -229,11 +229,14 @@ RCD estimates the correlation matrix from all values that are there. This assume
 whether a value is missing may depend on the values that are there, but not on the missing value itself. For example, the
 result can be wrong if people with a high income often do not answer the question about their income.
 
-- **Leave out columns in which most values are missing.** All tests count only as many samples as there are for the two
-  variables with the fewest common rows, because variables with many missing values would otherwise get false links. One
-  such column therefore hides links between all variables. With 80% missing in one of 30 variables, the F1 score was 0.81,
-  and 0.93 without this variable. With 60% missing it made no difference. But if you leave out a common cause of other
-  variables, it becomes a [latent variable](#latent-variables).
+- **Leave out columns in which most values are missing**, if these are only a few columns. All tests count only as many
+  samples as there are for the two variables with the fewest common rows, because variables with many missing values
+  would otherwise get false links. One such column therefore hides links between all variables. With 80% missing in one
+  of 30 variables, the F1 score was 0.81, and 0.93 without this variable. With 60% missing it made no difference. But if
+  you leave out a common cause of other variables, it becomes a [latent variable](#latent-variables). If only one column
+  has missing values, you can also fill in its mean. This was as good with 60% missing, and better with 80% (0.94).
+- **Links between two columns that both have many missing values are less certain**, because few rows contain both. With
+  60% missing in half of 30 columns, the F1 score was 0.63 with 500 samples, and 0.93 with 2,000.
 - **Many missing values in all variables** lead to more false links, from about 20% on.
 - **Few samples.** The data need more rows than variables. With only a few times as many, the result is clearly worse than
   without missing values.
