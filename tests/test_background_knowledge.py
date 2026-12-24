@@ -3,12 +3,12 @@
 import networkx as nx
 import numpy as np
 import pytest
-
 from ground_truth import agrees, find_cpdag, random_graphs, random_knowledge
+from test_pag import SKELETONS, get_equivalence_classes, make_graph
+
 from rcd.background_knowledge import BackgroundKnowledge
 from rcd.utilities.orientation import dag_to_cpdag, orient_skeleton
 from rcd.utilities.pag import _get_directed_edges, mag_to_pag, orient_skeleton_with_latents
-from test_pag import SKELETONS, get_equivalence_classes, make_graph
 
 ALL_IN_TIERS = {"tiered": 1}
 SOME_IN_TIERS = {"tiered": 0.6, "known_links": 0.2}
