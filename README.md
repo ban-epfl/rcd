@@ -183,10 +183,10 @@ exercise, and the data show that they are related.
 | `required` | Pairs `(a, b)` for which the edge `a -> b` exists. |
 | `forbidden` | Pairs `(a, b)` for which the edge `a -> b` does not exist. The edge `b -> a` is still possible, unless you forbid it too. |
 
-The edges are still learned from the data. Required ones are then added, and those that do not fit your knowledge
-are removed, for example if you forbid both directions. The main gain is in the directions. We simulated 30 variables
-with 5,000 samples and used `rsl_d`: of the true edges that it found, 72% got the right direction without knowledge, and
-97% when we gave the order in time as three groups.
+The edges are still learned from the data. Required ones are then added, and those that do not fit your knowledge are
+removed, for example if you forbid both directions. The main gain is in the directions. We simulated 30 variables with
+5,000 samples and used `rsl_d`: of the true edges that it found, 72% got the right direction without knowledge, and 97%
+when we gave the order in time as three groups.
 
 If every variable is in a group, there are also fewer false edges, because the algorithms then remove the variables of
 the last group first. Only `rol_hc` does not use this. With 50 variables, 100 true edges and 500 samples, `rsl_d` found
@@ -331,23 +331,24 @@ the NumPy array `data` are independent given the columns in the list `cond_set`.
 
 `fisher_z` and `pearsonr` also work if some values are missing (`NaN`), with every algorithm. You do not have to remove
 rows or to fill in values. In simulations with 30 variables, 500 samples and 10% missing values in all variables, the F1
-score of `rsl_d` was 0.95, almost the same as without missing values (0.96). It was 0.86 when we filled in the means, and
-0.67 when we removed all rows with missing values.
+score of `rsl_d` was 0.975, almost the same as without missing values (0.977). It was 0.82 when we filled in the means,
+and 0.69 when we removed all rows with missing values.
 
 RCD estimates the correlation matrix from all values that are there. This assumes that the data are Gaussian, and that
 whether a value is missing may depend on the values that are there, but not on the missing value itself. For example, the
 result can be wrong if people with a high income often do not answer the question about their income.
 
-- **Leave out columns in which most values are missing**, if these are only a few columns. All tests count only as many
-  samples as there are for the two variables with the fewest common rows, because variables with many missing values
-  would otherwise get false links. One such column therefore hides links between all variables. With 80% missing in one
-  of 30 variables, the F1 score was 0.81, and 0.93 without this variable. With 60% missing it made no difference. But if
-  you leave out a common cause of other variables, it becomes a [latent variable](#latent-variables). If only one column
-  has missing values, you can also fill in its mean. This was as good with 60% missing, and better with 80% (0.94).
+- **Leave out columns with few values**, if these are only a few columns. All tests count only as many samples as there
+  are for the two variables with the fewest common rows, because variables with many missing values would otherwise get
+  false links. One such column therefore hides links between all variables. In our simulations, a column was worth
+  keeping if it had at least five times as many values as there are variables. With 50 variables, 1,000 samples and 85%
+  missing in one variable, the F1 score was 0.89, and 0.94 without this variable. But if you leave out a common cause of
+  other variables, it becomes a [latent variable](#latent-variables). If only one column has missing values, you can also
+  fill in its mean, which was at least as good as leaving it out.
 - **Links between two columns that both have many missing values are less certain**, because few rows contain both. With
-  60% missing in half of 30 columns, the F1 score was 0.63 with 500 samples, and 0.93 with 2,000.
+  60% missing in half of 30 columns, the F1 score was 0.88 with 500 samples, and 0.97 with 2,000.
 - **Many missing values in all variables** lead to more false links, from about 20% on.
-- **Few samples.** The data need more rows than variables. With only a few times as many, the result is clearly worse than
+- **Few samples.** The data need more rows than variables. With only three times as many, the result is clearly worse than
   without missing values.
 - **Time.** The estimate took 0.2 to 3 seconds for 100 variables, and 2 to 23 seconds for 300 variables, with 5% to 20%
   missing values.
@@ -368,20 +369,6 @@ All algorithms start from the Markov boundary of every variable. How these are f
   as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test, but it conditions on all other
   variables at once, which only works for a small number of variables.
 
-When a variable is removed, the Markov boundaries of the variables around it can change. With at least two samples per
-variable, and always for discrete data and `additive_regression`, RCD then repeats the search for them. Otherwise, and
-for your own CI tests, it updates them with the CI test, as in the paper. `rol_hc` does not update them but finds them
-again for each order.
-
-In the paper, the Markov boundaries come from `compute_mb_gaussian` and are updated with the CI test. To get that, pass
-`compute_mb_gaussian` as `find_markov_boundary_matrix_fun`. In `rol_hc` this is much slower, and the significance level
-then depends on the number of remaining variables. In our simulations with Gaussian data, the default was more accurate,
-above all with fewer than 10 samples per variable. The exception is a hidden variable that influences many of the
-others, such as a batch effect, if there are fewer than 30 samples per variable. The default then finds many false edges.
-On single-cell gene expression data, it found 3 to 37 times as many edges as `compute_mb_gaussian`, and usually a
-smaller share of them agreed with experiments (44% instead of 59% on one data set, and 51% with a significance level of
-1e-9). On some of these data, `l_marvel` did not finish within 30 minutes. With `compute_mb_gaussian`, it took a second.
-
 For example, with binary data:
 
 ```python
@@ -395,6 +382,20 @@ binary_data = np.column_stack([x, y, z])
 skeleton = rsl_d.learn_and_get_skeleton(chi_square, binary_data)
 print(skeleton.edges)  # [(0, 2), (1, 2)]
 ```
+
+When a variable is removed, the Markov boundaries of the variables around it can change. With at least two samples per
+variable, and always for discrete data and `additive_regression`, RCD then repeats the search for them. Otherwise, and
+for your own CI tests, it updates them with the CI test, as in the paper. `rol_hc` does not update them but finds them
+again for each order.
+
+In the paper, the Markov boundaries come from `compute_mb_gaussian` and are updated with the CI test. To get that, pass
+`compute_mb_gaussian` as `find_markov_boundary_matrix_fun`. In `rol_hc` this is much slower, and the significance level
+then depends on the number of remaining variables. In our simulations with Gaussian data, the default was more accurate,
+above all with fewer than 10 samples per variable. The exception is a hidden variable that influences many of the
+others, such as a batch effect, if there are fewer than 30 samples per variable. The default then finds many false edges.
+On single-cell gene expression data, it found 3 to 37 times as many edges as `compute_mb_gaussian`, and usually a
+smaller share of them agreed with experiments (44% instead of 59% on one data set, and 51% with a significance level of
+1e-9). On some of these data, `l_marvel` did not finish within 30 minutes. With `compute_mb_gaussian`, it took a second.
 
 ## Large problems
 
