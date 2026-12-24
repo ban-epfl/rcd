@@ -26,7 +26,8 @@ def link_stability(
 
     By default, a resample is a random two thirds of the rows. Each graph is therefore learned from fewer rows than you
     have, and weak links have a lower share than they would have with as many rows as in the data. A column that has only
-    one value in a resample has no links there, so the shares of a very rare category are also rather too low.
+    one value in a resample has no links there, so the shares of a very rare category are also rather too low. If your
+    background knowledge names such a column, there is a ``ValueError``, so remove the column first.
 
     Parameters
     ----------
