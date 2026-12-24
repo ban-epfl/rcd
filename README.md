@@ -309,12 +309,12 @@ exercise, and the data show that they are related.
 
 The edges are still learned from the data. Required ones are then added, and those that do not fit your knowledge are
 removed, for example if you forbid both directions. The main gain is in the directions. We simulated 30 variables with
-5,000 samples and used `rsl_d`: of the true edges that it found, 72% got the right direction without knowledge, and 97%
+5,000 samples and used `rsl_d`: of the true edges that it found, 72% got the right direction without knowledge, and 98%
 when we gave the order in time as three groups.
 
 If every variable is in a group, there are also fewer false edges, because the algorithms then remove the variables of
 the last group first. Only `rol_hc` does not use this. With 50 variables, 100 true edges and 500 samples, `rsl_d` found
-4.5 false edges on average without knowledge, and 0.6 with five groups. It also missed slightly fewer true ones.
+about 4 false edges on average without knowledge, and 0.6 with five groups. It also missed slightly fewer true ones.
 
 The algorithms trust your knowledge more than the data, so only pass what you are sure of. When 3 of the 30 variables
 were in a wrong group, 6% of these edges got a wrong direction, instead of 1% without any knowledge.
@@ -342,10 +342,10 @@ print(table.head())
 
 | a | b | link | `---` | `-->` | `<--` |
 | --- | --- | --- | --- | --- | --- |
-| 2 | 26 | 1.0 | 0.005 | 0.985 | 0.01 |
+| 2 | 26 | 1.0 | 0.005 | 0.995 | 0.0 |
 
 The most frequent edges come first. This row says that all graphs have an edge between variables 2 and 26, and that it
-is `2 --> 26` in 98.5% of the graphs. It works in the same way with every algorithm, and with `learn_and_get_skeleton`
+is `2 --> 26` in 99.5% of the graphs. It works in the same way with every algorithm, and with `learn_and_get_skeleton`
 and `learn_and_get_pag`.
 
 In our simulations with `rsl_d` and 20 variables, more than 99% of the edges with a share of at least 95% were real. Of
