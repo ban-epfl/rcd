@@ -382,20 +382,6 @@
   stroke-width: 1.2;
 }
 
-.figure .now rect {
-  fill: var(--hot);
-  stroke: var(--hot);
-}
-
-.figure .now text {
-  fill: var(--page);
-}
-
-.figure .edge.now {
-  stroke: var(--hot);
-  stroke-width: 2.6;
-}
-
 .figure .marker {
   stroke: var(--mark);
   stroke-linecap: round;
@@ -608,48 +594,70 @@
   gap: 0.3rem 1.2rem;
 }
 
-.frames {
+/* A table goes in, and a graph comes out */
+.learn {
   display: grid;
-  margin: auto;
-  max-width: 20rem;
+  justify-items: center;
 }
 
-.frames svg {
-  grid-area: 1 / 1;
-  opacity: 0;
-  transition: opacity 0.25s;
+.md-typeset table.data {
+  border: 0;
+  border-collapse: collapse;
+  font-family: var(--md-code-font-family);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  max-width: 28rem;
+  width: 100%;
 }
 
-.frames svg.on,
-.frames:not(:has(.on)) svg:last-child {
-  opacity: 1;
+.md-typeset .data :is(th, td) {
+  border: 0;
+  font-weight: 400;
+  padding: 0.16rem 0;
+  text-align: right;
 }
 
-.steps {
-  display: flex;
-  gap: 0.3rem;
-  justify-content: center;
-  margin-top: 0.7rem;
+.md-typeset .data thead th {
+  border-bottom: 2px solid var(--ink);
+  font-weight: 600;
+  padding-bottom: 0.3rem;
 }
 
-.steps button {
-  cursor: pointer;
-  padding: 0.6rem 0;
-  width: 2.2rem;
+.md-typeset .data tbody tr:nth-last-child(2) {
+  opacity: 0.65;
 }
 
-.steps button::before {
-  background: var(--muted);
-  border-radius: 2px;
-  content: "";
-  display: block;
-  height: 4px;
+.md-typeset .data tbody tr:last-child {
   opacity: 0.35;
 }
 
-.steps button[aria-current]::before {
-  background: var(--hot);
-  opacity: 1;
+.md-typeset .data tfoot td {
+  color: var(--muted);
+  font-family: var(--md-text-font-family);
+  font-variant-numeric: normal;
+  text-align: center;
+}
+
+.learn .figure {
+  max-width: 14.5rem;
+}
+
+.learn .arrow {
+  --ink: var(--hot);
+  margin: 0.2rem 0 0.4rem;
+  max-width: 4.4rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .learn .figure:last-child :is(.edge, .tip) {
+    animation: learned 0.6s 1s both;
+  }
+}
+
+@keyframes learned {
+  from {
+    opacity: 0;
+  }
 }
 
 .md-typeset :is(.three, .five) {
@@ -856,10 +864,6 @@ body:has([name="language"]:focus-visible) .switch {
 
   .md-typeset .home.first {
     padding-top: 1rem;
-  }
-
-  .frames {
-    max-width: 15.5rem;
   }
 
   .md-typeset .home .code pre {

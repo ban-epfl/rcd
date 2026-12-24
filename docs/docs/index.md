@@ -52,29 +52,12 @@ learn_cpdag(FisherZ(data))
 <p class="links"><a class="py" href="guide/quickstart/">Quickstart</a><a class="jl" href="https://sepehrelahi.com/RecursiveCausalDiscovery.jl/">Quickstart</a><a href="guide/causal-discovery/">What is causal discovery?</a></p>
 
 </div>
-<div class="method">
-<div class="frames">
---8<-- "docs/figures/step-1.svg"
---8<-- "docs/figures/step-2.svg"
---8<-- "docs/figures/step-3.svg"
---8<-- "docs/figures/step-4.svg"
---8<-- "docs/figures/cpdag.svg"
-</div>
-<div class="steps"><button aria-label="Step 1 of 5"></button><button aria-label="Step 2 of 5"></button><button aria-label="Step 3 of 5"></button><button aria-label="Step 4 of 5"></button><button aria-label="Step 5 of 5" aria-current="step"></button></div>
+<div class="learn">
+--8<-- "docs/figures/people.html"
+<svg class="figure arrow" viewBox="0 0 60 44" aria-hidden="true"><line class="edge" x1="30" y1="2" x2="30" y2="34"/><polygon class="tip" points="30,42 25,32 35,32"/><text class="right" x="39" y="24">rcd</text></svg>
+--8<-- "docs/figures/people.svg"
 </div>
 </section>
-<script>
-  const frames = document.querySelectorAll(".frames svg"), buttons = document.querySelectorAll(".steps button");
-  let timer;
-  function show(step, play) {
-    clearTimeout(timer);
-    frames.forEach((frame, i) => frame.classList.toggle("on", i === step));
-    buttons.forEach((button, i) => i === step ? button.setAttribute("aria-current", "step") : button.removeAttribute("aria-current"));
-    if (play && step < 4) timer = setTimeout(show, 1300, step + 1, true);
-  }
-  buttons.forEach((button, i) => button.addEventListener("click", () => show(i)));
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) show(0, true);
-</script>
 
 <section class="home bench" id="compared-with-other-packages">
 <table class="bars">
