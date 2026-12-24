@@ -63,7 +63,7 @@ learn_cpdag(FisherZ(data))
 <thead><tr><th><h2 id="compared-with-other-packages">Benchmark</h2></th><th>Correct edges (F1)</th><th>Time</th></tr></thead>
 <tbody>
 <tr class=ours><th scope="row"><a href="guide/graphs/#search-for-a-better-graph">rcd</a> <span>RSL-D, <code>search_orders</code></span></th><td><i style="--share: 0.992"></i>0.99</td><td><i style="--share: 0.010"></i>4 s</td></tr>
-<tr><th scope="row"><a href="https://arxiv.org/abs/2510.04970">FLOP</a> </th><td><i style="--share: 0.987"></i>0.99</td><td><i style="--share: 0.016"></i>15 s</td></tr>
+<tr><th scope="row"><a href="https://arxiv.org/abs/2510.04970">FLOP</a> </th><td><i style="--share: 0.986"></i>0.99</td><td><i style="--share: 0.016"></i>14 s</td></tr>
 <tr><th scope="row"><a href="https://github.com/ANazaret/XGES">XGES</a> </th><td><i style="--share: 0.974"></i>0.97</td><td><i style="--share: 0.010"></i>4 s</td></tr>
 <tr><th scope="row"><a href="https://github.com/Abel-ai-lab/Andrey">Andrey</a> <span>XGES</span></th><td><i style="--share: 0.972"></i>0.97</td><td><i style="--share: 0.010"></i>4 s</td></tr>
 <tr><th scope="row"><a href="https://cran.r-project.org/package=pcalg">pcalg</a> <span>GES</span></th><td><i style="--share: 0.879"></i>0.88</td><td><i style="--share: 0.010"></i>8 s</td></tr>
