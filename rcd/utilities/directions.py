@@ -21,7 +21,8 @@ MAX_BIAS = 0.1
 ParentGains = Callable[[int, list[int], list[int]], np.ndarray]
 """``parent_gains(var, parents, candidates)`` returns what each of ``candidates`` adds as another parent of ``var``,
 which already has the given parents. The first row of the result is the increase of twice the log-likelihood, or NaN if
-there are not enough data to tell. The second row is the number of additional parameters."""
+there are not enough data to tell. The second row is the number of additional parameters. For several parents, the sum
+of each row must not depend on the order in which they are added, or else the search may never end."""
 
 
 def improve_directions(
