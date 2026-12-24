@@ -18,6 +18,9 @@ class BackgroundKnowledge:
 
     Variables are given by their column name if the data are a DataFrame, and by their column index otherwise.
 
+    L-MARVEL only takes ``tiers``. With latent variables, an edge can also stand for an indirect effect, so it is not
+    clear what a required or forbidden edge would mean.
+
     Parameters
     ----------
     tiers : iterable of iterables, optional
@@ -29,9 +32,6 @@ class BackgroundKnowledge:
     forbidden : iterable of pairs, optional
         Each pair ``(a, b)`` is an edge ``a -> b`` that does not exist. The edge ``b -> a`` can still exist, unless you
         forbid it too.
-
-    L-MARVEL only takes ``tiers``. With latent variables, an edge can also stand for an indirect effect, so it is not
-    clear what a required or forbidden edge would mean.
     """
 
     def __init__(
