@@ -20,7 +20,7 @@ from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.directions import improve_directions
 from rcd.utilities.utils import CiTest
 
-# The score of a graph only uses contingency tables with at least this many samples per cell on average.
+# The score of a graph only uses tables with at least this many samples per cell on average.
 SAMPLES_PER_CELL = 5
 
 
@@ -65,22 +65,20 @@ class PreparedPowerDivergenceTest(PreparedCiTest):
         return markov_boundaries_discrete(self.values[variables], sig_level=1 / len(self.values) ** 2)
 
     def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
-        # the same limit as for Gaussian data, against directions that only fit better because of noise
-        return improve_directions(dag, self._parent_gains, min_gain=np.log(len(self.data)), fixed=fixed)
+        return improve_directions(dag, self._parent_gains, len(self.data), fixed)
 
     def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
-        """Return how much the AIC of ``var`` improves by each candidate as an additional parent.
+        """Return what each candidate adds as another parent of ``var``, see ``ParentGains``.
 
-        This is twice the increase of the log-likelihood, which is the statistic of the G-test, minus two for each
-        additional parameter. A common effect of variables with many values has many parameters. The larger penalty of
-        the BIC would therefore often turn it into a cause, even if the CI tests are sure that it is an effect.
+        These are the statistic and the degrees of freedom of the G-test.
         """
 
         num_strata = self.num_values[parents].prod()
         num_cells = num_strata * self.num_values[var] * self.num_values[candidates]
         num_parameters = num_strata * (self.num_values[var] - 1) * (self.num_values[candidates] - 1)
-        gains = np.full(len(candidates), np.nan)
+        log_likelihoods = np.full(len(candidates), np.nan)
         is_large_enough = SAMPLES_PER_CELL * num_cells <= len(self.data)
-        statistics = self.test.g_statistics(var, parents, np.array(candidates, dtype=int)[is_large_enough].tolist())
-        gains[is_large_enough] = statistics - 2 * num_parameters[is_large_enough]
-        return gains
+        log_likelihoods[is_large_enough] = self.test.g_statistics(
+            var, parents, np.array(candidates, dtype=int)[is_large_enough].tolist()
+        )
+        return np.array([log_likelihoods, num_parameters])

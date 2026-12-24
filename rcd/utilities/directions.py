@@ -1,8 +1,8 @@
 """Better edge directions with a score.
 
 ``orient_skeleton`` finds the edge directions from a few CI tests for each edge, so one wrong answer can cause several
-wrong directions. A score such as the BIC instead measures how well the whole graph fits the data. Here we reverse edges
-as long as that improves the score. The edges themselves stay the same.
+wrong directions. A score instead measures how well the whole graph fits the data. Here we reverse edges if that improves
+the score by more than noise can explain. The edges themselves stay the same.
 """
 
 from __future__ import annotations
@@ -13,29 +13,33 @@ from collections.abc import Callable, Collection
 import networkx as nx
 import numpy as np
 
+# The score is twice the log-likelihood, minus this for each parameter. A parameter without any effect increases twice
+# the log-likelihood by 1 on average, and by up to about 1.1 if there are few samples for it.
+PENALTY = 1.1
+
 ParentGains = Callable[[int, list[int], list[int]], np.ndarray]
-"""``parent_gains(var, parents, candidates)`` returns how much the score of ``var`` with the given parents improves by
-each of ``candidates`` as an additional parent, or NaN if the data are not enough to tell. Edges with an unknown gain
-are not reversed."""
+"""``parent_gains(var, parents, candidates)`` returns what each of ``candidates`` adds as another parent of ``var``, which
+already has the given parents. The first row of the result is the increase of twice the log-likelihood, or NaN if there
+are not enough data to tell. The second row is the number of additional parameters."""
 
 
 def improve_directions(
-    dag: nx.DiGraph, parent_gains: ParentGains, min_gain: float, fixed: Collection[tuple[int, int]] = ()
+    dag: nx.DiGraph, parent_gains: ParentGains, num_samples: int, fixed: Collection[tuple[int, int]] = ()
 ) -> nx.DiGraph:
     """Reverse edges of a DAG to improve its score.
 
     We take one variable at a time, and search for the best way to divide its neighbors into parents and children. All
     its edges can change at once. This finds better directions than reversing one edge at a time, which gets stuck when
-    several edges have to be reversed together. We stop when no variable has a better division.
+    several edges have to be reversed together. After a change, we look at the variables around it again.
 
     Parameters
     ----------
     dag : nx.DiGraph
         The graph to start from.
     parent_gains : ParentGains
-        The score.
-    min_gain : float
-        Edges are only reversed if that improves the score by more than this.
+        How well graphs fit the data.
+    num_samples : int
+        Number of samples in the data.
     fixed : Collection[tuple[int, int]], optional
         Edges ``(a, b)`` of ``dag`` that cannot be reversed.
 
@@ -45,7 +49,7 @@ def improve_directions(
         A DAG with the same edges, some of them reversed.
     """
 
-    search = _DirectionSearch(dag, parent_gains, min_gain, fixed)
+    search = _DirectionSearch(dag, parent_gains, num_samples, fixed)
     search.run()
     return search.dag
 
@@ -54,49 +58,29 @@ class _DirectionSearch:
     """The search of ``improve_directions``."""
 
     def __init__(
-        self, dag: nx.DiGraph, parent_gains: ParentGains, min_gain: float, fixed: Collection[tuple[int, int]]
+        self, dag: nx.DiGraph, parent_gains: ParentGains, num_samples: int, fixed: Collection[tuple[int, int]]
     ) -> None:
         self.dag = dag.copy()
         self.parent_gains = parent_gains
-        self.min_gain = min_gain
+        self.num_samples = num_samples
         self.fixed = set(fixed)
-        self.order = list(nx.topological_sort(dag))  # parents always come before their children
-        self.position = {var: i for i, var in enumerate(self.order)}
 
     def run(self) -> None:
         """Go through the variables until none of them has better parents."""
 
-        queue = OrderedDict.fromkeys(self.order)
+        queue = OrderedDict.fromkeys(self.dag)
         while queue:
             var, _ = queue.popitem(last=False)
-            neighbors = sorted(nx.all_neighbors(self.dag, var), key=self.position.get)
-            descendants = self.find_descendants(var, neighbors)
-            parents = self.find_better_parents(var, neighbors, descendants)
+            parents = self.find_better_parents(var)
             if parents is not None:
-                for changed in {var} | (parents ^ set(self.dag.pred[var])):
+                new_parents = parents - set(self.dag.pred[var])
+                new_children = set(self.dag.pred[var]) - parents
+                self.dag.remove_edges_from([(var, u) for u in new_parents] + [(u, var) for u in new_children])
+                self.dag.add_edges_from([(u, var) for u in new_parents] + [(var, u) for u in new_children])
+                for changed in [var, *new_parents, *new_children]:
                     queue.update(dict.fromkeys([changed, *nx.all_neighbors(self.dag, changed)]))
-                self.set_parents(var, neighbors, parents, descendants)
 
-    def find_descendants(self, var: int, neighbors: list[int]) -> dict[int, set[int]]:
-        """Return what must come after each neighbor of ``var``, no matter which of them are parents of ``var``.
-
-        These are the descendants because of paths without ``var``. We leave out those that come after ``var`` and all
-        its neighbors in the current order.
-        """
-
-        last = max(self.position[v] for v in [var, *neighbors])
-        descendants = {}
-        for neighbor in neighbors:
-            found, to_do = {var}, [neighbor]
-            while to_do:
-                for child in self.dag.successors(to_do.pop()):
-                    if child not in found and self.position[child] <= last:
-                        found.add(child)
-                        to_do.append(child)
-            descendants[neighbor] = found - {var}
-        return descendants
-
-    def find_better_parents(self, var: int, neighbors: list[int], descendants: dict[int, set[int]]) -> set[int] | None:
+    def find_better_parents(self, var: int) -> set[int] | None:
         """Return the best parents of ``var`` among its neighbors, or ``None`` if the current ones are good enough.
 
         We start with all neighbors as children, and turn one after another into a parent. In each step, we take the
@@ -104,43 +88,58 @@ class _DirectionSearch:
         cause a cycle. The best parents are those after the best step.
         """
 
-        def gain(v: int, parents: list[int], parent: int) -> float:
-            return self.parent_gains(v, parents, [parent])[0]
+        def gain(v: int, parents: list[int], parent: int) -> np.ndarray:
+            return self.parent_gains(v, parents, [parent])[:, 0]
 
-        # what the score loses if a neighbor is no longer a child
-        losses = {u: gain(u, [p for p in self.dag.pred[u] if p != var], var) for u in neighbors}
-        current = list(self.dag.pred[var])
-        current_score = sum(gain(var, current[:i], u) - losses[u] for i, u in enumerate(current))
-
-        must_be_parents = {u for u in current if (u, var) in self.fixed}
+        neighbors = list(nx.all_neighbors(self.dag, var))
+        descendants = {u: self.find_descendants(u, var) for u in neighbors}
         num_before = {u: sum(u in descendants[v] for v in neighbors) for u in neighbors}
-        parents, score = [], 0.0
-        best_parents, best_score = None, current_score + self.min_gain
+        current = list(self.dag.pred[var])
+        must_be_parents = {u for u in current if (u, var) in self.fixed}
+
+        # what is lost if a neighbor is no longer a child
+        losses = {u: gain(u, [p for p in self.dag.pred[u] if p != var], var) for u in neighbors}
+        # what is gained by all changes so far, compared with the current parents
+        total = -sum((gain(var, current[:i], u) - losses[u] for i, u in enumerate(current)), np.zeros(2))
+        parents: list[int] = []
+        best_parents, best_improvement = None, 0.0
         while True:
-            if score > best_score and must_be_parents.issubset(parents):
-                best_parents, best_score = set(parents), score
+            improvement = self.find_improvement(total, len(neighbors))
+            if improvement > best_improvement and must_be_parents.issubset(parents):
+                best_parents, best_improvement = set(parents), improvement
             candidates = [u for u, number in num_before.items() if number == 0 and (var, u) not in self.fixed]
-            gains = self.parent_gains(var, parents, candidates) - [losses[u] for u in candidates]
-            if np.isnan(gains).all():  # also if there are no candidates
+            gains = self.parent_gains(var, parents, candidates) - np.array([losses[u] for u in candidates]).T
+            scores = gains[0] - PENALTY * gains[1]
+            if np.isnan(scores).all():  # also if there are no candidates
                 return best_parents
-            best = np.nanargmax(gains)
-            score += gains[best]
+            best = np.nanargmax(scores)
+            total += gains[:, best]
             parents.append(candidates[best])
             del num_before[candidates[best]]
             for u in num_before.keys() & descendants[candidates[best]]:
                 num_before[u] -= 1
 
-    def set_parents(self, var: int, neighbors: list[int], parents: set[int], descendants: dict[int, set[int]]) -> None:
-        """Make ``parents`` the parents of ``var``, and the other neighbors its children."""
+    def find_descendants(self, start: int, without: int) -> set[int]:
+        """Return the descendants of ``start`` because of paths that do not contain the variable ``without``."""
 
-        children = set(neighbors) - parents
-        self.dag.remove_edges_from([(var, u) for u in parents] + [(u, var) for u in children])
-        self.dag.add_edges_from([(u, var) for u in parents] + [(var, u) for u in children])
+        found, to_do = {without}, [start]
+        while to_do:
+            for child in self.dag.successors(to_do.pop()):
+                if child not in found:
+                    found.add(child)
+                    to_do.append(child)
+        return found - {without}
 
-        # in the part of the order that has var and its neighbors, move everything that comes after var to the end
-        after = children.union(*(descendants[u] for u in children))
-        start = min(self.position[v] for v in [var, *neighbors])
-        end = max(self.position[v] for v in [var, *neighbors]) + 1
-        others = [v for v in self.order[start:end] if v != var]
-        self.order[start:end] = [v for v in others if v not in after] + [var] + [v for v in others if v in after]
-        self.position.update((v, i) for i, v in enumerate(self.order[start:end], start))
+    def find_improvement(self, gain: np.ndarray, num_neighbors: int) -> float:
+        """Return how much the score improves, beyond what noise can explain.
+
+        Noise can make a graph with a wrong direction fit better than the true one, and more so if the graph has more
+        parameters. The search also takes the best of all pairs of neighbors that can be common causes. So we subtract a
+        bound on the noise (Laurent and Massart, 2000, Lemma 1). A pair that is no common cause exceeds it with a
+        probability of about ``exp(-t)`` at most, which is ``1 / sqrt(num_samples)`` for all pairs together.
+        """
+
+        log_likelihood, num_parameters = gain
+        num_pairs = max(num_neighbors * (num_neighbors - 1) / 2, 1)
+        t = np.log(np.sqrt(self.num_samples) * num_pairs)
+        return log_likelihood - PENALTY * num_parameters - 2 * t - 2 * np.sqrt(abs(num_parameters) * t)

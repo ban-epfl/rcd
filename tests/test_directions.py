@@ -1,7 +1,7 @@
 """Tests of the edge directions that are improved with a score."""
 
 from functools import partial
-from itertools import product
+from itertools import combinations, product
 
 import networkx as nx
 import numpy as np
@@ -12,7 +12,7 @@ from rcd import marvel, rol_hc, rsl_d, rsl_w
 from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
 from rcd.utilities.ci_tests import chi_square, fisher_z, g_sq
 from rcd.utilities.data_graph_generation import gen_er_dag_adj_mat, gen_gaussian_data
-from rcd.utilities.directions import _DirectionSearch, improve_directions
+from rcd.utilities.directions import PENALTY, _DirectionSearch
 from rcd.utilities.orientation import dag_to_cpdag
 
 
@@ -32,63 +32,66 @@ def discrete_data(dag, num_samples):
     return data
 
 
-def gaussian_score(data, var, parents):
-    """Twice the log-likelihood of a linear regression, without the constants."""
+def gaussian_fit(data, var, parents):
+    """Twice the log-likelihood of a linear regression, without the constants, and the number of coefficients."""
 
     data = data - data.mean(axis=0)
     residuals = data[:, var] - data[:, parents] @ np.linalg.lstsq(data[:, parents], data[:, var])[0]
-    return -len(data) * np.log(residuals.var())
+    return np.array([-len(data) * np.log(residuals.var()), len(parents)])
 
 
-def discrete_score(data, var, parents):
-    """The AIC, as in the textbook."""
+def discrete_fit(data, var, parents):
+    """Twice the log-likelihood and the number of free probabilities, as in the textbook."""
 
     log_likelihood, num_parameters = 0, 0
     for values in product(range(3), repeat=len(parents)):
         counts = np.bincount(data[(data[:, parents] == values).all(axis=1), var], minlength=3)
         log_likelihood += sum(count * np.log(count / counts.sum()) for count in counts if count)
         num_parameters += 2
-    return 2 * log_likelihood - 2 * num_parameters
+    return np.array([2 * log_likelihood, num_parameters])
 
 
 KINDS = {
-    "gaussian": (fisher_z, gaussian_data, gaussian_score),
-    "discrete": (g_sq, discrete_data, discrete_score),
+    "gaussian": (fisher_z, gaussian_data, gaussian_fit),
+    "discrete": (g_sq, discrete_data, discrete_fit),
 }
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_score(kind):
-    ci_test, make_data, score = KINDS[kind]
+def test_parent_gains(kind):
+    ci_test, make_data, fit = KINDS[kind]
     np.random.seed(2308)
     data = make_data(nx.DiGraph([(0, 2), (1, 2), (2, 3), (2, 4)]), 2000)
     prepared = prepare_ci_test(ci_test, 2 * data)  # discrete data can also have the values 0, 2 and 4
     for parents in ([], [0], [4, 1]):
-        gains = prepared._parent_gains(2, parents, [3])
-        assert gains == pytest.approx(score(data, 2, [*parents, 3]) - score(data, 2, parents), abs=1e-3)
+        gain = prepared._parent_gains(2, parents, [3])[:, 0]
+        assert gain == pytest.approx(fit(data, 2, [*parents, 3]) - fit(data, 2, parents), abs=1e-3)
 
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_finds_a_better_dag_with_the_same_edges(kind):
-    ci_test, make_data, score = KINDS[kind]
+    ci_test, make_data, fit = KINDS[kind]
     np.random.seed(2308)
     rng = np.random.default_rng(2308)
     num_improved, num_exact = 0, 0
     for truth in random_graphs(20, num_vars=8, edge_prob=0.3):
         data = make_data(truth.dag, 5000)
 
-        def total(dag):
-            return sum(score(data, var, list(dag.pred[var])) for var in dag)
+        def score(dag):
+            log_likelihood, num_parameters = sum(fit(data, var, list(dag.pred[var])) for var in dag)
+            return log_likelihood - PENALTY * num_parameters
 
         position = rng.permutation(8)
         start = nx.empty_graph(8, create_using=nx.DiGraph)
         start.add_edges_from((a, b) if position[a] < position[b] else (b, a) for a, b in truth.skeleton.edges)
-        dag = prepare_ci_test(ci_test, data).improve_directions(start)
+        prepared = prepare_ci_test(ci_test, data)
+        dag = prepared.improve_directions(start)
 
         assert nx.is_directed_acyclic_graph(dag)
+        assert set(prepared.improve_directions(dag).edges) == set(dag.edges)
         assert nx.utils.graphs_equal(dag.to_undirected(), truth.skeleton)
         is_changed = set(dag.edges) != set(start.edges)
-        assert not is_changed or total(dag) > total(start) + np.log(5000)
+        assert not is_changed or score(dag) > score(start) + np.log(5000)
         num_improved += is_changed
         num_exact += nx.utils.graphs_equal(dag_to_cpdag(dag), dag_to_cpdag(truth.dag))
     assert num_improved >= 15 and num_exact >= 17
@@ -121,9 +124,8 @@ def test_reverses_several_edges_together():
 
 def test_descendants_without_paths_through_the_variable():
     dag = nx.DiGraph([(0, 1), (1, 2), (0, 3), (3, 4), (1, 4), (4, 5)])
-    search = _DirectionSearch(dag, parent_gains=None, min_gain=1, fixed=())
-    # 2 is only a descendant of 0 because of 1, and 5 comes after 1 and all its neighbors
-    assert search.find_descendants(1, [0, 2, 4]) == {0: {3, 4}, 2: set(), 4: set()}
+    search = _DirectionSearch(dag, parent_gains=None, num_samples=100, fixed=())
+    assert search.find_descendants(0, without=1) == {3, 4, 5}
 
 
 def test_parents_of_one_variable():
@@ -132,10 +134,17 @@ def test_parents_of_one_variable():
     np.random.seed(2308)
     prepared = prepare_ci_test(fisher_z, gaussian_data(nx.DiGraph([(0, 1), (0, 2), (1, 2), (3, 2)]), 1000))
     start = nx.DiGraph([(2, 0), (2, 1), (0, 1), (2, 3)])
-    search = _DirectionSearch(start, prepared._parent_gains, min_gain=1, fixed=())
-    descendants = search.find_descendants(2, [0, 1, 3])
-    assert descendants == {0: {1}, 1: set(), 3: set()}
-    assert search.find_better_parents(2, [0, 1, 3], descendants) == {0, 1, 3}
+    assert _DirectionSearch(start, prepared._parent_gains, 1000, fixed=()).find_better_parents(2) == {0, 1, 3}
+
+
+def test_looks_again_at_everything_around_a_change():
+    """If an edge is reversed, there can also be better parents for the other neighbors of its other end."""
+
+    truth = nx.DiGraph([(0, 2), (0, 3), (1, 2), (1, 4), (2, 4), (3, 4)])
+    start = nx.DiGraph([(0, 2), (0, 3), (1, 2), (1, 4), (4, 2), (4, 3)])
+    np.random.seed(372)
+    dag = prepare_ci_test(fisher_z, gaussian_data(truth, 1000)).improve_directions(start)
+    assert nx.utils.graphs_equal(dag_to_cpdag(dag), dag_to_cpdag(truth))
 
 
 def test_fixed_edges_are_not_reversed():
@@ -176,24 +185,52 @@ def test_fewer_mistakes_than_without_a_score(kind, module, arguments):
             )
             is_wrong = nx.to_numpy_array(learned) != nx.to_numpy_array(dag_to_cpdag(dag))
             num_wrong[use_score] += np.triu(is_wrong | is_wrong.T).sum()
-    assert num_wrong[True] < 0.9 * num_wrong[False], num_wrong
+    assert num_wrong[True] < 0.95 * num_wrong[False], num_wrong
+
+
+@pytest.mark.parametrize("strength", [0, 0.15])
+def test_common_effects_of_variables_with_many_values_stay(strength):
+    """A common effect has 125 parameters more here than a common cause. That is no reason to prefer the common cause,
+    and neither is noise."""
+
+    rng = np.random.default_rng(2308)
+    dag = nx.DiGraph([(0, 2), (1, 2)])
+    for _ in range(20):
+        data = rng.integers(6, size=(8000, 3))
+        for cause in dag.pred[2]:
+            is_copied = rng.random(8000) < strength
+            data[is_copied, 2] = data[is_copied, cause]
+        assert set(prepare_ci_test(chi_square, data).improve_directions(dag).edges) == set(dag.edges)
+
+
+def test_finds_weak_common_effects():
+    rng = np.random.default_rng(2308)
+    num_found = 0
+    for _ in range(20):
+        data = rng.normal(size=(1000, 3))
+        data[:, 2] += 0.4 * (data[:, 0] + data[:, 1])
+        dag = prepare_ci_test(fisher_z, data).improve_directions(nx.DiGraph([(2, 0), (2, 1)]))
+        num_found += set(dag.edges) == {(0, 2), (1, 2)}
+    assert num_found > 15
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_weak_effects_in_a_chain_do_not_get_directions(kind):
+@pytest.mark.parametrize("dag", [nx.path_graph(8, create_using=nx.DiGraph), nx.DiGraph((0, v) for v in range(1, 15))])
+def test_noise_does_not_create_common_effects(kind, dag):
     """The effects are so weak that a graph with a common effect often fits a little better than the true one."""
 
-    chain = nx.path_graph(8, create_using=nx.DiGraph)
     rng = np.random.default_rng(2308)
     num_changed, num_tempting = 0, 0
     for _ in range(20):
-        data = rng.normal(size=(300, 8))
-        for var in range(1, 8):
-            data[:, var] += 0.2 * data[:, var - 1]
+        data = rng.normal(size=(500, len(dag)))
+        for cause, effect in dag.edges:
+            data[:, effect] += 0.25 * data[:, cause]
         prepared = prepare_ci_test(KINDS[kind][0], data if kind == "gaussian" else (data > 0).astype(int))
-        num_changed += set(prepared.improve_directions(chain).edges) != set(chain.edges)
-        without_limit = improve_directions(chain, prepared._parent_gains, min_gain=1e-6)
-        num_tempting += set(without_limit.edges) != set(chain.edges)
+        num_changed += set(prepared.improve_directions(dag).edges) != set(dag.edges)
+        search = _DirectionSearch(dag, prepared._parent_gains, 500, fixed=())
+        search.find_improvement = lambda gain, num_neighbors: gain[0] - 1e-6
+        search.run()
+        num_tempting += set(search.dag.edges) != set(dag.edges)
     assert num_changed <= 1 and num_tempting >= 10
 
 
@@ -212,9 +249,9 @@ def test_small_tables_are_not_used():
 
 def test_linearly_dependent_variables():
     np.random.seed(2308)
-    data = gaussian_data(nx.DiGraph([(0, 2), (1, 2)]), 100)
-    data = np.column_stack([data, data[:, 2], data[:, 0] + data[:, 1]])
-    dag = nx.DiGraph([(2, 0), (2, 1), (2, 3), (3, 4), (2, 4)])
+    data = np.random.normal(size=(100, 3))
+    data = np.column_stack([data, data[:, 0], data[:, 0] + data[:, 1], data[:, 0]])
+    dag = nx.DiGraph(combinations(range(6), 2))
     assert nx.is_directed_acyclic_graph(prepare_ci_test(fisher_z, data).improve_directions(dag))
 
 

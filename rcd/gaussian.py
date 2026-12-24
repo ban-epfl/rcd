@@ -107,22 +107,18 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         return order
 
     def improve_directions(self, dag: nx.DiGraph, fixed: Collection[tuple[int, int]] = ()) -> nx.DiGraph:
-        # Noise can make a graph with a wrong direction fit a little better than the true one, mostly when effects are
-        # weak. So we only believe a difference that would justify one more edge according to the BIC.
-        return improve_directions(dag, self._parent_gains, min_gain=np.log(len(self.data)), fixed=fixed)
+        return improve_directions(dag, self._parent_gains, len(self.data), fixed)
 
     def _parent_gains(self, var: int, parents: list[int], candidates: list[int]) -> np.ndarray:
-        """Return how much twice the log-likelihood of ``var`` increases by each candidate as an additional parent.
-
-        The BIC also has a penalty for each edge. It does not depend on the directions, so we leave it out.
-        """
+        """Return what each candidate adds as another parent of ``var``, see ``ParentGains``."""
 
         between_parents = self.corr[np.ix_(parents, parents)] + NOISE_VARIANCE * np.eye(len(parents))
         with_parents = self.corr[np.ix_(parents, [var, *candidates])]
         coefficients = np.linalg.solve(between_parents, with_parents)
         variances = 1 + NOISE_VARIANCE - (with_parents * coefficients).sum(axis=0)
         covariances = self.corr[var, candidates] - with_parents[:, 0] @ coefficients[:, 1:]
-        return -len(self.data) * np.log1p(-(covariances**2) / (variances[0] * variances[1:]))
+        log_likelihoods = -len(self.data) * np.log1p(-(covariances**2) / (variances[0] * variances[1:]))
+        return np.array([log_likelihoods, np.ones(len(candidates))])
 
     def _boundary_critical(self) -> np.ndarray:
         """Return the critical values of the tests that decide which variables are in a Markov boundary."""

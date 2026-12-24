@@ -90,7 +90,8 @@ to at least one causal graph, but not all of its edges then agree with all tests
 One wrong answer can cause several wrong directions. With `fisher_z`, `pearsonr` and the tests for discrete data, we
 therefore reverse edges afterwards, as long as that improves a score, which measures how well the whole graph fits the
 data. The edges themselves stay the same. This takes a little longer and usually gives better directions. Pass
-`use_score=False` to only use the CI tests. Your own CI tests have no such score.
+`use_score=False` to only use the CI tests. `additive_regression` and your own CI tests have no such score, so nothing
+changes for them.
 
 ## Latent variables
 
