@@ -19,15 +19,19 @@
   tests can determine when there may be latent variables. It does the same CI tests as `learn_and_get_skeleton`.
 - `rcd.utilities.pag`, with `dag_to_mag` and `mag_to_pag` to get the true PAG of a known causal graph.
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
+- `additive_regression`, a CI test for numbers with any distribution, categories, and any mix of them. It can follow
+  curves, and it finds Markov boundaries itself.
+- All algorithms accept `"auto"` as `ci_test`. It chooses between `fisher_z`, `chi_square` and `additive_regression` and
+  prints the choice and the reason. `choose_ci_test` makes the same choice without learning a graph.
 
 ### Changed
 - The algorithms find the Markov boundaries of Gaussian data in a more accurate way, which changes the results. With at
   least two samples per variable, they start from the result of `compute_mb_gaussian` as before, and then search for
   variables that it missed. With fewer, they only search. This needs at least 5 samples. Pass `compute_mb_gaussian` as
   `find_markov_boundary_matrix_fun` to get the version of the paper.
-- With at least two samples per variable, and always for discrete data, the algorithms repeat the search after each
-  removal, instead of testing with `ci_test` which variables are still in the Markov boundaries. This also changes the
-  results. Your own CI tests are used as before.
+- With at least two samples per variable, and always for discrete data and `additive_regression`, the algorithms repeat
+  the search after each removal, instead of testing with `ci_test` which variables are still in the Markov boundaries.
+  This also changes the results. Your own CI tests are used as before.
 - With the tests for discrete data, the algorithms use `compute_mb_discrete` by default instead of
   `compute_mb_gaussian`, which is meant for Gaussian data. This changes their results. They can be less accurate if the
   data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.

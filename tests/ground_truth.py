@@ -8,6 +8,7 @@ from itertools import combinations
 
 import networkx as nx
 import numpy as np
+import pandas as pd
 
 from rcd.gaussian import PreparedPartialCorrelationTest
 from rcd.linear_algebra import correlation_matrix
@@ -119,6 +120,15 @@ def find_cpdag(dag: nx.DiGraph) -> nx.DiGraph:
     cpdag = nx.empty_graph(dag.nodes, create_using=nx.DiGraph)
     cpdag.add_edges_from(edge for edges in equivalent_dags for edge in edges)
     return cpdag
+
+
+def gen_mixed_data() -> pd.DataFrame:
+    """Generate numbers and text for the graph 0 -> 2 <- 1 and 2 -> 3. The effect of 0 is curved."""
+
+    rng = np.random.default_rng(0)
+    x, y, noise, other_noise = rng.normal(size=(4, 1000))
+    z = np.where(x**2 + y + 0.5 * noise > 1, "yes", "no")
+    return pd.DataFrame({"x": x, "y": y, "z": z, "w": (z == "yes") + 0.5 * other_noise})
 
 
 def random_graphs(num_graphs: int, num_vars: int, edge_prob: float, num_latent: int = 0) -> Iterator[GroundTruth]:

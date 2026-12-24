@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ground_truth import GroundTruth, random_graphs
+from ground_truth import GroundTruth, gen_mixed_data, random_graphs
 from rcd import l_marvel, marvel, rol_hc, rsl_d, rsl_w
 from rcd.l_marvel.l_marvel import _LMarvel
 from rcd.marvel.marvel import _Marvel
@@ -291,3 +291,15 @@ def test_just_enough_samples_for_total_conditioning():
         learned = rsl_d.learn_and_get_skeleton(fisher_z, gen_gaussian_data(adj_mat, num_samples))
         f1_scores.append(f1_score_edges(nx.from_numpy_array(adj_mat, create_using=nx.Graph), learned))
     assert np.reshape(f1_scores, (-1, 5)).mean(axis=1).min() > 0.8
+
+
+@pytest.mark.parametrize("name", ALGORITHMS)
+def test_automatic_ci_test(name, capsys):
+    learned = ALGORITHMS[name]("auto", gen_mixed_data())
+    assert nx.utils.edges_equal(learned.edges, [(0, 2), (1, 2), (2, 3)])
+    assert capsys.readouterr().out.startswith("Chosen CI test: additive_regression with significance level 0.05")
+
+
+def test_unknown_ci_test():
+    with pytest.raises(ValueError, match='must be a function or "auto"'):
+        rsl_d.learn_and_get_skeleton("fisher", np.zeros((10, 2)))

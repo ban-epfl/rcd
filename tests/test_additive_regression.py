@@ -1,0 +1,331 @@
+import networkx as nx
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+
+from rcd.additive_regression import PreparedAdditiveRegression, find_curve, read_columns
+from rcd.utilities.ci_tests import additive_regression, pearsonr
+
+
+def curved_data(rng, num_samples, effect=0.0):
+    """X and Y are curved functions of Z, and Y is also one of X if ``effect`` is not 0. X and Z are skewed."""
+
+    z = rng.exponential(size=num_samples)
+    x = np.sqrt(z) + rng.exponential(0.5, num_samples)
+    return pd.DataFrame({"x": x, "y": (z - 1) ** 2 + effect * x**2 + rng.normal(size=num_samples), "z": z})
+
+
+def mixed_data(rng, num_samples, effect=0.0):
+    """X has three categories, Y is a number, and both depend on a category and on a number."""
+
+    z = rng.normal(size=(num_samples, 2))
+    group = np.where(z[:, 0] > 0.5, "high", "low")
+    x = np.floor(3 * stats.norm.cdf(z[:, 1] + (group == "high") + rng.normal(size=num_samples)))
+    y = np.cos(z[:, 1]) + (group == "high") + effect * (x == 1) + rng.normal(size=num_samples)
+    return pd.DataFrame({"x": np.array(["a", "b", "c"])[x.astype(int)], "y": y, "group": group, "z": z[:, 1]})
+
+
+def categorical_data(rng, num_samples, effect=0.0):
+    """X and Y depend on whether two other categories are equal, which is not a sum of effects."""
+
+    z = rng.integers(0, 3, (num_samples, 2))
+    equal = z[:, 0] == z[:, 1]
+    x = rng.random(num_samples) < 0.2 + 0.6 * equal
+    y = rng.random(num_samples) < 0.2 + 0.5 * equal + effect * x
+    return pd.DataFrame({"x": x, "y": y, "z": z[:, 0], "w": z[:, 1]})
+
+
+def count_data(rng, num_samples, effect=0.0):
+    """Small numbers. A test that treats them as categories finds dependencies that do not exist."""
+
+    z, w = rng.poisson(3, (2, num_samples))
+    x = rng.poisson(1 + z + w)
+    return pd.DataFrame({"x": x, "y": rng.poisson(1 + z + w + effect * x), "z": z, "w": w})
+
+
+@pytest.mark.parametrize("generate", [curved_data, mixed_data, categorical_data, count_data])
+@pytest.mark.parametrize("num_samples", [100, 1000])
+def test_error_rate(generate, num_samples):
+    rng = np.random.default_rng(0)
+    data_sets = [generate(rng, num_samples) for _ in range(400)]
+    cond_set = list(range(2, data_sets[0].shape[1]))
+    rejections = [not additive_regression(0, 1, cond_set, data, significance_level=0.05) for data in data_sets]
+    assert 0.005 < np.mean(rejections) < 0.09
+
+
+@pytest.mark.parametrize(
+    "generate, effect", [(curved_data, 0.5), (mixed_data, 0.6), (categorical_data, 0.25), (count_data, 0.3)]
+)
+def test_finds_dependence(generate, effect):
+    rng = np.random.default_rng(0)
+    data_sets = [generate(rng, 1000, effect) for _ in range(50)]
+    cond_set = list(range(2, data_sets[0].shape[1]))
+    assert np.mean([not additive_regression(0, 1, cond_set, data) for data in data_sets]) > 0.9
+
+
+def test_error_rate_with_rare_categories():
+    """If they are not treated with care, more than 2% of the p-values are below 0.001."""
+
+    rng = np.random.default_rng(0)
+    p_values = []
+    for _ in range(5):
+        categories = rng.choice(["a", "b", "c", "d", "e"], (1000, 25), p=[0.55, 0.4, 0.03, 0.01, 0.01])
+        data = pd.concat([pd.DataFrame(categories), pd.DataFrame(np.exp(rng.normal(size=(1000, 25))))], axis=1)
+        prepared = additive_regression.prepare(data)
+        p_values += [np.exp(prepared.log_p_values(x, range(x + 1, 50), [])) for x in range(25)]
+    assert np.mean(np.concatenate(p_values) < 0.001) < 0.003
+
+
+@pytest.mark.parametrize("outliers, num_outliers", [([-999], 3), ([1e6], 3), ([997, 998, 999], 60)])
+def test_outliers_do_not_hide_a_dependence(outliers, num_outliers):
+    rng = np.random.default_rng(0)
+    x, noise = rng.normal(size=(2, 500))
+    data = np.column_stack([x, x + noise])
+    for column in data.T:
+        column[rng.choice(500, num_outliers, replace=False)] = rng.choice(outliers, num_outliers)
+    assert additive_regression(0, 1, [], data, return_p_value=True) < 1e-10
+    assert find_curve(list(data.T)) is not None
+
+
+def far_values(rng, num_samples):
+    z = np.where(rng.random(num_samples) < 0.03, 30, rng.normal(size=num_samples))
+    return z, z
+
+
+def rare_categories(rng, num_samples):
+    z = rng.choice(12, num_samples, p=[0.5, 0.4] + 10 * [0.01])
+    return z.astype(str), rng.normal(size=12)[z]
+
+
+@pytest.mark.parametrize("generate", [far_values, rare_categories])
+def test_effects_of_outliers_and_rare_categories(generate):
+    """X and Y depend on Z, also in the few samples in which Z has an extreme value or a rare category."""
+
+    rng = np.random.default_rng(0)
+
+    def is_dependent():
+        z, effect = generate(rng, 5000)
+        w, *noise = rng.normal(size=(3, 5000))
+        data = pd.DataFrame({"x": effect + w + noise[0], "y": effect + w + noise[1], "z": z, "w": w})
+        return not additive_regression(0, 1, [2, 3], data)
+
+    assert np.mean([is_dependent() for _ in range(40)]) < 0.1
+
+
+def test_a_level_far_from_the_others_stays_a_level():
+    counts = [[360, 120, 120], [120, 80, 0], [120, 0, 80]]
+    data = np.array([0, 1, 6])[np.repeat(np.indices((3, 3)).reshape(2, -1), np.ravel(counts), axis=1).T]
+    assert not additive_regression(0, 1, [], data)
+
+
+def test_two_separate_groups_of_values_are_not_outliers():
+    """X and Y are only related within the smaller group, which is far away from the other one."""
+
+    rng = np.random.default_rng(0)
+    is_far = rng.random(5000) < 0.2
+    x, noise = rng.normal(size=(2, 5000))
+    y = is_far * x + noise
+    data = pd.DataFrame({"x": 50 * is_far + x, "y": 50 * is_far + y, "is_far": is_far})
+    assert additive_regression(0, 1, [2], data, return_p_value=True) < 1e-6
+
+
+def test_binary_variables_give_a_t_test():
+    """With two categories the test is a linear regression, also on all combinations of several binary variables."""
+
+    data = (np.random.default_rng(0).random((300, 4)) < 0.4).astype(int)
+    data[:, 1] |= data[:, 0] & data[:, 2]
+    with_product = np.column_stack([data, data[:, 2] * data[:, 3]])
+    for cond_set, same_cond_set in [([], []), ([2], [2]), ([2, 3], [2, 3, 4])]:
+        expected = pearsonr(0, 1, same_cond_set, with_product, return_statistic=True)[1]
+        assert additive_regression(0, 1, cond_set, data, return_p_value=True) == pytest.approx(expected, rel=1e-5)
+
+
+def test_three_categories_give_wilks_lambda():
+    """For two responses, the distribution of Wilks' lambda is known exactly."""
+
+    rng = np.random.default_rng(0)
+    x = rng.integers(0, 3, 200)
+    y = np.where(rng.random(200) < 0.2, x, rng.integers(0, 3, 200))
+    y_columns = np.eye(3)[y][:, 1:]
+    means = np.array([y_columns[x == category].mean(axis=0) for category in range(3)])[x]
+    residual_cov, cov = np.cov(y_columns - means, rowvar=False), np.cov(y_columns, rowvar=False)
+    unexplained = np.linalg.det(residual_cov) / np.linalg.det(cov)
+    expected = stats.f.sf((1 / np.sqrt(unexplained) - 1) * 196 / 2, 4, 2 * 196)
+    p_value = additive_regression(0, 1, [], np.column_stack([x, y]).astype(str), return_p_value=True)
+    assert p_value == pytest.approx(expected, rel=1e-5)
+
+
+def test_units_and_order_do_not_matter():
+    data = curved_data(np.random.default_rng(0), 300, effect=0.05)
+    p_value = additive_regression(0, 1, [2], data, return_p_value=True)
+    assert 1e-6 < p_value < 0.9
+    assert additive_regression(1, 0, [2], data, return_p_value=True) == pytest.approx(p_value)
+    assert additive_regression(0, 1, [2], 1e6 * data - 7, return_p_value=True) == pytest.approx(p_value)
+
+
+def test_every_combination_equally_often():
+    """This is what a designed experiment looks like. There is not the slightest dependence."""
+
+    data = np.indices((13, 13)).reshape(2, -1).T.astype(str)
+    assert additive_regression(0, 1, [], data, return_p_value=True) > 0.9
+
+
+def test_nothing_is_left_of_a_variable_that_is_known():
+    """X is a temperature in Celsius, Z the same in Fahrenheit, and Y has nothing to do with it."""
+
+    rng = np.random.default_rng(0)
+    celsius = rng.normal(20, 5, 1000)
+    departments = rng.choice([f"department {i}" for i in range(8)], 1000)
+    data = pd.DataFrame({"celsius": celsius, "department": departments, "fahrenheit": 1.8 * celsius + 32})
+    assert additive_regression(0, 1, [2], data, return_p_value=True) > 0.05
+
+
+def test_order_of_rows_does_not_matter():
+    """Z has balanced levels, for which most functions of the ranks are combinations of the others."""
+
+    rng = np.random.default_rng(0)
+    z = np.repeat([-1, 0, 1], 40)
+    data = np.column_stack([z**2 + 0.25 * rng.normal(size=120), z**2 + 0.25 * rng.normal(size=120), z])
+    p_values = [additive_regression(0, 1, [2], rng.permutation(data), return_p_value=True) for _ in range(20)]
+    assert min(p_values) > 0.05
+    assert p_values == pytest.approx([p_values[0]] * 20)
+
+    # one of the three most frequent categories is merged with the rare ones
+    data = np.column_stack([np.repeat(list("abcdef"), [16, 16, 16, 5, 5, 2]), rng.integers(3, size=60)])
+    p_values = [additive_regression(0, 1, [], rng.permutation(data), return_p_value=True) for _ in range(20)]
+    assert p_values == pytest.approx([p_values[0]] * 20)
+
+
+def test_levels_can_have_any_effect():
+    rng = np.random.default_rng(0)
+    level = np.repeat(np.arange(5), 12)
+    data = np.array([0, 2, -1, 2, 0])[level, None] + 0.5 * rng.normal(size=(60, 3))
+    data[:, 2] = level
+    assert additive_regression(0, 1, [2], data, return_p_value=True) > 0.05
+
+
+def test_functions_of_other_variables_add_nothing():
+    rng = np.random.default_rng(0)
+    group = np.arange(40) % 8
+    x, noise = rng.normal(size=(2, 40))
+    data = np.column_stack([x, 0.45 * x + noise, group % 2, group // 2, group**1.4])
+    p_value = additive_regression(0, 1, [2, 3], data, return_p_value=True)
+    assert additive_regression(0, 1, [2, 3, 4], data, return_p_value=True) == pytest.approx(p_value)
+
+
+@pytest.mark.parametrize("transform", [lambda x: x, np.exp])
+def test_effects_may_add_up_on_either_scale(transform):
+    """Skewed variables with linear effects, and exponentials of Gaussian variables. One scale alone fails for one."""
+
+    rng = np.random.default_rng(0)
+
+    def is_dependent():
+        if transform is np.exp:
+            z, w, *noise = rng.normal(size=(4, 1000))
+        else:
+            z, w, *noise = rng.exponential(size=(4, 1000))
+        data = transform(np.column_stack([z + w + noise[0], z - w + noise[1], z, w]))
+        return not additive_regression(0, 1, [2, 3], data, significance_level=0.05)
+
+    assert np.mean([is_dependent() for _ in range(400)]) < 0.09
+
+
+def test_tiny_p_values_can_be_compared():
+    """The search for a Markov boundary adds the variable with the smallest p-value, also if they would round to 0."""
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=5000)
+    data = np.column_stack([x, x + 0.2 * rng.normal(size=5000), x + 0.1 * rng.normal(size=5000)])
+    weaker, stronger = PreparedAdditiveRegression(additive_regression, data).log_p_values(0, [1, 2], [])
+    assert -np.inf < stronger < weaker < -1000
+
+
+def test_copies_of_a_variable():
+    data = curved_data(np.random.default_rng(0), 300)
+    data["copy"] = data["z"]
+    assert not additive_regression(2, 3, [], data)
+    assert additive_regression(0, 3, [2], data)
+
+
+def test_too_few_samples_mean_no_evidence():
+    data = np.random.default_rng(0).normal(size=(20, 10))
+    data[:, 1] = data[:, 0]
+    assert additive_regression(0, 1, [], data, return_p_value=True) < 1e-6
+    assert additive_regression(0, 1, [2, 3, 4], data, return_p_value=True) < 1e-3
+    for num_given in (4, 8):
+        assert additive_regression(0, 1, list(range(2, 2 + num_given)), data, return_p_value=True) > 0.9
+
+
+def test_large_blocks_need_more_samples():
+    """With 12 numbers in Z, 100 samples are not enough for the 15 columns of X and those of Y."""
+
+    rng = np.random.default_rng(0)
+    data = pd.DataFrame(rng.normal(size=(100, 14)))
+    for column in (0, 1):
+        data[column] = rng.permutation(np.arange(100) % 16).astype(str)
+    assert additive_regression(0, 1, list(range(2, 14)), data, return_p_value=True) > 0.9
+
+
+def test_markov_boundaries():
+    """In A -> C <- B and C -> D, A and B are only in each other's Markov boundary because of C."""
+
+    rng = np.random.default_rng(2)
+    a, b, noise, other_noise, e = rng.normal(size=(5, 2000))
+    c = np.where(a**2 + b + noise > 1, "yes", "no")
+    data = pd.DataFrame({"a": a, "b": b, "c": c, "d": (c == "yes") + other_noise, "e": e})
+    prepared = additive_regression.prepare(data)
+    markov_boundaries = nx.from_numpy_array(prepared.find_markov_boundaries(), create_using=nx.Graph)
+    assert set(markov_boundaries.edges) == {(0, 1), (0, 2), (1, 2), (2, 3)}
+    assert prepared.find_markov_boundary(0, [1, 3]) == prepared.find_markov_boundary(1, [0, 3]) == [3]
+
+
+def test_markov_boundary_search_removes_variables():
+    """D is the best predictor of C, but C only depends on A and B, and D is independent of C given those two."""
+
+    rng = np.random.default_rng(0)
+    a, b, noise, other_noise = rng.normal(size=(4, 2000))
+    prepared = additive_regression.prepare(np.column_stack([a, b, a + b + noise, a + b + 0.5 * other_noise]))
+    assert np.argmin(prepared.log_p_values(2, [0, 1, 3], [])) == 2
+    markov_boundaries = nx.from_numpy_array(prepared.find_markov_boundaries(), create_using=nx.Graph)
+    assert set(markov_boundaries.edges) == {(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)}
+
+
+def test_read_columns():
+    numbers = np.arange(100.0)
+    data = pd.DataFrame({"a": numbers.astype(object), "b": numbers % 2, "c": numbers % 3, "d": numbers % 3 == 0})
+    assert [column.dtype.kind for column in read_columns(data)] == ["f", "i", "f", "i"]
+    assert [column.dtype.kind for column in read_columns(data.convert_dtypes().astype({"c": str}))] == [
+        "f",
+        "i",
+        "i",
+        "i",
+    ]
+    for bad_value in (np.nan, np.inf):
+        with pytest.raises(ValueError, match="'income' has missing or infinite values"):
+            read_columns(pd.DataFrame({"income": np.append(numbers, bad_value)}))
+    with pytest.raises(ValueError, match="'country' has the same value in all rows"):
+        read_columns(pd.DataFrame({"number": numbers, "country": "Switzerland"}))
+    with pytest.raises(ValueError, match="'id' has the same value in all rows"):
+        read_columns(pd.DataFrame({"id": 10**18 + np.arange(50)}))  # these are the same number as floats
+    with pytest.raises(ValueError, match="'id' has 100 categories in 100 rows"):
+        read_columns(pd.DataFrame({"id": [f"person {i}" for i in range(100)]}))
+
+
+def test_find_curve():
+    rng = np.random.default_rng(0)
+    assert find_curve(list(curved_data(rng, 500)[["x", "z"]].to_numpy().T)) == (1, 0)
+
+    def straight_lines():
+        x = rng.normal(5, 2, 200)
+        return [x, 3 - x + rng.normal(size=200), 2 * x, *rng.standard_cauchy((2, 200))]
+
+    assert sum(find_curve(straight_lines()) is not None for _ in range(300)) < 10
+
+
+def test_find_curve_with_few_rows():
+    """The ranks of a rating with equally frequent values are a straight line, and there are few other functions."""
+
+    x, rating = np.linspace(0, 6, 15), np.repeat([1.0, 2.0, 3.0], 5)
+    assert set(find_curve([x, np.exp(x), rating])) == {0, 1}
+    assert set(find_curve([rating, x, np.exp(x)])) == {1, 2}

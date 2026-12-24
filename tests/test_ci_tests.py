@@ -5,7 +5,15 @@ import pytest
 from scipy import stats
 
 from rcd.utilities import ci_tests
-from rcd.utilities.ci_tests import chi_square, fisher_z, get_perfect_ci_test, pearsonr, power_divergence
+from rcd.utilities.ci_tests import (
+    additive_regression,
+    chi_square,
+    choose_ci_test,
+    fisher_z,
+    get_perfect_ci_test,
+    pearsonr,
+    power_divergence,
+)
 
 POWER_DIVERGENCE_TESTS = {
     "chi_square": "pearson",
@@ -169,3 +177,77 @@ def test_constant_variable_is_independent_of_everything():
     data = np.column_stack([np.zeros(50, dtype=int), np.arange(50) % 2])
     assert chi_square(0, 1, [], data) is True
     assert chi_square(0, 1, [], data, return_statistic=True) == (0.0, 1.0, 0)
+
+
+def gaussian_chain(num_samples=1000):
+    """0 -> 1 -> 2"""
+
+    noise = np.random.default_rng(0).normal(size=(3, num_samples))
+    return pd.DataFrame(np.cumsum(noise, axis=0).T, columns=["a", "b", "c"])
+
+
+def test_choose_ci_test():
+    data = gaussian_chain()
+    chosen = choose_ci_test(data)
+    assert chosen.function is fisher_z
+    assert str(chosen) == (
+        "fisher_z with significance level 0.05, because all variables are numbers, and straight lines describe their "
+        "relations."
+    )
+    assert chosen(0, 2, [1], data) and not chosen(0, 2, [], data)
+
+    chosen = choose_ci_test(data.assign(b=np.exp(data["b"])), significance_level=0.01)
+    assert chosen.function is additive_regression
+    assert str(chosen) == (
+        "additive_regression with significance level 0.01, because a straight line does not describe the relation "
+        "between 'b' and 'c'."
+    )
+    assert chosen(0, 2, [1], data) and not chosen(0, 2, [], data)
+
+    rounded = data.round().clip(-2, 2)
+    chosen = choose_ci_test(data.assign(b=rounded["b"], c=np.where(data["c"] > 0, "yes", "no")))
+    assert str(chosen) == (
+        "additive_regression with significance level 0.05, because 1 of 3 variables are categorical, such as 'c'. 'b' "
+        "counts as an amount. If its numbers are codes for categories, store them as text."
+    )
+
+    chosen = choose_ci_test(rounded)
+    assert chosen.function is chi_square
+    assert str(chosen) == (
+        "chi_square with significance level 0.05, because all variables have few different values for this number of "
+        "samples."
+    )
+    assert not chosen(0, 2, [], rounded)
+
+    # categories need more samples if a typical variable has many of them, but not for a single such variable
+    categories = np.random.default_rng(0).integers([20, *[4] * 9], size=(200, 10)).astype(str)
+    assert choose_ci_test(categories).function is chi_square
+    assert str(choose_ci_test(categories[:100])) == (
+        "additive_regression with significance level 0.02, because 5.6 categories per variable are too many for "
+        "chi_square with 100 samples."
+    )
+
+
+def test_automatic_choice_accepts_columns_of_any_type():
+    data = gaussian_chain()
+    numbers = data.astype({"a": object, "b": "Float64"})
+    chosen = choose_ci_test(numbers)
+    assert chosen.function is fisher_z
+    assert chosen(0, 2, [1], numbers) and not chosen(0, 2, [], numbers)
+    assert not chosen.prepare(numbers).is_independent(0, 2, [])
+
+    # numbers and text in one column
+    categories = (data > 0).replace({True: 1, False: "no"})
+    categories.loc[data["a"] > 1, "a"] = 2
+    chosen = choose_ci_test(categories)
+    assert chosen.function is chi_square
+    assert not chosen(0, 1, [], categories)
+    assert not chosen.prepare(categories).is_independent(0, 1, [])
+
+
+def test_choice_for_one_variable():
+    assert choose_ci_test(gaussian_chain()[["a"]]).function is fisher_z
+
+
+def test_significance_level_of_the_automatic_choice():
+    assert choose_ci_test(np.random.default_rng(0).normal(size=(100, 20))).significance_level == 2 / 20**2
