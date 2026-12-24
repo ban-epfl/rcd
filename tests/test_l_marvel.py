@@ -39,8 +39,10 @@ def test_exact_pag_with_latent_variables():
             l_marvel.learn_and_get_skeleton(ci_test, truth.data, truth.find_mb)
             num_ci_tests = len(ci_tests)
             pag = l_marvel.learn_and_get_pag(ci_test, truth.data, truth.find_mb)
-            assert nx.utils.graphs_equal(pag, mag_to_pag(dag_to_mag(truth.dag, range(truth.num_observed))))
+            true_pag = mag_to_pag(dag_to_mag(truth.dag, range(truth.num_observed)))
+            assert nx.utils.graphs_equal(pag, true_pag)
             assert ci_tests[:num_ci_tests] == ci_tests[num_ci_tests:]  # the directions do not need more CI tests
+            assert nx.utils.graphs_equal(l_marvel.learn_and_get_pag(truth.prepare_fast_ci_test(), truth.data), true_pag)
 
             marks |= {(pag[a][b]["mark"], pag[b][a]["mark"]) for a, b in pag.edges}
 

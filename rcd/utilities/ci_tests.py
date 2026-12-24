@@ -15,6 +15,10 @@ import pandas as pd
 from scipy import stats
 from scipy.special import ndtri
 
+from rcd.discrete import PreparedPowerDivergenceTest
+from rcd.gaussian import PreparedPartialCorrelationTest
+from rcd.markov_boundaries import fisher_z_critical_value
+from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest, sanitize_data
 
 
@@ -75,6 +79,17 @@ def fisher_z(
     return bool(abs(np.arctanh(partial_corr)) < ndtri(1 - significance_level / 2) / np.sqrt(dof))
 
 
+def _prepare_fisher_z(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.01
+) -> PreparedPartialCorrelationTest:
+    data = sanitize_data(data)
+    critical = fisher_z_critical_value(len(data), np.arange(data.shape[1]), significance_level)
+    return PreparedPartialCorrelationTest(partial(fisher_z, significance_level=significance_level), data, critical)
+
+
+fisher_z.prepare = _prepare_fisher_z
+
+
 def pearsonr(
     x_idx: int,
     y_idx: int,
@@ -99,6 +114,31 @@ def pearsonr(
     return bool(p_value >= significance_level)
 
 
+def _prepare_pearsonr(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.05
+) -> PreparedPartialCorrelationTest:
+    data = sanitize_data(data)
+    dof = len(data) - np.arange(data.shape[1]) - 2
+    largest_t = stats.t.isf(significance_level / 2, np.maximum(dof, 1))
+    # this is t / sqrt(t^2 + dof), also for an infinite t
+    critical = np.sin(np.arctan2(largest_t, np.sqrt(np.maximum(dof, 1))))
+    # without degrees of freedom there is no p-value, and nothing counts as independent
+    critical = np.where(dof > 0, critical, -1)
+    return PreparedPartialCorrelationTest(partial(pearsonr, significance_level=significance_level), data, critical)
+
+
+pearsonr.prepare = _prepare_pearsonr
+
+_LAMBDAS = {
+    "pearson": 1.0,
+    "log-likelihood": 0.0,
+    "freeman-tukey": -0.5,
+    "mod-log-likelihood": -1.0,
+    "neyman": -2.0,
+    "cressie-read": 2 / 3,
+}
+
+
 def power_divergence(
     x_idx: int,
     y_idx: int,
@@ -116,6 +156,9 @@ def power_divergence(
     ``(statistic, p-value, degrees of freedom)``.
 
     The test needs enough samples per table. With many small tables it finds dependencies that do not exist.
+
+    If a variable has more than 256 different values, the algorithms are much slower with this test, and by default they
+    find the Markov boundaries with ``compute_mb_gaussian`` instead of ``compute_mb_discrete``.
 
     ``lambda_`` selects the statistic, see ``scipy.stats.power_divergence``. The common choices are available as
     ``chi_square``, ``g_sq``, ``freeman_tuckey``, ``modified_log_likelihood``, ``neyman`` and ``cressie_read``.
@@ -136,7 +179,8 @@ def power_divergence(
         statistic, p_value = 0.0, 1.0
     else:
         possible = expected > 0
-        if lambda_ == "freeman-tukey":
+        lambda_ = _LAMBDAS.get(lambda_, lambda_)
+        if -1 < lambda_ < 0:
             # SciPy returns NaN if a cell is exactly 0
             observed = np.maximum(observed, 1e-300)
         statistic = stats.power_divergence(observed[possible], expected[possible], lambda_=lambda_).statistic
@@ -146,6 +190,18 @@ def power_divergence(
         return statistic, p_value, dof
     return bool(p_value >= significance_level)
 
+
+def _prepare_power_divergence(
+    data: np.ndarray | pd.DataFrame, significance_level: float = 0.05, *, lambda_: float | str = "cressie-read"
+) -> PreparedCiTest:
+    test = partial(power_divergence, significance_level=significance_level, lambda_=lambda_)
+    try:
+        return PreparedPowerDivergenceTest(test, data, _LAMBDAS.get(lambda_, lambda_), significance_level)
+    except ValueError:  # a variable has too many different values
+        return PreparedCiTest(test, data)
+
+
+power_divergence.prepare = _prepare_power_divergence
 
 chi_square = partial(power_divergence, lambda_="pearson")
 """Pearson's chi-squared test, for discrete data. See ``power_divergence``."""

@@ -18,7 +18,8 @@ independence (CI) tests, with smaller conditioning sets.
 pip install rcd
 ```
 
-RCD needs Python 3.11 or newer.
+RCD needs Python 3.11 or newer. The fast parts are written in Rust, but you do not need a compiler on Linux, macOS or
+Windows.
 
 ## Quickstart
 
@@ -139,7 +140,7 @@ Every algorithm is a module with the functions `learn_and_get_skeleton(ci_test, 
 | `rsl_w` | no latent variables, clique number at most `clique_num` | Pass an upper bound on the clique number as `clique_num`. The larger it is, the more CI tests are done. |
 | `marvel` | no latent variables | Works for any graph structure. The number of CI tests grows exponentially with the size of the Markov boundaries. |
 | `l_marvel` | latent variables are allowed | Learns the maximal ancestral graph (MAG) over the observed variables, as far as CI tests can determine it. Needs even more CI tests than `marvel`. |
-| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations it was slightly more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with fewer than 10. It is much slower. |
+| `rol_hc` | same as `rsl_d` | Starts from the result of `rsl_d` and looks for a removal order that gives fewer edges. In our simulations with sparse graphs, it was slightly more accurate than `rsl_d` with 50 or more samples per variable, and less accurate with fewer than 10. In denser graphs it can be much less accurate. It is slower, and very slow with fewer samples than variables. |
 
 All algorithms also assume that the causal graph has no cycles, that there is no selection bias, and that the data are
 faithful to the graph (every independence in the data follows from the graph). A diamond consists of two non-adjacent
@@ -170,28 +171,45 @@ the NumPy array `data` are independent given the columns in the list `cond_set`.
 
 ## Markov boundaries
 
-All algorithms start from the Markov boundary of every variable. By default these are computed with
-`compute_mb_gaussian`, which assumes Gaussian data and needs more samples than variables. For other data, pass your own
-function as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test. For binary data, for example:
+All algorithms start from the Markov boundary of every variable. How these are found depends on the CI test:
+
+- For Gaussian data with more samples than variables, `compute_mb_gaussian` tests every pair of variables given all the
+  others.
+- For Gaussian data with fewer samples, `compute_mb_gaussian_local` searches for the variables that matter, one after
+  the other.
+- For discrete data, `compute_mb_discrete` does a similar search. If a variable has more than 256 different values, the
+  Gaussian functions are used.
+- For your own CI tests, the Gaussian functions are used as well. If your data are not Gaussian, pass your own function
+  as `find_markov_boundary_matrix_fun`. `compute_mb` builds one from any CI test, but it conditions on all other
+  variables at once, which only works for a small number of variables.
+
+For example, with binary data:
 
 ```python
 from rcd.utilities.ci_tests import chi_square
-from rcd.utilities.utils import compute_mb
 
 # X -> Z <- Y, where Z is X or Y, but flipped in 10% of the samples
 x, y = np.random.random((2, 5000)) < 0.5
 z = (x | y) ^ (np.random.random(5000) < 0.1)
 binary_data = np.column_stack([x, y, z])
 
-skeleton = rsl_d.learn_and_get_skeleton(
-    chi_square, binary_data, find_markov_boundary_matrix_fun=lambda data: compute_mb(data, chi_square)
-)
+skeleton = rsl_d.learn_and_get_skeleton(chi_square, binary_data)
 print(skeleton.edges)  # [(0, 2), (1, 2)]
 ```
 
-`compute_mb` tests every pair of variables given all the others. With discrete data that only works for a small number
-of variables, because each combination of values has to occur often enough. Otherwise the tests find dependencies that do
-not exist.
+## Large problems
+
+- **Cores.** RCD uses all cores. To use fewer, set the environment variable `OMP_NUM_THREADS`.
+- **GPU.** With more samples than variables, most of the time goes into the correlation matrix and its inverse. RCD
+  computes large ones on an NVIDIA GPU, if you have one and [PyTorch](https://pytorch.org) is installed. It uses double
+  precision, in which consumer GPUs are much slower than data center GPUs.
+- **Memory.** The correlation matrix of 20,000 variables takes 3.2 GB. Besides the data, RCD needs about twice as much
+  in total, and `rol_hc` four times as much.
+- **Few samples.** RCD also works with fewer samples than variables. In our simulations that went well for sparse graphs,
+  but in denser graphs it missed many edges. With only a few more samples than variables, `compute_mb_gaussian` misses
+  nearly all dependencies. Pass `compute_mb_gaussian_local` as `find_markov_boundary_matrix_fun` then.
+- **Your own CI tests.** They are called once for every question, which can take most of the time. To make a test faster,
+  see [`PreparedCiTest`](https://sepehrelahi.com/rcd/code-reference/prepared-ci-tests/).
 
 ## Examples
 
@@ -201,13 +219,15 @@ example also needs matplotlib.
 
 ## Contributing
 
-Pull requests are welcome. Please open an issue first to describe what you want to change. To set up the project with
-[Poetry](https://python-poetry.org) and run the tests:
+Pull requests are welcome. Please open an issue first to describe what you want to change. You need
+[Poetry](https://python-poetry.org) and [Rust](https://rustup.rs). To set up the project and run the tests:
 
 ```bash
 poetry install
 poetry run pytest
 ```
+
+After a change in `src`, run `poetry install` again to compile it.
 
 ## Citation
 

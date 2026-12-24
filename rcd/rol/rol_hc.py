@@ -6,16 +6,16 @@ numbers refer to that paper.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from functools import partial
+from collections.abc import Callable, Sequence
 
 import networkx as nx
 import numpy as np
 import pandas as pd
 
-from rcd.rsl.rsl_d import _RSLDiamondFree, find_co_parents_diamond_free
+from rcd.prepared_ci_test import PreparedCiTest, prepare_ci_test
+from rcd.rsl.rsl_d import _RSLDiamondFree
 from rcd.utilities.orientation import orient_skeleton
-from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, compute_mb_gaussian, sanitize_data
+from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
 def learn_and_get_skeleton(
@@ -34,8 +34,8 @@ def learn_and_get_skeleton(
 
     The neighbors are found like in RSL-D, so ROL-HC makes the same assumptions: no latent variables and no diamonds.
     It is a heuristic without a guarantee. Fewer edges are only better if the CI tests rarely miss a dependence. In our
-    simulations ROL-HC was slightly more accurate than RSL-D with 50 or more samples per variable, and less accurate
-    with fewer than 10.
+    simulations with sparse graphs, ROL-HC was slightly more accurate than RSL-D with 50 or more samples per variable,
+    and less accurate with fewer than 10. In denser graphs it can be much less accurate.
 
     Parameters
     ----------
@@ -50,8 +50,8 @@ def learn_and_get_skeleton(
     initial_r_order : Sequence[int], optional
         Order to start from, as a permutation of the column indices. Defaults to the removal order of RSL-D.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``. ROL-HC also
-        calls it with only some of the columns, so it has to work from the data it is given.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
+        ROL-HC also calls it with only some of the columns, so it has to work from the data it is given.
 
     Returns
     -------
@@ -59,10 +59,9 @@ def learn_and_get_skeleton(
         The learned skeleton. Node ``i`` is the variable in column ``i``.
     """
 
-    rol_hc, r_order = _learn_order(
-        ci_test, data, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun
-    )
-    return rol_hc.learn_skeleton(r_order)
+    ci_test = prepare_ci_test(ci_test, data)
+    skeleton, _ = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
+    return skeleton
 
 
 def learn_and_get_cpdag(
@@ -86,31 +85,53 @@ def learn_and_get_cpdag(
         in each direction. See ``rcd.utilities.orientation``.
     """
 
-    rol_hc, r_order = _learn_order(
-        ci_test, data, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun
-    )
-    return orient_skeleton(rol_hc.learn_skeleton(r_order), partial(rol_hc.get_sep_set, r_order), rol_hc.ci_test)
+    ci_test = prepare_ci_test(ci_test, data)
+    skeleton, get_sep_set = _learn(ci_test, max_iters, max_swaps, initial_r_order, find_markov_boundary_matrix_fun)
+    return orient_skeleton(skeleton, get_sep_set, ci_test.is_independent)
 
 
-def _learn_order(
-    ci_test: CiTest,
-    data: np.ndarray | pd.DataFrame,
+def _learn(
+    ci_test: PreparedCiTest,
     max_iters: int,
     max_swaps: int,
     initial_r_order: Sequence[int] | None,
     find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None,
-) -> tuple[_ROLHillClimb, list[int]]:
-    """Return the order that the hill climbing found, and the object that did it."""
+) -> tuple[nx.Graph, Callable[[int, int], set[int]]]:
+    """Return the skeleton, and a function that returns a separating set for two variables that are not neighbors."""
 
-    data = sanitize_data(data)
     if initial_r_order is None:
-        initial_r_order = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun).run()
+        initial_r_order = _RSLDiamondFree(ci_test, ci_test.data, find_markov_boundary_matrix_fun).run()
     r_order = np.asarray(initial_r_order).tolist()
-    if sorted(r_order) != list(range(data.shape[1])):
+    if sorted(r_order) != list(range(ci_test.data.shape[1])):
         raise ValueError("initial_r_order must contain every column index exactly once.")
 
-    rol_hc = _ROLHillClimb(ci_test, data, find_markov_boundary_matrix_fun)
-    return rol_hc, rol_hc.improve_order(r_order, max_iters, max_swaps)
+    better_order = None
+    if find_markov_boundary_matrix_fun is None:
+        better_order = ci_test.improve_removal_order(r_order, max_iters, max_swaps)
+    if better_order is not None:
+        r_order = better_order
+        boundaries = ci_test.find_markov_boundaries_along(r_order)
+        sep_sets = [ci_test.find_co_parents(var, mb, num_left_out=1) for var, mb in zip(r_order, boundaries)]
+    else:
+        rol_hc = _ROLHillClimb(ci_test, find_markov_boundary_matrix_fun)
+        r_order = rol_hc.improve_order(r_order, max_iters, max_swaps)
+        boundaries, sep_sets = zip(*(rol_hc.find_co_parents(var, r_order[t:]) for t, var in enumerate(r_order)))
+
+    # Algorithm 3
+    skeleton = nx.empty_graph(len(r_order))
+    for t, var in enumerate(r_order):
+        skeleton.add_edges_from((var, y) for y in boundaries[t] if y not in sep_sets[t])
+
+    position = {var: t for t, var in enumerate(r_order)}
+
+    def get_sep_set(x: int, y: int) -> set[int]:
+        """This works like ``RecursiveLearner.get_sep_set``."""
+
+        first, other = sorted((x, y), key=position.get)
+        t = position[first]
+        return sep_sets[t].get(other, set(boundaries[t]))
+
+    return skeleton, get_sep_set
 
 
 class _ROLHillClimb:
@@ -118,19 +139,15 @@ class _ROLHillClimb:
 
     def __init__(
         self,
-        ci_test: CiTest,
-        data: np.ndarray,
+        ci_test: PreparedCiTest,
         find_markov_boundary_matrix_fun: MarkovBoundaryFinder | None = None,
     ) -> None:
-        self.data = data
-        self.ci_test = lambda x, y, cond_set: ci_test(x, y, cond_set, data)
-
-        # by default, compute_mb_gaussian chooses its significance level from the number of columns, which would make
-        # it less and less strict as variables are removed
-        sig_level = 1 / data.shape[1] ** 2
-        self.find_markov_boundary_matrix = find_markov_boundary_matrix_fun or partial(
-            compute_mb_gaussian, sig_level=sig_level
-        )
+        self.ci_test = ci_test
+        self.find_markov_boundary_matrix = ci_test.find_markov_boundaries
+        if find_markov_boundary_matrix_fun is not None:
+            self.find_markov_boundary_matrix = lambda variables: find_markov_boundary_matrix_fun(
+                ci_test.data[:, variables]
+            )
 
         # Markov boundaries and co-parents that were already computed, since the hill climbing looks at the same
         # situations many times
@@ -166,27 +183,15 @@ class _ROLHillClimb:
         Swapping the variables at ``a`` and ``b`` only changes the costs at these positions, both ends included.
         """
 
-        return [len(self.find_neighbors(r_order[t], r_order[t:])) for t in range(a, b + 1)]
-
-    def learn_skeleton(self, r_order: list[int]) -> nx.Graph:
-        """Learn the skeleton that belongs to an order (Algorithm 3)."""
-
-        skeleton = nx.empty_graph(len(r_order))
-        for t, var in enumerate(r_order):
-            skeleton.add_edges_from((var, neighbor) for neighbor in self.find_neighbors(var, r_order[t:]))
-        return skeleton
-
-    def find_neighbors(self, var: int, remaining: list[int]) -> list[int]:
-        """Return the neighbors of ``var`` when only the variables in ``remaining`` are left."""
-
-        mb, sep_sets = self.find_co_parents(var, remaining)
-        return [y for y in mb if y not in sep_sets]
+        co_parents = [self.find_co_parents(r_order[t], r_order[t:]) for t in range(a, b + 1)]
+        return [len(mb) - len(sep_sets) for mb, sep_sets in co_parents]
 
     def find_co_parents(self, var: int, remaining: list[int]) -> tuple[list[int], dict[int, set[int]]]:
         """Return the Markov boundary of ``var`` among ``remaining``, and a separating set for each co-parent in it.
 
-        The Markov boundary is computed from scratch. Updating it after each removal, like the other algorithms do,
-        is only valid when the removed variables are removable, and here the order is arbitrary.
+        The other variables in the Markov boundary are the neighbors (Proposition 40). The Markov boundary is computed
+        from scratch. Updating it after each removal, like the other algorithms do, is only valid when the removed
+        variables are removable, and here the order is arbitrary.
         """
 
         remaining = sorted(remaining)
@@ -194,20 +199,10 @@ class _ROLHillClimb:
         if len(remaining) == 1:
             return [], {}
         if key not in self.known_co_parents:
-            markov_boundary_matrix = self.find_markov_boundary_matrix(self.data[:, remaining])
-            mb = [remaining[i] for i in np.flatnonzero(markov_boundary_matrix[remaining.index(var)])]
-            self.known_co_parents[key] = mb, find_co_parents_diamond_free(self.ci_test, var, mb)
+            is_in_boundary = self.find_markov_boundary_matrix(remaining)[remaining.index(var)]
+            mb = [remaining[i] for i in np.flatnonzero(is_in_boundary) if remaining[i] != var]
+            self.known_co_parents[key] = mb, self.ci_test.find_co_parents(var, mb, num_left_out=1)
         return self.known_co_parents[key]
-
-    def get_sep_set(self, r_order: list[int], x: int, y: int) -> set[int]:
-        """Return a set that separates two variables that are not neighbors in the skeleton of an order.
-
-        Works like ``RecursiveLearner.get_sep_set``.
-        """
-
-        first, other = sorted((x, y), key=r_order.index)
-        mb, sep_sets = self.find_co_parents(first, r_order[r_order.index(first) :])
-        return sep_sets.get(other, set(mb))
 
 
 def swap(order: list[int], a: int, b: int) -> list[int]:

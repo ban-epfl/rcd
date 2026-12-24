@@ -6,9 +6,6 @@ refer to that paper.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from itertools import combinations
-
 import networkx as nx
 import numpy as np
 import pandas as pd
@@ -36,7 +33,7 @@ def learn_and_get_skeleton(
     data : np.ndarray or pandas.DataFrame
         Data with one column per variable.
     find_markov_boundary_matrix_fun : MarkovBoundaryFinder, optional
-        Function that maps the data to a Markov boundary matrix. Defaults to ``compute_mb_gaussian``.
+        Function that maps the data to a Markov boundary matrix. By default it depends on ``ci_test``, see the README.
 
     Returns
     -------
@@ -78,14 +75,17 @@ class _RSLDiamondFree(RecursiveLearner):
     def is_removable(self, var: int) -> bool:
         """Check Theorem 39: every Y and Z are dependent given ``var`` and the rest of its Markov boundary."""
 
-        mb = self.get_markov_boundary(var)
-        return not any(self.ci_test(y, z, [v for v in mb if v not in (y, z)] + [var]) for y, z in combinations(mb, 2))
+        return not self.prepared_ci_test.any_independent(self.get_markov_boundary(var), given=[var])
 
     def find_neighbors(self, var: int) -> list[int]:
-        """Return the neighbors of a removable variable."""
+        """Split the Markov boundary of a removable variable into neighbors and co-parents (Proposition 40).
+
+        Y is a co-parent if removing some Z from the conditioning set makes it independent of ``var``. Z is then their
+        only common child.
+        """
 
         mb = self.get_markov_boundary(var)
-        self.sep_sets[var] = find_co_parents_diamond_free(self.ci_test, var, mb)
+        self.sep_sets[var] = self.prepared_ci_test.find_co_parents(var, mb, num_left_out=1)
         return [y for y in mb if y not in self.sep_sets[var]]
 
     def find_affected_vars(self, var: int, neighbors: list[int]) -> list[int]:
@@ -97,22 +97,3 @@ class _RSLDiamondFree(RecursiveLearner):
 
         has_co_parents = len(self.get_markov_boundary(var)) > len(neighbors)
         return [] if has_co_parents else neighbors
-
-
-def find_co_parents_diamond_free(
-    ci_test: Callable[[int, int, list[int]], bool], var: int, mb: list[int]
-) -> dict[int, set[int]]:
-    """Find the co-parents of ``var`` in its Markov boundary ``mb``, and a separating set for each (Proposition 40).
-
-    Y is a co-parent if removing some Z from the conditioning set makes it independent of ``var``. Z is then their
-    only common child. All other variables in the Markov boundary are neighbors of ``var``.
-    """
-
-    sep_sets = {}
-    for y in mb:
-        for z in mb:
-            others = [v for v in mb if v not in (y, z)]
-            if y != z and ci_test(var, y, others):
-                sep_sets[y] = set(others)
-                break
-    return sep_sets
