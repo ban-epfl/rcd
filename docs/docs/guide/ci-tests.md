@@ -1,7 +1,7 @@
-# Choose a CI test and prepare the data
+# Choose a test and prepare the data
 
-RCD asks many times: are X and Y independent given Z? The CI test answers this, so it has to suit your data. Look at how
-your variables depend on each other:
+Recursive Causal Discovery (RCD) asks many times: are X and Y independent given Z? A conditional independence test (CI
+test) answers this, so it has to suit your data. Look at how your variables depend on each other:
 
 <div class="figures four-panels">
 <figure>

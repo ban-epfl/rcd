@@ -39,8 +39,9 @@ exercise and weight. You can see that if you compare people with the same weight
 </figure>
 </div>
 
-This is a conditional independence test, or CI test: are two variables independent, given some others? RCD asks many of
-these questions. If it finds a set of variables that makes two others independent, there is no edge between them.
+This is a conditional independence test, or CI test: are two variables independent, given some others? Recursive Causal
+Discovery (RCD) asks many of these questions. If it finds a set of variables that makes two others independent, there is
+no edge between them.
 
 ## Skeleton, CPDAG and PAG
 
@@ -54,12 +55,12 @@ These are the three kinds of graphs that you can get:
 </figure>
 <figure>
 --8<-- "docs/figures/cpdag.svg"
-<figcaption><strong>CPDAG.</strong> The same edges, with an arrow wherever the data show the direction.<br>
+<figcaption><strong>CPDAG,</strong> completed partially directed acyclic graph. The same edges, with an arrow wherever the data show the direction.<br>
 <code>rsl_d.<wbr>learn_and_get_cpdag</code></figcaption>
 </figure>
 <figure>
 --8<-- "docs/figures/pag.svg"
-<figcaption><strong>PAG.</strong> For data in which a common cause may be missing. Here, nobody has measured the weight.<br>
+<figcaption><strong>PAG,</strong> partial ancestral graph. For data in which a common cause may be missing. Here, nobody has measured the weight.<br>
 <code>l_marvel.<wbr>learn_and_get_pag</code></figcaption>
 </figure>
 </div>
@@ -67,7 +68,8 @@ These are the three kinds of graphs that you can get:
 Start with the CPDAG. Use the PAG if you think that something important is missing in your table. It is more careful,
 but slower to learn, and it says less.
 
-The names are short for completed partially directed acyclic graph, and partial ancestral graph.
+Partially directed means that some edges have no arrow. Acyclic means that no variable is a cause of itself, not even
+through others.
 
 ## Why some edges have no direction
 
@@ -127,3 +129,15 @@ Each end of an edge has a mark. A circle means that the data cannot tell.
 - **A missing common cause can lead to wrong edges,** unless you learn a PAG.
 
 Next: the [quickstart](quickstart.md).
+
+## Read more
+
+- **Overview of causal discovery:** [Glymour, Zhang and Spirtes (2019)](https://doi.org/10.3389/fgene.2019.00524),
+  an introduction with examples.
+- **What causes and effects are, and how to estimate them:** [Pearl (2009)](https://doi.org/10.1214/09-SS057).
+- **Why several graphs fit the same data:** [Verma and Pearl (1990)](https://arxiv.org/abs/1304.1108).
+- **CPDAG:** [Andersson, Madigan and Perlman (1997)](https://doi.org/10.1214/aos/1031833662), who call it the essential
+  graph.
+- **PAG:** [Zhang (2008)](https://www.jmlr.org/papers/v9/zhang08a.html).
+- **The method of this package:** [Mokhtarian, Elahi, Akbari and Kiyavash
+  (2025)](https://www.jmlr.org/papers/v26/24-0384.html). The [cookbook](cookbook.md) links to the paper of each algorithm.

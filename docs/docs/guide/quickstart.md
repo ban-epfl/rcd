@@ -6,7 +6,8 @@
 pip install rcd matplotlib
 ```
 
-You need Python 3.11 or newer. RCD itself does not need matplotlib, it is only for the picture below.
+You need Python 3.11 or newer. Recursive Causal Discovery (RCD) itself does not need matplotlib, it is only for the
+picture below.
 
 ## 2. Load your data
 
@@ -47,8 +48,11 @@ cpdag = rsl_d.learn_and_get_cpdag("auto", data)
 
 - **`rsl_d`** is the fastest algorithm, and a good first choice. The [cookbook](cookbook.md) says when to
   use another one.
-- **`"auto"`** chooses a test that suits the data. You can also [choose it yourself](ci-tests.md).
-- **`cpdag`** is a [networkx](https://networkx.org) graph. Its nodes are the names of your columns.
+- **`"auto"`** chooses a conditional independence test (CI test) that suits the data. You can also
+  [choose it yourself](ci-tests.md).
+- **`cpdag`** is a completed partially directed acyclic graph (CPDAG). It has an arrow
+  [wherever the data show the direction](causal-discovery.md#skeleton-cpdag-and-pag), and is stored as a
+  [networkx](https://networkx.org) graph. Its nodes are the names of your columns.
 
 ## 4. Draw it
 

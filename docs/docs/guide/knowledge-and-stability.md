@@ -83,8 +83,8 @@ only in 68% of them. The last edge is in 40% of the graphs. It does not exist.
 
 ??? info "More about link_stability"
 
-    - **Leave out `replace=True` with other CI tests.** It draws as many rows as you have, and some of them several times,
-      which is known as the bootstrap. To a CI test, repeated rows look like new evidence. In a simulation with two
+    - **Leave out `replace=True` with other conditional independence tests (CI tests).** It draws as many rows as you have, and some of them several times,
+      which is known as the bootstrap ([Friedman et al., 1999](https://arxiv.org/abs/1301.6695)). To a CI test, repeated rows look like new evidence. In a simulation with two
       independent variables, a test at level 5% found a dependence in 16% of the cases with `fisher_z`, and in 61% with
       `additive_regression`. By default, each graph is therefore learned from a random two thirds of your rows, without
       repeats. The false alarms then stay at about 5%, but weak edges have lower shares. For `fisher_z` and `pearsonr`, the

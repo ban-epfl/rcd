@@ -9,8 +9,10 @@ There are five, but you only need two:
 
 | | `rsl_d` | `l_marvel` |
 | --- | --- | --- |
+| Short for | Recursive Structure Learning, for graphs without diamonds | Latent Markov boundary-based recursive variable elimination |
 | Common causes that are not in the data | lead to wrong arrows | are allowed |
-| You get | a [CPDAG](causal-discovery.md#skeleton-cpdag-and-pag) | a [PAG](causal-discovery.md#how-to-read-a-pag) |
+| You get | a completed partially directed acyclic graph ([CPDAG](causal-discovery.md#skeleton-cpdag-and-pag)) | a partial ancestral graph ([PAG](causal-discovery.md#how-to-read-a-pag)) |
+| Paper | [Mokhtarian et al. (2022)](https://arxiv.org/abs/2112.10884) | [Akbari et al. (2021)](https://arxiv.org/abs/2110.12036) |
 | It tells you | most directions | fewer directions, and where a common cause may be hidden |
 | Rows | works with few | needs many, better 100 or more per variable |
 
@@ -78,12 +80,12 @@ they are.
 
 | You have, or want | Use |
 | --- | --- |
-| Numbers, categories, or both | `"auto"`, which [chooses the CI test](ci-tests.md) |
+| Numbers, categories, or both | `"auto"`, which [chooses the conditional independence test](ci-tests.md) |
 | Missing values | `"fisher_z"`, [if the relations are linear](ci-tests.md#missing-values) |
 | Variables of which you know the order in time | [Background knowledge](knowledge-and-stability.md#what-you-already-know) |
 | Numbers with linear relations, and a better graph | [`search_orders`](graphs.md#search-for-a-better-graph) after `rsl_d` |
 | To know which edges to trust | [`link_stability`](knowledge-and-stability.md#how-stable-is-each-edge) |
-| The size of an effect | [the graph in DoWhy](graphs.md#use-the-graph-in-other-packages) |
+| The size of an effect | the graph [in the package DoWhy](graphs.md#use-the-graph-in-other-packages) |
 | Thousands of variables | `rsl_d`, and read [what it needs](advanced.md#large-problems) |
 
 ## The other three algorithms
@@ -91,8 +93,10 @@ they are.
 `marvel`, `rsl_w` and `rol_hc` are in the package because they are in the paper. They also assume that no common cause is
 missing. In our simulations, none of them was better than `rsl_d` overall:
 
-- **`marvel`** is as accurate if the graph has few edges, and less accurate if it has many. It can then also be much slower.
-  In theory, it is right for every graph, while `rsl_d` can draw extra edges in some.
-- **`rsl_w`** was a bit more accurate in dense graphs with hubs, and a bit less in the others. You have to know how many
-  variables can all be connected to each other.
-- **`rol_hc`** was at best slightly more accurate, and less accurate with few rows. You have to set two more numbers.
+- **`marvel`** ([Mokhtarian et al., 2021](https://arxiv.org/abs/2010.04992)) is as accurate if the graph has few edges,
+  and less accurate if it has many. It can then also be much slower. In theory, it is right for every graph, while
+  `rsl_d` can draw extra edges in some.
+- **`rsl_w`** ([Mokhtarian et al., 2022](https://arxiv.org/abs/2112.10884)) was a bit more accurate in dense graphs with
+  hubs, and a bit less in the others. You have to know how many variables can all be connected to each other.
+- **`rol_hc`** ([Mokhtarian et al., 2023](https://arxiv.org/abs/2208.06935)) was at best slightly more accurate, and
+  less accurate with few rows. You have to set two more numbers.

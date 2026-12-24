@@ -6,7 +6,7 @@ hide: [navigation, toc, footer]
 <section class="hero"><div class="wrap">
 <h1>Learn a causal graph from&nbsp;observational data</h1>
 <div class="lead" id="install">
-<p>You have a table of measurements, and want to know which variables influence which others. RCD is a Python package that learns this from the data.</p>
+<p>You have a table of measurements, and want to know which variables influence which others. Recursive Causal Discovery (RCD) is a Python package that learns this from the data.</p>
 <p><code class="pip">pip install rcd</code></p>
 <p><a href="guide/causal-discovery/">What is causal discovery?</a> <a href="guide/quickstart/">Quickstart</a></p>
 </div>
@@ -34,7 +34,7 @@ hide: [navigation, toc, footer]
 <div><p class="number">4.6 s</p><p>for 10,000 variables on one core, with an F1 score of 0.998.</p><p class="small">Linear relations, Gaussian data, 1,000 samples, sparse graphs with 1 neighbor per variable on average.</p></div>
 <div><p class="number">0.986</p><p>F1 score for 1,000 variables, numbers and categories together, in 49 s on one core.</p><p class="small">Lines and curves, 1,000 samples, a quarter of the variables categorical, 2 neighbors per variable on average.</p></div>
 <div><p class="number"><span class="placeholder">XX×</span></p><p>faster than <span class="placeholder">other package</span>, with an F1 score of <span class="placeholder">0.XX</span> against <span class="placeholder">0.XX</span>.</p><p class="small"><span class="placeholder">placeholder</span> The final benchmark is still running.</p></div>
-<p class="note">An F1 score of 1 means that all edges were found, and no false ones. Denser graphs are harder: with 7 neighbors per variable on average instead of 1, the F1 score is 0.74 (1,000 variables, 1,000 samples). All with <code>rsl_d</code> on simulated data, on an Intel Xeon Platinum 8360Y.</p>
+<p class="note">The F1 score combines the share of the true edges that were found with the share of the found edges that are true. A perfect graph has 1. Denser graphs are harder: with 7 neighbors per variable on average instead of 1, the F1 score is 0.74 (1,000 variables, 1,000 samples). All with <code>rsl_d</code> on simulated data, on an Intel Xeon Platinum 8360Y.</p>
 </section>
 
 <section class="wrap row" markdown>
@@ -52,11 +52,11 @@ hide: [navigation, toc, footer]
 </figure>
 <figure>
 --8<-- "docs/figures/cpdag.svg"
-<figcaption><strong>CPDAG.</strong> The same, with an arrow wherever the data show the direction.</figcaption>
+<figcaption><strong>CPDAG,</strong> completed partially directed acyclic graph. The same, with an arrow wherever the data show the direction.</figcaption>
 </figure>
 <figure>
 --8<-- "docs/figures/pag.svg"
-<figcaption><strong>PAG.</strong> For data in which a common cause may be missing, here the weight.</figcaption>
+<figcaption><strong>PAG,</strong> partial ancestral graph. For data in which a common cause may be missing, here the weight.</figcaption>
 </figure>
 </div>
 </section>
@@ -108,7 +108,7 @@ print(cpdag.edges)
 </div>
 <div class="kinds">
 <div><strong>Numbers with linear relations</strong><code>"fisher_z"</code><b>F1 0.998</b><p class="small">10,000 variables, 1,000 samples, 1 neighbor per variable</p></div>
-<div><strong>Categories</strong><span><code>"chi_square"</code>, <code>"g_sq"</code></span><b>F1 0.89</b><p class="small">15 networks from bnlearn with up to 109 variables, 10,000 samples, <code>"g_sq"</code></p></div>
+<div><strong>Categories</strong><span><code>"chi_square"</code>, <code>"g_sq"</code></span><b>F1 0.89</b><p class="small">15 networks from <a href="https://arxiv.org/abs/0908.3817">bnlearn</a> with up to 109 variables, 10,000 samples, <code>"g_sq"</code></p></div>
 <div><strong>Curved relations, or numbers and categories together</strong><code>"additive_regression"</code><b>F1 0.986</b><p class="small">1,000 variables, 1,000 samples, 2 neighbors per variable</p></div>
 <div><strong>Missing values, if the relations are linear</strong><code>"fisher_z"</code><b>F1 0.95</b><p class="small">10% missing, 30 variables, 500 samples, 2 neighbors per variable</p></div>
 <div><strong>Missing common causes</strong><code>l_marvel</code><b>F1 0.91</b><p class="small">10% of the variables missing, 50 variables, 2,500 samples, 2 neighbors per variable</p></div>
@@ -152,7 +152,7 @@ The package also has the other algorithms of the paper: [`rsl_w`](code-reference
 - [Improve the graph](guide/graphs.md#search-for-a-better-graph) with a search, for numbers with linear relations.
 - [Continue in other packages](guide/graphs.md#use-the-graph-in-other-packages), for example to estimate the size of an
   effect with DoWhy.
-- [Use your own CI test](guide/advanced.md#your-own-ci-test), which can be any function.
+- [Use your own conditional independence test](guide/advanced.md#your-own-ci-test) (CI test), which can be any function.
 
 </div>
 </section>
@@ -187,8 +187,8 @@ The package also has the other algorithms of the paper: [`rsl_w`](code-reference
 > our methods generally outperform others, with the difference being more significant in larger graphs.
 
 [Section 9.2.4](https://www.jmlr.org/papers/v26/24-0384.html): 16 real-world graphs with 8 to 724 variables, simulated
-linear Gaussian data, compared with PC, FCI, CD-NOD, GRaSP, GES, fGES and SparseRC. The paper used an older version of
-the code.
+linear Gaussian data, compared with seven other algorithms. RSL~D~ is `rsl_d`, short for Recursive Structure Learning,
+for graphs without diamonds. The paper used an older version of the code.
 { .small }
 
 </div>
