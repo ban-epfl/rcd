@@ -121,7 +121,7 @@ class MarkovBoundarySearches:
 def _to_bits(variables: Sequence[int]) -> int:
     bits = 0
     for var in variables:
-        bits |= 1 << var
+        bits |= 1 << int(var)  # the integers of NumPy only have 64 bits
     return bits
 
 

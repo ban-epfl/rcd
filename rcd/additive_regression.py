@@ -56,12 +56,13 @@ class PreparedAdditiveRegression(PreparedCiTest):
 
         num_vars = len(variables)
         levels = np.log(0.5 / num_vars), np.log(1 / num_vars**2)
+        test = self.test  # with a reference to self, the memory would only be freed by the garbage collector
         self.searches = MarkovBoundarySearches(
-            lambda targets, variables: self.test.search_markov_boundaries(targets, variables, *levels)
+            lambda targets, variables: test.search_markov_boundaries(targets, variables, *levels)
         )
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
-        return self.log_p_values(x, [y], cond_set)[0] >= self.log_level
+        return bool(self.log_p_values(x, [y], cond_set)[0] >= self.log_level)
 
     def log_p_values(self, x: int, others: Sequence[int], cond_set: Sequence[int]) -> list[float]:
         """Return the logarithm of the p-value of ``x`` and each of the variables in ``others``, given ``cond_set``."""
@@ -155,7 +156,8 @@ def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarra
 
     - Its block of columns. Outliers and rare categories are not tested, but they can have effects. So the block starts
       with the columns that are tested, followed by the ones that are only conditioned on.
-    - What has to be predicted on each of the two scales, as combinations of the tested columns.
+    - What has to be predicted on each of the two scales, as combinations of the tested columns. For categories, both
+      scales are the same.
     - How many of these also have to be predicted by the curves of other variables.
     - The category of every sample, if the variable can form groups.
     """
@@ -173,7 +175,7 @@ def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarra
     block, num_tested = _orthogonalize(indicators, rare_indicators)
     # the F-test is not accurate for curves and rare categories, which are the last ones
     num_curve_responses = np.sum(indicators.sum(axis=0) >= 3 * np.sqrt(len(column)))
-    return block, np.array([np.eye(num_tested)] * 2), num_curve_responses, column
+    return block, np.eye(num_tested)[None], num_curve_responses, column
 
 
 def _expand(column: np.ndarray) -> np.ndarray:

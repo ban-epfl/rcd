@@ -3,16 +3,16 @@
 //! Every variable is a block of columns. The columns that are tested come first, followed by the ones that are only
 //! conditioned on. A test of X and Y given Z needs the covariances of their tested columns given all columns of Z.
 
-use std::array;
 use std::ops::Range;
 
 use multiversion::multiversion;
-use numpy::ndarray::{Array2, ArrayView2, s};
+use numpy::ndarray::{Array2, ArrayRef2, ArrayView2, Axis, s};
 use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray3};
 use pyo3::prelude::*;
 
 use crate::discrete::number;
 use crate::local_search::subtract_and_scale;
+use crate::products::{Part, kernels};
 use crate::{f_test, threads};
 
 /// Compare within groups of samples only if the groups have at least this many samples on average.
@@ -25,13 +25,18 @@ const MIN_PIVOT: f64 = 1e-6;
 /// Given columns with smaller pivots are combinations of others, and do not cost a degree of freedom.
 const MIN_NEW: f64 = 1e-4;
 
+/// Smaller matrices are not split, and products with fewer multiplications use simple loops.
+const MAX_SMALL: usize = 32;
+const MIN_LARGE_PRODUCT: usize = MAX_SMALL.pow(3);
+
 /// The sums within groups are computed for this many columns at once.
 const COLUMNS_AT_ONCE: usize = 8;
 
 struct Variable {
     columns: Range<usize>,
-    /// What has to be predicted, on each of the two scales. Every row is a combination of the tested columns.
-    responses: [Array2<f64>; 2],
+    /// What has to be predicted, on each of the two scales. Every row is a combination of the tested columns. There is
+    /// only one matrix if both scales are the same.
+    responses: Vec<Array2<f64>>,
     /// How many of these also have to be predicted by the curves of other variables.
     num_curve_responses: usize,
     /// The number of categories and the category of every sample, for variables that can form groups.
@@ -168,12 +173,14 @@ impl<'a> Conditional<'a> {
             }
         }
         self.dof -= num_groups as f64 - 1.0;
-        self.add(directions);
+        self.directions = directions;
+        self.update(0);
     }
 
     /// Condition on all columns of a variable.
     fn choose_block(&mut self, v: usize) {
         let start = self.starts[self.variables.iter().position(|&w| w == v).expect("it is one of the variables")];
+        let num_before = self.directions.len();
         for position in start..start + self.data.variables[v].columns.len() {
             let mut direction = self.covariances(self.columns[position]);
             let explained: f64 = self.directions.iter().map(|direction| direction[position].powi(2)).sum();
@@ -182,18 +189,26 @@ impl<'a> Conditional<'a> {
             if pivot > MIN_NEW {
                 self.dof -= 1.0;
             }
-            self.add(vec![direction]);
+            self.directions.push(direction);
         }
+        self.update(num_before);
     }
 
-    fn add(&mut self, directions: Vec<Vec<f64>>) {
+    /// Condition the covariances of the tested columns on the directions from number `first` on.
+    fn update(&mut self, first: usize) {
+        let directions = &self.directions[first..];
         for (position, covariances) in self.with_target.iter_mut().enumerate() {
-            subtract_and_scale(covariances, &directions, position, 1.0);
+            subtract_and_scale(covariances, directions, position, 1.0);
         }
         for (covariances, &start) in self.within.iter_mut().zip(&self.starts) {
-            subtract_products(covariances, &directions, start);
+            let size = covariances.nrows();
+            if directions.len() * size * size >= MIN_LARGE_PRODUCT {
+                let directions = Array2::from_shape_fn((directions.len(), size), |(i, a)| directions[i][start + a]);
+                *covariances -= &product(&directions.t(), &directions);
+            } else {
+                subtract_products(covariances, directions, start);
+            }
         }
-        self.directions.extend(directions);
     }
 
     /// The logarithms of the p-values of the target and some variables, given by their positions in `self.variables`.
@@ -226,23 +241,29 @@ struct Side<'a> {
     variable: &'a Variable,
     /// Cholesky factor of the covariance matrix of the tested columns.
     factor: Array2<f64>,
-    scales: [Responses; 2],
+    scales: Vec<Responses<'a>>,
 }
 
 /// The responses of a variable on one scale, given Z.
-struct Responses {
+struct Responses<'a> {
+    /// The combinations of the tested columns.
+    weights: &'a Array2<f64>,
     covariance: Array2<f64>,
     factor: Array2<f64>,
 }
 
 impl<'a> Side<'a> {
     fn new(variable: &'a Variable, covariance: &Array2<f64>) -> Self {
-        let scales = array::from_fn(|scale| {
-            let responses = &variable.responses[scale];
-            let covariance = product(responses, &product(responses, covariance).reversed_axes());
-            Responses { factor: cholesky(covariance.clone()), covariance }
-        });
-        Side { variable, factor: cholesky(covariance.clone()), scales }
+        let on_scale = |weights: &'a Array2<f64>| {
+            let covariance = product(weights, &product(weights, covariance).t());
+            Responses { weights, factor: cholesky_factor(&covariance), covariance }
+        };
+        let scales = variable.responses.iter().map(on_scale).collect();
+        Side { variable, factor: cholesky_factor(covariance), scales }
+    }
+
+    fn on_scale(&self, scale: usize) -> &Responses<'a> {
+        self.scales.get(scale).unwrap_or(&self.scales[0])
     }
 }
 
@@ -250,39 +271,50 @@ impl<'a> Side<'a> {
 /// questions: are their responses related, does the rest of the block of X help to predict the responses of Y, and does
 /// the rest of the block of Y help to predict the responses of X?
 fn log_p_value(x: &Side, y: &Side, cross: &Array2<f64>, dof: f64) -> f64 {
-    let cross_transposed = cross.t().to_owned();
     let on_scale = |scale: usize| {
-        let (x_responses, y_responses) = (&x.variable.responses[scale], &y.variable.responses[scale]);
+        let (x_responses, y_responses) = (x.on_scale(scale), y.on_scale(scale));
         // covariances of the responses of one side with the columns of the other one, and with its responses
-        let (from_y, from_x) = (product(x_responses, cross), product(y_responses, &cross_transposed));
-        let between = product(y_responses, &from_y.t().to_owned());
-        let (num_x, num_y) = (x_responses.nrows(), y_responses.nrows());
+        let (from_y, from_x) = (product(x_responses.weights, cross), product(y_responses.weights, &cross.t()));
+        let between = product(y_responses.weights, &from_y.t());
+        let (num_x, num_y) = (x_responses.weights.nrows(), y_responses.weights.nrows());
 
-        let y_given_x = unexplained(&y.scales[scale].covariance, &x.scales[scale].factor, between.clone());
-        let log_unexplained = log_determinant(&y_given_x, num_y) - log_determinant(&y.scales[scale].covariance, num_y);
+        let y_given_x = unexplained(&y_responses.covariance, &x_responses.factor, between.clone());
+        let log_unexplained = log_determinant(&cholesky_factor(&y_given_x)) - log_determinant(&y_responses.factor);
         let mut log_p_values = vec![f_test::log_p_value(log_unexplained, num_x, num_y, dof)];
 
-        let mut test_curves = |x: &Side, y: &Side, from_x: Array2<f64>, y_given_x: &Array2<f64>| {
-            let num_responses = x.scales[scale].covariance.nrows();
+        let mut test_curves = |x: &Side, y: &Side, from_x: Array2<f64>, between: Array2<f64>| {
+            let (x_responses, y_responses) = (x.on_scale(scale), y.on_scale(scale));
+            let num_responses = x_responses.weights.nrows();
             let num_more = x.variable.num_tested() - num_responses;
             let num_curves = y.variable.num_curve_responses;
             if num_more > 0 && num_curves > 0 {
-                let y_given_all = unexplained(&y.scales[scale].covariance, &x.factor, from_x);
-                let change = log_determinant(&y_given_all, num_curves) - log_determinant(y_given_x, num_curves);
-                log_p_values.push(f_test::log_p_value(change, num_more, num_curves, dof - num_responses as f64));
+                let given_responses = unexplained(&y_responses.covariance, &x_responses.factor, between);
+                let given_all = unexplained(&y_responses.covariance, &x.factor, from_x);
+                let first = |covariance: Array2<f64>| covariance.slice(s![..num_curves, ..num_curves]).to_owned();
+                let [before, after] =
+                    [given_responses, given_all].map(|c| log_determinant(&cholesky_factor(&first(c))));
+                let dof = dof - num_responses as f64;
+                log_p_values.push(f_test::log_p_value(after - before, num_more, num_curves, dof));
             }
         };
-        test_curves(x, y, from_x, &y_given_x);
-        let x_given_y = unexplained(&x.scales[scale].covariance, &y.scales[scale].factor, between.t().to_owned());
-        test_curves(y, x, from_y, &x_given_y);
+        let between_transposed = between.t().to_owned();
+        test_curves(x, y, from_x, between);
+        test_curves(y, x, from_y, between_transposed);
         f_test::combine(&log_p_values)
     };
-    on_scale(0).max(on_scale(1))
+    (0..x.scales.len().max(y.scales.len())).map(on_scale).fold(f64::NEG_INFINITY, f64::max)
 }
 
-/// The matrix product, which is faster for small matrices than the one of `ndarray`.
-fn product(a: &Array2<f64>, b: &Array2<f64>) -> Array2<f64> {
+/// The matrix product.
+fn product(a: &ArrayRef2<f64>, b: &ArrayRef2<f64>) -> Array2<f64> {
     let mut product = Array2::zeros((a.nrows(), b.ncols()));
+    if a.len() * b.ncols() >= MIN_LARGE_PRODUCT {
+        let part = |matrix: &mut Array2<f64>| Part::all(matrix.as_mut_ptr(), matrix.nrows(), matrix.ncols());
+        let (mut left, mut right) = (a.t().as_standard_layout().into_owned(), b.as_standard_layout().into_owned());
+        // SAFETY: only this thread uses these matrices
+        unsafe { kernels()[0].add_product(part(&mut product), 1.0, part(&mut left), part(&mut right)) };
+        return product;
+    }
     for (mut row, weights) in product.rows_mut().into_iter().zip(a.rows()) {
         for (weight, b) in weights.iter().zip(b.rows()) {
             row.scaled_add(*weight, &b);
@@ -291,32 +323,61 @@ fn product(a: &Array2<f64>, b: &Array2<f64>) -> Array2<f64> {
     product
 }
 
-fn cholesky(mut matrix: Array2<f64>) -> Array2<f64> {
-    for i in 0..matrix.nrows() {
+/// Turns the lower triangle of a covariance matrix into its Cholesky factor. The upper triangle has no meaning.
+fn cholesky(matrix: &mut ArrayRef2<f64>) {
+    let size = matrix.nrows();
+    if size > MAX_SMALL {
+        let half = size / 2;
+        let (mut above, mut below) = matrix.view_mut().split_at(Axis(0), half);
+        let mut first = above.slice_mut(s![.., ..half]);
+        cholesky(&mut first);
+        let (mut left, mut rest) = below.view_mut().split_at(Axis(1), half);
+        solve(&first, &mut left);
+        rest -= &product(&left, &left.t());
+        return cholesky(&mut rest);
+    }
+    for i in 0..size {
         for j in 0..=i {
             let explained: f64 = (0..j).map(|k| matrix[[i, k]] * matrix[[j, k]]).sum();
             let rest = matrix[[i, j]] - explained;
             matrix[[i, j]] = if i == j { rest.max(0.0).sqrt().max(MIN_PIVOT) } else { rest / matrix[[j, j]] };
         }
     }
-    matrix
+}
+
+/// Multiply `rows` with the inverse of the transposed Cholesky factor from the right.
+fn solve(factor: &ArrayRef2<f64>, rows: &mut ArrayRef2<f64>) {
+    let size = factor.nrows();
+    if size > MAX_SMALL {
+        let half = size / 2;
+        let (mut left, mut right) = rows.view_mut().split_at(Axis(1), half);
+        solve(&factor.slice(s![..half, ..half]), &mut left);
+        right -= &product(&left, &factor.slice(s![half.., ..half]).t());
+        return solve(&factor.slice(s![half.., half..]), &mut right);
+    }
+    for mut row in rows.rows_mut() {
+        for j in 0..size {
+            let explained: f64 = (0..j).map(|k| factor[[j, k]] * row[k]).sum();
+            row[j] = (row[j] - explained) / factor[[j, j]];
+        }
+    }
+}
+
+fn cholesky_factor(covariance: &Array2<f64>) -> Array2<f64> {
+    let mut factor = covariance.clone();
+    cholesky(&mut factor);
+    factor
 }
 
 /// The covariance matrix of the responses given the predictors. `factor` is the Cholesky factor of the covariance matrix
 /// of the predictors, and `cross` has one row per response and one column per predictor.
 fn unexplained(covariance: &Array2<f64>, factor: &Array2<f64>, mut cross: Array2<f64>) -> Array2<f64> {
-    for mut row in cross.rows_mut() {
-        for j in 0..row.len() {
-            let explained: f64 = (0..j).map(|k| factor[[j, k]] * row[k]).sum();
-            row[j] = (row[j] - explained) / factor[[j, j]];
-        }
-    }
-    covariance - product(&cross, &cross.t().to_owned())
+    solve(factor, &mut cross);
+    covariance - product(&cross, &cross.t())
 }
 
-/// The logarithm of the determinant of the first `size` rows and columns.
-fn log_determinant(matrix: &Array2<f64>, size: usize) -> f64 {
-    let factor = cholesky(matrix.slice(s![..size, ..size]).to_owned());
+/// The logarithm of the determinant of a covariance matrix, given its Cholesky factor.
+fn log_determinant(factor: &Array2<f64>) -> f64 {
     2.0 * factor.diag().iter().map(|pivot| pivot.ln()).sum::<f64>()
 }
 
@@ -390,7 +451,7 @@ impl AdditiveRegression {
 #[pymethods]
 impl AdditiveRegression {
     /// `columns` has one ROW for each column of the blocks, with mean 0 and variance 1. `corr` is the correlation matrix.
-    /// Each of `variables` has the number of columns in its block, the responses on both scales with one row per
+    /// Each of `variables` has the number of columns in its block, the responses on each scale with one row per
     /// response, the number of responses for the curves of other variables, and its categories.
     #[new]
     fn new(columns: Py<PyArray2<f64>>, corr: Py<PyArray2<f64>>, variables: Vec<PreparedVariable>) -> Self {
@@ -401,7 +462,7 @@ impl AdditiveRegression {
             let codes = categories.map(|codes| codes.as_array().iter().map(|&code| code as usize).collect::<Vec<_>>());
             Variable {
                 columns: start..end,
-                responses: array::from_fn(|scale| responses.as_array().slice(s![scale, .., ..]).to_owned()),
+                responses: responses.as_array().outer_iter().map(|weights| weights.to_owned()).collect(),
                 num_curve_responses,
                 categories: codes.map(|codes| (codes.iter().max().map_or(0, |largest| largest + 1), codes)),
             }
