@@ -50,8 +50,9 @@
   data are Gaussian variables that were divided into a few categories. Pass `compute_mb_gaussian` for these.
 - The tests for discrete data and `compute_mb_discrete` raise a `ValueError` if values are missing. Before, they silently
   treated missing values as one more category, which can add false edges.
-- If a column has the same value in all rows, `fisher_z` and `pearsonr` raise a `ValueError` with its name when an
-  algorithm uses them. Before, this was a `LinAlgError`.
+- With `fisher_z` and `pearsonr`, the algorithms raise a `ValueError` with the name of the column if it has the same value
+  in all rows, infinite values, or something other than numbers. Before, the message did not say what was wrong. A
+  pandas `Categorical` that contains numbers worked before, and now has to be converted to a numeric type.
 - `power_divergence` can also be used with a `lambda_` between -1 and 0 when a table has an empty cell.
 - `rsl_d`, `rsl_w`, `marvel` and `l_marvel` raise a `ValueError` if the Markov boundary matrix is not symmetric.
 - The recursive learners keep the Markov boundaries as sets, in `markov_boundaries` instead of `markov_boundary_matrix`.

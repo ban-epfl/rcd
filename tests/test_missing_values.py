@@ -45,11 +45,13 @@ def test_estimate_is_the_maximum_of_the_likelihood():
 
 
 def test_number_of_samples_is_that_of_the_worst_pair():
-    data = remove_at_random(np.ones((50, 6)), 0.3, np.random.default_rng(0))
+    rng = np.random.default_rng(0)
+    complete = rng.normal(size=(50, 6))
+    data = remove_at_random(complete, 0.3, rng)
     present = ~np.isnan(data)
     pairs = [(present[:, i] & present[:, j]).sum() for i in range(6) for j in range(i)]
     assert count_samples(data) == min(pairs) < np.mean(pairs)
-    assert count_samples(np.ones((50, 6))) == 50
+    assert count_samples(complete) == 50
 
 
 @pytest.mark.parametrize("ci_test", [fisher_z, pearsonr])
@@ -116,27 +118,39 @@ def test_linearly_dependent_variables():
     np.testing.assert_allclose(correlation_matrix(data), expected, atol=0.05)
 
 
-def test_clear_errors():
+def test_iterations_are_limited(monkeypatch):
     rng = np.random.default_rng(0)
-    data = remove_at_random(rng.normal(size=(100, 4)), 0.1, rng)
+    data = remove_at_random(rng.normal(size=(100, 1)) + rng.normal(size=(100, 6)), 0.2, rng)
+    expected = correlation_matrix(data)
+    monkeypatch.setattr("rcd.missing_values.MAX_ITERATIONS", 3)
+    assert 1e-3 < np.abs(correlation_matrix(data) - expected).max() < 0.1
+
+
+def test_needs_more_samples_than_variables():
+    rng = np.random.default_rng(0)
+    data = remove_at_random(rng.normal(size=(20, 20)), 0.05, rng)
     with pytest.raises(ValueError, match="more samples than variables"):
-        rsl_d.learn_and_get_skeleton(fisher_z, np.full((4, 4), np.nan))
-    data[:50, 1] = data[50:, 3] = np.nan
-    with pytest.raises(ValueError, match="Only 0 rows have a value in both column 1 and column 3"):
         rsl_d.learn_and_get_skeleton(fisher_z, data)
 
 
-@pytest.mark.parametrize("ci_test", [fisher_z, pearsonr])
-@pytest.mark.parametrize("dtype", ["float", "Float64"])
+@pytest.mark.parametrize("use", [partial(rsl_d.learn_and_get_skeleton, fisher_z), compute_mb_gaussian_local])
+@pytest.mark.parametrize("dtype", ["float", "Float64", "object"])
 @pytest.mark.parametrize("share", [0, 0.1])
-def test_same_value_in_all_rows(ci_test, dtype, share):
+def test_errors_name_the_column(use, dtype, share):
     rng = np.random.default_rng(0)
-    data = pd.DataFrame(rng.normal(size=(100, 3)), columns=["age", "country", "weight"])
+    data = pd.DataFrame(rng.normal(size=(100, 3)), columns=["age", "city", "weight"])
     data = data.mask(rng.random(data.shape) < share).astype(dtype)
-    rsl_d.learn_and_get_skeleton(ci_test, data)
-    data["country"] = data["country"].where(data["country"].isna(), 0.1)
-    with pytest.raises(ValueError, match="Column 'country' has the same value in all rows"):
-        rsl_d.learn_and_get_skeleton(ci_test, data)
+    use(data)
+
+    with pytest.raises(ValueError, match="Column 'city' does not consist of numbers"):
+        use(data.assign(city=["Geneva", "Zurich"] * 50))
+    with pytest.raises(ValueError, match="Column 'city' has infinite values"):
+        use(data.assign(city=data["city"].replace(data["city"].min(), -np.inf)))
+    with pytest.raises(ValueError, match="Column 'city' has the same value in all rows"):
+        use(data.assign(city=data["city"].where(data["city"].isna(), 0.1)))
+    first_half = data.index < 50
+    with pytest.raises(ValueError, match="Only 0 rows have a value in both column 'age' and column 'city'"):
+        use(data.assign(age=data["age"].where(first_half), city=data["city"].where(~first_half)))
 
 
 def test_other_ci_tests_reject_missing_values():
@@ -162,6 +176,8 @@ def test_own_ci_test_with_missing_values():
     data = remove_at_random(np.column_stack([x, x + y, x + y + z]), 0.1, rng)
     with pytest.raises(ValueError, match="find_markov_boundary_matrix_fun"):
         rsl_d.learn_and_get_skeleton(own_test, data)
+    with pytest.raises(ValueError, match="Column 1 has the same value in all rows"):
+        rsl_d.learn_and_get_skeleton(own_test, np.column_stack([x, np.ones(500), y]))
     skeleton = rsl_d.learn_and_get_skeleton(own_test, data, compute_mb_gaussian)
     assert set(skeleton.edges) == {(0, 1), (1, 2)}
     assert type(prepare_ci_test(own_test, data)) is PreparedCiTest

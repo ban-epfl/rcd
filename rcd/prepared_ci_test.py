@@ -21,7 +21,7 @@ from rcd.markov_boundaries import (
     markov_boundaries_gaussian,
     min_inflation_to_search,
 )
-from rcd.missing_values import reject_missing_values
+from rcd.missing_values import count_samples, reject_missing_values
 from rcd.utilities.utils import CiTest, sanitize_data
 
 
@@ -96,6 +96,7 @@ class PreparedCiTest:
         """The correlation matrix of all variables, from which the default Markov boundaries are computed."""
 
         reject_missing_values(self.data, "If your CI test can, too, pass a find_markov_boundary_matrix_fun.")
+        count_samples(self.data)  # raises an error if a column cannot be used
         return correlation_matrix(self.data)
 
     @cached_property

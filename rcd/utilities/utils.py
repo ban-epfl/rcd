@@ -122,11 +122,10 @@ def compute_mb_gaussian(data: np.ndarray | pd.DataFrame, sig_level: float | None
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
     num_samples, num_vars = count_samples(data), data.shape[1]
     if sig_level is None:
         sig_level = 1 / num_vars**2
-    return total_conditioning_gaussian(correlation_matrix(data), num_samples, sig_level)
+    return total_conditioning_gaussian(correlation_matrix(sanitize_data(data)), num_samples, sig_level)
 
 
 def compute_mb_gaussian_local(
@@ -148,9 +147,9 @@ def compute_mb_gaussian_local(
         Significance level to keep a variable. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
-    corr = correlation_matrix(data)
-    return local_search_gaussian(corr, local_search_critical_values(corr, count_samples(data), add_level, keep_level))
+    num_samples = count_samples(data)
+    corr = correlation_matrix(sanitize_data(data))
+    return local_search_gaussian(corr, local_search_critical_values(corr, num_samples, add_level, keep_level))
 
 
 def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
@@ -170,6 +169,5 @@ def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
-    reject_missing_values(data)
+    reject_missing_values(sanitize_data(data))
     return symmetric_matrix(discrete_boundary_search(number_values(data), sig_level).find_all())
