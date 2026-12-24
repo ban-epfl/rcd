@@ -18,7 +18,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 from numpy.polynomial.legendre import legvander
-from scipy.special import fdtrc, ndtri
+from scipy.special import digamma, fdtrc, ndtri
 from scipy.stats import rankdata
 
 from rcd import _core
@@ -99,27 +99,27 @@ class PreparedAdditiveRegression(PreparedCiTest):
         A variable is a few columns of its block here, and the columns of all variables together are treated as normal.
         This score is the same for all graphs of a CPDAG, like the one for ``fisher_z``. The score of a regression on
         the parents is not. It prefers one direction of every edge, and often the wrong one if the noise does not simply
-        add to the effects. With few samples, noise increases the likelihood by more than 1 for each parameter, so we
-        count more parameters.
+        add to the effects. Instead of the number of parameters, we return by how much the likelihood increases on
+        average if there is no effect. With few samples, that is more than 1 for each parameter.
         """
 
         corr, own, num_samples = self.block_corr, self.score_columns[var], len(self.data)
         given = np.concatenate([np.arange(0), *(self.score_columns[parent] for parent in parents)])
         inverse_factor = np.linalg.inv(np.linalg.cholesky(corr[np.ix_(given, given)]))
-        gains = []
-        for candidate in candidates:
+        gains = np.full((2, len(candidates)), np.nan)
+        for i, candidate in enumerate(candidates):
             columns = np.concatenate([own, self.score_columns[candidate]])
+            if SAMPLES_PER_COLUMN * (len(given) + len(columns)) > num_samples:
+                continue
             explained = inverse_factor @ corr[np.ix_(given, columns)]
             rest = corr[np.ix_(columns, columns)] - explained.T @ explained
             parts = rest, rest[: len(own), : len(own)], rest[len(own) :, len(own) :]
             together, var_alone, candidate_alone = (np.linalg.slogdet(part)[1] for part in parts)
-            log_likelihood = num_samples * (var_alone + candidate_alone - together)
-            num_involved = len(given) + len(columns)
-            if SAMPLES_PER_COLUMN * num_involved > num_samples:
-                log_likelihood = np.nan
-            num_parameters = len(own) * (len(columns) - len(own)) * num_samples / max(num_samples - num_involved, 1)
-            gains.append((log_likelihood, num_parameters))
-        return np.reshape(gains, (-1, 2)).T
+            # the mean of Wilks' lambda on a log scale
+            dof = num_samples - 1 - len(given) - np.arange(len(columns) - len(own))
+            means = digamma(dof / 2) - digamma((dof - len(own)) / 2)
+            gains[:, i] = num_samples * np.array([var_alone + candidate_alone - together, means.sum()])
+        return gains
 
 
 def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:

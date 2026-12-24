@@ -7,7 +7,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
+from scipy import special, stats
 
 from ground_truth import random_graphs
 from rcd import marvel, rol_hc, rsl_d, rsl_w
@@ -77,7 +77,8 @@ def additive_fit(data, var, parents):
     blocks = (blocks - blocks.mean(axis=0)) / blocks.std(axis=0)
     given = blocks[:, parents].reshape(len(data), -1)
     residuals = blocks[:, var] - given @ np.linalg.lstsq(given, blocks[:, var])[0]
-    num_parameters = sum(16 * len(data) / (len(data) - 4 * (k + 1)) for k in range(1, len(parents) + 1))
+    dof = len(data) - 1 - np.arange(4 * len(parents))
+    num_parameters = len(data) * (special.digamma(dof / 2) - special.digamma(dof / 2 - 2)).sum()
     return np.array([-len(data) * np.linalg.slogdet(np.cov(residuals.T))[1], num_parameters])
 
 
@@ -379,15 +380,33 @@ def test_linearly_dependent_variables():
     assert nx.is_directed_acyclic_graph(prepare_ci_test(fisher_z, data).improve_directions(dag))
 
 
-def test_score_of_additive_regression_does_not_prefer_a_direction():
-    """CI tests cannot tell these directions apart, although the effects are not linear and the noise is skewed."""
+def test_score_of_additive_regression_is_the_same_for_equivalent_graphs():
+    """The effects are not linear and the noise is skewed, but CI tests cannot tell these directions apart."""
 
     rng = np.random.default_rng(2308)
     x, noise = rng.exponential(size=(2, 1000))
-    data = pd.DataFrame({"x": x, "y": np.sqrt(x) + noise, "z": np.where(x > 1, "a", rng.choice(list("bcd"), 1000))})
+    z = np.where(x > 1, "a", rng.choice(list("bcdefghi"), 1000))
+    z[:36] = np.repeat(list("xyz"), 12)  # rare
+    data = pd.DataFrame({"x": x, "y": np.where(np.sqrt(x) + noise > 2, "yes", "no"), "z": z})
     prepared = prepare_ci_test(additive_regression, data)
-    for a, b in combinations(range(3), 2):
-        assert prepared._parent_gains(a, [], [b]) == pytest.approx(prepared._parent_gains(b, [], [a]))
+    # values, normal scores, ranks and a U-shape. For categories all but the first, where the rare ones count as one
+    assert [len(columns) for columns in prepared.score_columns] == [4, 1, 9]
+
+    gain = prepared._parent_gains
+    scores = [gain(b, [], [a]) + gain(c, [], [a]) + gain(c, [a], [b]) for a, b, c in permutations(range(3))]
+    assert scores == pytest.approx(np.array([scores[0]] * 6))
+
+
+def test_score_of_additive_regression_without_effects():
+    """Then the number of parameters is by how much the likelihood increases on average."""
+
+    rng = np.random.default_rng(2308)
+    gains = []
+    for _ in range(300):
+        data = pd.DataFrame(rng.normal(size=(100, 3))).assign(category=rng.choice(list("abcdefgh"), 100))
+        gains.append(prepare_ci_test(additive_regression, data)._parent_gains(0, [1, 2], [3])[:, 0])
+    (log_likelihood, num_parameters), errors = np.mean(gains, axis=0), stats.sem(gains, axis=0)
+    assert abs(log_likelihood - num_parameters) < 3 * errors[0]
 
 
 def test_additive_regression_needs_five_samples_per_column():
