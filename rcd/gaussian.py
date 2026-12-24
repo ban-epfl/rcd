@@ -14,7 +14,7 @@ import pandas as pd
 
 from rcd import _core
 from rcd.linear_algebra import correlation_matrix
-from rcd.markov_boundaries import fisher_z_critical_value, markov_boundaries_gaussian
+from rcd.markov_boundaries import fisher_z_critical_value, local_search_gaussian, markov_boundaries_gaussian
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -36,16 +36,24 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         Number of samples for the tests that find Markov boundaries, see ``rcd.missing_values.count_samples``.
     critical : np.ndarray
         Entry ``k`` is the largest absolute partial correlation given ``k`` variables that counts as independent.
+    local_search : bool
+        Whether to find Markov boundaries by a local search even if there are enough samples for total conditioning.
     """
 
     always_finds_smallest = False
 
     def __init__(
-        self, ci_test: CiTest, data: np.ndarray | pd.DataFrame, num_samples: int, critical: np.ndarray
+        self,
+        ci_test: CiTest,
+        data: np.ndarray | pd.DataFrame,
+        num_samples: int,
+        critical: np.ndarray,
+        local_search: bool = False,
     ) -> None:
         super().__init__(ci_test, data)
         self.num_samples = num_samples
         self.critical = critical
+        self.local_search = local_search
         self.corr = correlation_matrix(self.data)
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
@@ -71,6 +79,8 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
         corr = self.corr
         if variables != range(num_vars):  # otherwise do not copy the matrix, because it can take many GB
             corr = corr[np.ix_(variables, variables)]
+        if self.local_search:
+            return local_search_gaussian(corr, self.num_samples, add_level=0.5 / num_vars, keep_level=1 / num_vars**2)
         return markov_boundaries_gaussian(corr, self.num_samples, num_vars)
 
     def find_markov_boundaries_along(self, order: list[int]) -> list[list[int]]:
@@ -103,11 +113,12 @@ class PreparedPartialCorrelationTest(PreparedCiTest):
     def _inverse_factor(self, order: list[int]) -> np.ndarray | None:
         """Return the inverse of the Cholesky factor of the correlation matrix, with the variables in reverse order.
 
-        Returns ``None`` if some variables are almost linearly dependent.
+        Returns ``None`` if some variables are almost linearly dependent, or if there is no total conditioning, which is
+        the only thing that the factor is for.
         """
 
         num_vars = self.data.shape[1]
-        if self.num_samples <= num_vars + 1:
+        if self.local_search or self.num_samples <= num_vars + 1:
             return None
         reverse = order[::-1]
         # The limit is lower than MAX_INFLATION, because ROL-HC updates the factor many times, and every update adds
