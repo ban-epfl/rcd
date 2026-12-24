@@ -46,7 +46,7 @@ impl Strata {
 }
 
 /// Number the different `codes` in the order in which they occur. Returns the numbers and how many there are.
-fn number(codes: impl ExactSizeIterator<Item = usize>, num_codes: usize) -> (Vec<u32>, usize) {
+pub fn number(codes: impl ExactSizeIterator<Item = usize>, num_codes: usize) -> (Vec<u32>, usize) {
     let mut num = 0;
     let mut next = || {
         num += 1;

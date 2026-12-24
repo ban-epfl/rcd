@@ -17,10 +17,12 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 from numpy.polynomial.legendre import legvander
-from scipy.sparse import csr_array
-from scipy.special import betaln, fdtrc, ndtri
+from scipy.special import fdtrc, ndtri
 from scipy.stats import rankdata
 
+from rcd import _core
+from rcd.linear_algebra import correlation_matrix
+from rcd.markov_boundaries import MarkovBoundarySearches
 from rcd.prepared_ci_test import PreparedCiTest
 from rcd.utilities.utils import CiTest
 
@@ -28,10 +30,7 @@ MAX_CATEGORIES = 6
 """Numbers with at most this many different values can be codes for categories, and are used to form groups."""
 
 MIN_GROUP_SIZE = 5
-"""Compare within groups of samples only if the groups have at least this many samples on average."""
-
-MAX_ROUNDS = 5
-"""Maximum number of times that the search for a Markov boundary adds and then removes variables."""
+"""Groups of samples need at least this many samples on average. The same number is in `src/additive_regression.rs`."""
 
 CURVE_LEVEL = 0.01
 """Significance level of ``find_curve``, for all pairs of variables together."""
@@ -44,131 +43,39 @@ class PreparedAdditiveRegression(PreparedCiTest):
         super().__init__(ci_test, data)
         self.log_level = np.log(significance_level)
 
-        blocks = []
-        # what has to be predicted, as combinations of the columns of a block, on each of the two scales
-        self.responses = []
-        # how many of these also have to be predicted by the curves of other variables
-        self.num_curve_responses = []
-        # the category of every sample, for the variables that can form groups
-        self.categories = {}
-        for v, column in enumerate(read_columns(data)):
-            # Outliers and rare categories are not tested, but they can have effects. So a block starts with the columns
-            # that are tested, followed by the ones that are only conditioned on.
-            if is_number(column):
-                columns, only_given = _expand(column), _standardize(column)[:, None]
-                values, codes = np.unique(column, return_inverse=True)
-                if len(values) <= MAX_CATEGORIES:
-                    self.categories[v] = codes
-                    only_given = np.eye(len(values))[codes]
-                block, num_tested = _orthogonalize(columns, only_given)
-                self.responses.append((columns[:, :2].T @ block[:, :num_tested])[:, :, None])
-                self.num_curve_responses.append(1)
-            else:
-                indicators, rare_indicators = _indicators(column)
-                block, num_tested = _orthogonalize(indicators, rare_indicators)
-                self.responses.append(np.array([np.eye(num_tested)] * 2))
-                # the F-test is not accurate for curves and rare categories, which are the last ones
-                self.num_curve_responses.append(np.sum(indicators.sum(axis=0) >= 3 * np.sqrt(len(column))))
-                self.categories[v] = column
-            blocks.append(block)
+        blocks, variables = [], []
+        for column in read_columns(data):
+            block, *description = _prepare(column)
+            blocks.append(block.T)
+            variables.append((len(block.T), *description))
+        columns = np.concatenate(blocks, out=np.empty((sum(map(len, blocks)), len(data))))
+        corr = correlation_matrix(columns.T)
+        # this keeps the matrix invertible if variables determine each other
+        corr[np.diag_indices(len(corr))] += 1e-9
+        self.test = _core.AdditiveRegression(columns, corr, variables)
 
-        self.columns = np.hstack(blocks)
-        # the small constant keeps the matrix invertible if variables determine each other
-        self.corr = self.columns.T @ self.columns / len(self.columns) + 1e-9 * np.eye(self.columns.shape[1])
-        self.blocks = _number_columns([block.shape[1] for block in blocks])
-        self.tested_blocks = [block[: response.shape[1]] for block, response in zip(self.blocks, self.responses)]
+        num_vars = len(variables)
+        levels = np.log(0.5 / num_vars), np.log(1 / num_vars**2)
+        test = self.test  # with a reference to self, the memory would only be freed by the garbage collector
+        self.searches = MarkovBoundarySearches(
+            lambda targets, variables: test.search_markov_boundaries(targets, variables, *levels)
+        )
 
     def is_independent(self, x: int, y: int, cond_set: list[int]) -> bool:
         return bool(self.log_p_values(x, [y], cond_set)[0] >= self.log_level)
 
-    def log_p_values(self, x: int, others: Sequence[int], cond_set: Sequence[int]) -> np.ndarray:
+    def log_p_values(self, x: int, others: Sequence[int], cond_set: Sequence[int]) -> list[float]:
         """Return the logarithm of the p-value of ``x`` and each of the variables in ``others``, given ``cond_set``."""
 
-        blocks = [self.tested_blocks[v] for v in [x, *others]]
-        groups = self._groups([v for v in cond_set if v in self.categories])
-        if groups is None:
-            corr, num_given = self.corr, 0
-            blocks += [self.blocks[v] for v in cond_set]
-        else:
-            blocks += [self.blocks[v] for v in cond_set if v not in self.categories]
-            corr, blocks = self._subtract_group_means(groups, blocks)
-            num_given = groups.max()
-
-        x_block, other_blocks = blocks[0], blocks[1 : len(others) + 1]
-        given = np.concatenate([*blocks[len(others) + 1 :], np.empty(0, dtype=int)])
-        cholesky = np.linalg.cholesky(corr[np.ix_(given, given)])
-        whitening = np.linalg.inv(cholesky)
-        # columns that are combinations of others do not count
-        dof = len(self.columns) - 1 - num_given - np.sum(np.diag(cholesky) > 1e-4)
-        log_p_values = np.zeros(len(others))
-
-        # variables whose blocks have the same shape are tested at once
-        shapes = [(*self.responses[v].shape, self.num_curve_responses[v]) for v in others]
-        for shape in set(shapes):
-            same = [i for i in range(len(others)) if shapes[i] == shape]
-            pairs = np.array([[*x_block, *other_blocks[i]] for i in same])
-            explained = whitening @ corr[given[:, None], pairs[:, None, :]]
-            cov = corr[pairs[:, :, None], pairs[:, None, :]] - explained.swapaxes(1, 2) @ explained
-            y_responses = np.stack([self.responses[others[i]] for i in same], axis=1)
-            num_curve_responses = self.num_curve_responses[x], shape[-1]
-            log_p_values[same] = _log_p_value(
-                cov, self.responses[x][:, None], y_responses, num_curve_responses, dof
-            ).max(axis=0)
-        return log_p_values
-
-    def _groups(self, variables: list[int]) -> np.ndarray | None:
-        """Number the samples by their combination of categories, if the combinations occur often enough.
-
-        For fewer than two variables this returns ``None``, because their blocks already tell the groups apart.
-        """
-
-        if len(variables) < 2:
-            return None
-        groups = np.zeros(len(self.columns), dtype=int)
-        for v in variables:
-            groups = pd.factorize(groups * (self.categories[v].max() + 1) + self.categories[v])[0]
-        return groups if (groups.max() + 1) * MIN_GROUP_SIZE <= len(groups) else None
-
-    def _subtract_group_means(
-        self, groups: np.ndarray, blocks: list[np.ndarray]
-    ) -> tuple[np.ndarray, list[np.ndarray]]:
-        """Return the correlations of the columns in ``blocks`` within groups, and the blocks with new column numbers.
-
-        This is the same as conditioning on one indicator per group.
-        """
-
-        used, num_samples = np.concatenate(blocks), len(groups)
-        indicators = csr_array((np.ones(num_samples), groups, np.arange(num_samples + 1)))
-        sums = indicators.T @ self.columns[:, used] / np.sqrt(num_samples * np.bincount(groups))[:, None]
-        corr = self.corr[np.ix_(used, used)] - sums.T @ sums
-        return corr, _number_columns([len(block) for block in blocks])
+        return self.test.log_p_values(x, others, cond_set)
 
     def find_markov_boundaries(self, variables: Sequence[int]) -> np.ndarray:
         """Search for each Markov boundary by the rules of ``compute_mb_gaussian_local``, but with this test."""
 
-        matrix = np.array([np.isin(variables, self._search_markov_boundary(x, variables)) for x in variables])
-        return matrix | matrix.T
+        return self.searches.find_all(variables)
 
-    def _search_markov_boundary(self, x: int, variables: Sequence[int]) -> list[int]:
-        num_vars = len(self.blocks)
-        log_add_level, log_keep_level = np.log(0.5 / num_vars), np.log(1 / num_vars**2)
-
-        boundary = []
-        for _ in range(MAX_ROUNDS):
-            previous = set(boundary)
-            while candidates := [v for v in variables if v != x and v not in boundary]:
-                log_p_values = self.log_p_values(x, candidates, boundary)
-                if log_p_values.min() >= log_add_level:
-                    break
-                boundary.append(candidates[np.argmin(log_p_values)])
-            while boundary:
-                log_p_values = [self.log_p_values(x, [v], [w for w in boundary if w != v])[0] for v in boundary]
-                if max(log_p_values) < log_keep_level:
-                    break
-                boundary.pop(np.argmax(log_p_values))
-            if set(boundary) == previous:
-                break
-        return boundary
+    def find_markov_boundary(self, x: int, variables: Sequence[int]) -> list[int]:
+        return self.searches.find_one(x, variables)
 
 
 def read_columns(data: np.ndarray | pd.DataFrame) -> list[np.ndarray]:
@@ -247,10 +154,31 @@ def find_curve(columns: list[np.ndarray]) -> tuple[int, int] | None:
     return curve
 
 
-def _number_columns(lengths: list[int]) -> list[np.ndarray]:
-    """Return the column numbers of each block, for blocks that follow each other."""
+def _prepare(column: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, np.ndarray | None]:
+    """Return what the test needs to know about a variable.
 
-    return np.split(np.arange(sum(lengths)), np.cumsum(lengths)[:-1])
+    - Its block of columns. Outliers and rare categories are not tested, but they can have effects. So the block starts
+      with the columns that are tested, followed by the ones that are only conditioned on.
+    - What has to be predicted on each of the two scales, as combinations of the tested columns. For categories, both
+      scales are the same.
+    - How many of these also have to be predicted by the curves of other variables.
+    - The category of every sample, if the variable can form groups.
+    """
+
+    if is_number(column):
+        columns, only_given, categories = _expand(column), _standardize(column)[:, None], None
+        values, codes = np.unique(column, return_inverse=True)
+        if len(values) <= MAX_CATEGORIES:
+            categories = codes
+            only_given = np.eye(len(values))[codes]
+        block, num_tested = _orthogonalize(columns, only_given)
+        return block, (columns[:, :2].T @ block[:, :num_tested])[:, None, :], 1, categories
+
+    indicators, rare_indicators = _indicators(column)
+    block, num_tested = _orthogonalize(indicators, rare_indicators)
+    # the F-test is not accurate for curves and rare categories, which are the last ones
+    num_curve_responses = np.sum(indicators.sum(axis=0) >= 3 * np.sqrt(len(column)))
+    return block, np.eye(num_tested)[None], num_curve_responses, column
 
 
 def _expand(column: np.ndarray) -> np.ndarray:
@@ -334,94 +262,10 @@ def _orthogonalize(columns: np.ndarray, *more_columns: np.ndarray) -> tuple[np.n
     kept = np.arange(r.shape[1])
     while True:
         rotation, r_kept = np.linalg.qr(r[:, kept])
-        is_new = np.abs(np.diag(r_kept)) > 1e-9 * np.sqrt(num_samples)
+        # After a column with a small rest of size e, the next rests have rounding errors of about 1e-16 / e. These must
+        # not count as new, which a smaller limit than this would allow.
+        is_new = np.abs(np.diag(r_kept)) > 1e-7 * np.sqrt(num_samples)
         if is_new.all():
             return q @ rotation * np.sqrt(num_samples), np.sum(kept < columns.shape[1])
         # the result for the columns after the first one that is not new is arbitrary, so they have to wait
         kept = np.delete(kept, np.argmin(is_new))
-
-
-def _log_p_value(
-    cov: np.ndarray,
-    x_responses: np.ndarray,
-    y_responses: np.ndarray,
-    num_curve_responses: tuple[int, int],
-    dof: int,
-) -> np.ndarray:
-    """Return the logarithm of the p-value for a stack of covariance matrices of the block of X, then the block of Y.
-
-    There are three questions: are the responses of X and Y related, does the rest of the block of X help to predict the
-    responses of Y, and does the rest of the block of Y help to predict the responses of X?
-    """
-
-    num_x, num_x_responses = x_responses.shape[-2:]
-    num_y, num_y_responses = y_responses.shape[-2:]
-    cov_x, cov_y, cov_xy = cov[:, :num_x, :num_x], cov[:, num_x:, num_x:], cov[:, :num_x, num_x:]
-    cov_yx = cov_xy.swapaxes(1, 2)
-
-    unexplained = _log_unexplained(cov_x, cov_xy, cov_y, x_responses, y_responses)
-    log_p_values = [_log_f_test(unexplained, num_x_responses, num_y_responses, dof)]
-    x_curves, y_curves = x_responses[..., : num_curve_responses[0]], y_responses[..., : num_curve_responses[1]]
-    if num_x > num_x_responses and num_curve_responses[1] > 0:
-        log_p_values.append(_log_curve_test(cov_x, cov_xy, cov_y, x_responses, y_curves, dof))
-    if num_y > num_y_responses and num_curve_responses[0] > 0:
-        log_p_values.append(_log_curve_test(cov_y, cov_yx, cov_x, y_responses, x_curves, dof))
-    return _combine(np.array(log_p_values))
-
-
-def _log_curve_test(
-    cov_x: np.ndarray, cov_xy: np.ndarray, cov_y: np.ndarray, x_responses: np.ndarray, y_responses: np.ndarray, dof: int
-) -> np.ndarray:
-    """Return the logarithm of the p-value for whether all of the block of X predicts Y better than its responses."""
-
-    num_x, num_x_responses = x_responses.shape[-2:]
-    change = _log_unexplained(cov_x, cov_xy, cov_y, np.eye(num_x), y_responses)
-    change -= _log_unexplained(cov_x, cov_xy, cov_y, x_responses, y_responses)
-    return _log_f_test(change, num_x - num_x_responses, y_responses.shape[-1], dof - num_x_responses)
-
-
-def _log_unexplained(
-    cov_x: np.ndarray, cov_xy: np.ndarray, cov_y: np.ndarray, predictors: np.ndarray, responses: np.ndarray
-) -> np.ndarray:
-    """Return the logarithm of the share of the (generalized) variance of the responses that is not explained.
-
-    Predictors and responses are given as combinations of the columns of X and Y.
-    """
-
-    predictor_var = predictors.swapaxes(-1, -2) @ cov_x @ predictors
-    response_var = responses.swapaxes(-1, -2) @ cov_y @ responses
-    cross_cov = predictors.swapaxes(-1, -2) @ cov_xy @ responses
-    explained = cross_cov.swapaxes(-1, -2) @ np.linalg.solve(predictor_var, cross_cov)
-    return np.linalg.slogdet(response_var - explained)[1] - np.linalg.slogdet(response_var)[1]
-
-
-def _log_f_test(log_unexplained: np.ndarray, num_predictors: int, num_responses: int, dof: int) -> np.ndarray:
-    """Return the logarithm of the p-value for whether predictors help to predict responses.
-
-    This is the F-test of a linear regression. For more than one response it is Rao's approximation of the distribution
-    of Wilks' lambda, whose logarithm is ``log_unexplained``.
-    """
-
-    p, q = num_predictors, num_responses
-    # With fewer than p + q, predictors and responses overlap even if they are independent. With only a few more, the
-    # approximation finds far too many dependencies.
-    if dof < 1.5 * (p + q):
-        return np.zeros(log_unexplained.shape)
-    root = np.sqrt((p**2 * q**2 - 4) / (p**2 + q**2 - 5)) if p**2 + q**2 > 5 else 1
-    dof = root * (dof - (p + q + 1) / 2) - p * q / 2 + 1
-    log_lambda = np.minimum(log_unexplained / root, -1e-16)
-    p_values = fdtrc(p * q, dof, np.expm1(-log_lambda) * dof / (p * q))
-
-    # very small p-values underflow, but the search for Markov boundaries has to compare them
-    a, b = dof / 2, p * q / 2
-    log_tail = a * log_lambda + (b - 1) * np.log(-np.expm1(log_lambda)) - np.log(a) - betaln(a, b)
-    return np.where(p_values < 1e-250, log_tail, np.log(np.maximum(p_values, 1e-250)))
-
-
-def _combine(log_p_values: np.ndarray) -> np.ndarray:
-    """Combine p-values that may depend on each other with the Cauchy combination test (Liu and Xie 2020)."""
-
-    # a p-value of 1 would outweigh all others, and for small p-values the test is their harmonic mean
-    log_harmonic_mean = np.log(len(log_p_values)) - np.logaddexp.reduce(-log_p_values, axis=0)
-    mean = np.mean(1 / np.tan(np.pi * np.exp(np.clip(log_p_values, -50, np.log(0.99)))), axis=0)
-    return np.where(log_harmonic_mean < -40, log_harmonic_mean, np.log(np.arctan2(1, mean) / np.pi))
