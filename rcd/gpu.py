@@ -71,11 +71,13 @@ def correlation_matrix(torch, data: np.ndarray) -> np.ndarray:
 
 
 @_on_gpu  # pragma: no cover
-def strong_partial_correlations(torch, corr: np.ndarray, critical: float, max_inflation: float) -> np.ndarray | None:
+def strong_partial_correlations(
+    torch, corr: np.ndarray, critical: float, max_inflation: float
+) -> tuple[np.ndarray, np.ndarray] | None:
     """Return which pairs have an absolute partial correlation given all other variables above ``critical``.
 
-    Returns ``None`` if some variables are almost linearly dependent, with a variance inflation factor above
-    ``max_inflation``.
+    Also returns the variance inflation factor of each variable, or only ``None`` if one of them is above
+    ``max_inflation``, because some variables are then almost linearly dependent.
     """
 
     factor, failed = torch.linalg.cholesky_ex(torch.from_numpy(corr).cuda())
@@ -89,4 +91,4 @@ def strong_partial_correlations(torch, corr: np.ndarray, critical: float, max_in
     precision /= scales
     precision /= scales[:, None]
     strong = (precision.abs_() > critical).tril(-1)
-    return (strong | strong.T).cpu().numpy()
+    return (strong | strong.T).cpu().numpy(), (scales**2).cpu().numpy()

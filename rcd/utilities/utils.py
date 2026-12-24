@@ -11,9 +11,11 @@ import pandas as pd
 
 from rcd.linear_algebra import correlation_matrix
 from rcd.markov_boundaries import (
+    discrete_boundary_search,
+    local_search_critical_values,
     local_search_gaussian,
-    markov_boundaries_discrete,
     number_values,
+    symmetric_matrix,
     total_conditioning_gaussian,
 )
 
@@ -146,12 +148,8 @@ def compute_mb_gaussian_local(
     """
 
     data = sanitize_data(data)
-    num_samples, num_vars = data.shape
-    if add_level is None:
-        add_level = 0.5 / num_vars
-    if keep_level is None:
-        keep_level = 1 / num_vars**2
-    return local_search_gaussian(correlation_matrix(data), num_samples, add_level, keep_level)
+    corr = correlation_matrix(data)
+    return local_search_gaussian(corr, local_search_critical_values(corr, len(data), add_level, keep_level))
 
 
 def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None = None) -> np.ndarray:
@@ -171,7 +169,4 @@ def compute_mb_discrete(data: np.ndarray | pd.DataFrame, sig_level: float | None
         Significance level of the tests. Defaults to ``1 / num_vars**2``.
     """
 
-    data = sanitize_data(data)
-    if sig_level is None:
-        sig_level = 1 / data.shape[1] ** 2
-    return markov_boundaries_discrete(number_values(data), sig_level)
+    return symmetric_matrix(discrete_boundary_search(number_values(sanitize_data(data)), sig_level).find_all())

@@ -15,6 +15,7 @@ use pyo3::prelude::*;
 pub const MIN_VARIANCE: f64 = 1e-8;
 
 /// A symmetric matrix of partial covariances, stored as a full square.
+#[derive(Clone)]
 pub struct Block {
     size: usize,
     values: Vec<f64>,
@@ -30,6 +31,10 @@ impl Block {
         self.size
     }
 
+    pub fn view(&self) -> ArrayView2<'_, f64> {
+        ArrayView2::from_shape((self.size, self.size), &self.values).expect("it is a full square")
+    }
+
     pub fn get(&self, i: usize, j: usize) -> f64 {
         self.values[i * self.size + j]
     }
@@ -37,10 +42,14 @@ impl Block {
     /// Sweep operator. Sweeping all variables turns a covariance matrix into minus its inverse.
     /// Returns `None` if the variables that were swept before explain almost all variance of variable `k`.
     pub fn sweep(&mut self, k: usize) -> Option<()> {
+        self.sweep_above(k, MIN_VARIANCE)
+    }
+
+    fn sweep_above(&mut self, k: usize, min_variance: f64) -> Option<()> {
         let size = self.size;
         let pivot_row: Vec<f64> = self.values[k * size..(k + 1) * size].to_vec();
         let pivot = pivot_row[k];
-        if !(pivot > MIN_VARIANCE) {
+        if !(pivot > min_variance) {
             return None;
         }
         for (i, row) in self.values.chunks_exact_mut(size).enumerate() {
@@ -59,13 +68,18 @@ impl Block {
 
     /// The same for all variables. Afterwards, entry (i, j) belongs to the partial correlation given all others.
     pub fn invert(&mut self) -> Option<()> {
-        (0..self.size).try_for_each(|k| self.sweep(k))?;
-        self.is_accurate_inverse().then_some(())
+        self.invert_above(MIN_VARIANCE)
+    }
+
+    /// The same with another limit than `MIN_VARIANCE`.
+    pub fn invert_above(&mut self, min_variance: f64) -> Option<()> {
+        (0..self.size).try_for_each(|k| self.sweep_above(k, min_variance))?;
+        self.is_accurate_inverse(min_variance).then_some(())
     }
 
     /// Whether every variable has enough variance that the others do not explain, after all were swept.
-    pub fn is_accurate_inverse(&self) -> bool {
-        (0..self.size).all(|k| -self.get(k, k) < 1.0 / MIN_VARIANCE)
+    pub fn is_accurate_inverse(&self, min_variance: f64) -> bool {
+        (0..self.size).all(|k| -self.get(k, k) < 1.0 / min_variance)
     }
 
     /// Finds the co-parents of variable 0 among the others, where `self` is an inverse without the variables in
@@ -114,7 +128,7 @@ impl Block {
         Block { size: self.size, values }
     }
 
-    fn is_weak(&self, i: usize, j: usize, critical: f64) -> bool {
+    pub fn is_weak(&self, i: usize, j: usize, critical: f64) -> bool {
         let covariance = self.get(i, j);
         covariance * covariance < critical * critical.abs() * self.get(i, i) * self.get(j, j)
     }
