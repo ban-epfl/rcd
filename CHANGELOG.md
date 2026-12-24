@@ -16,8 +16,7 @@
   tests, all given at most one variable.
 - `learn_and_get_cpdag` improves the edge directions with a score when `fisher_z`, `pearsonr` or a test for discrete
   data is used. Pass `use_score=False` to only use the CI tests.
-- `search_orders`: improves the CPDAG of linear data with a search that also adds and removes
-  edges.
+- `search_orders`: improves the CPDAG of linear data with a search that also adds and removes edges.
 - `rcd.utilities.orientation`, with `dag_to_cpdag` to get the true CPDAG of a known causal graph.
 - `l_marvel.learn_and_get_pag`: returns the PAG, that is, the skeleton with all arrowheads and tails that CI
   tests can determine when there may be latent variables. It does the same CI tests as `learn_and_get_skeleton`.
@@ -25,8 +24,8 @@
 - All algorithms work with missing values (`NaN`) if the CI test is `fisher_z` or `pearsonr`. They estimate the
   correlation matrix from all values that are there. Before, this raised an error.
 - `is_m_separated`: m-separation in a MAG, which is d-separation for graphs with latent variables.
-- `link_stability` learns the graph many times from random parts of the data, and returns how often it finds
-  each edge and each direction.
+- `link_stability`: learns the graph many times from random parts of the data, and returns how often it finds each edge
+  and each direction.
 - `additive_regression`, a CI test for numbers with any distribution, categories, and any mix of them. It can follow
   curves, and it finds Markov boundaries itself.
 - The README shows how to use the learned CPDAG in pgmpy and DoWhy.
@@ -34,8 +33,6 @@
   prints the choice and the reason. `choose_ci_test` makes the same choice without learning a graph.
 - All algorithms accept the name of a test as `ci_test`, for example `"fisher_z"`.
 - `BackgroundKnowledge`, `choose_ci_test`, `link_stability` and `search_orders` can be imported directly from `rcd`.
-- `get_perfect_ci_test` also finds the Markov boundaries in the true graph. Before, they came from the data, unless you
-  passed a `find_markov_boundary_matrix_fun`.
 - All algorithms accept `background_knowledge`: the order of the variables in time, and edges that must or cannot exist.
   It determines the directions of more edges. If the place in time of every variable is known, all algorithms except
   `rol_hc` also find fewer false edges. `l_marvel` only takes the order in time.
@@ -61,6 +58,8 @@
 - With `fisher_z` and `pearsonr`, the algorithms raise a `ValueError` with the name of the column if it has the same value
   in all rows, infinite values, or something other than numbers. Before, the message did not say what was wrong. A
   pandas `Categorical` that contains numbers worked before, and now has to be converted to a numeric type.
+- `get_perfect_ci_test` also finds the Markov boundaries in the true graph. Before, they came from the data, unless you
+  passed a `find_markov_boundary_matrix_fun`.
 - `power_divergence` can also be used with a `lambda_` between -1 and 0 when a table has an empty cell.
 - `rsl_d`, `rsl_w`, `marvel` and `l_marvel` raise a `ValueError` if the Markov boundary matrix is not symmetric.
 - The recursive learners keep the Markov boundaries as sets, in `markov_boundaries` instead of `markov_boundary_matrix`.

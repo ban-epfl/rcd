@@ -18,6 +18,7 @@ import pandas as pd
 
 from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.prepared_ci_test import prepare_ci_test
+from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder
 
 
@@ -109,6 +110,15 @@ class RecursiveLearner(ABC):
         self.position |= {var: self.num_vars - 1 for var in np.flatnonzero(self.is_remaining).tolist()}
         self.background_knowledge.correct_edges(self.skeleton)
         return list(self.position)
+
+    def learn_cpdag(self, use_score: bool) -> nx.DiGraph:
+        """Do the same as ``run``, and return the CPDAG. This is only right if there are no latent variables."""
+
+        self.run()
+        improve_directions = self.prepared_ci_test.improve_directions if use_score else None
+        return orient_skeleton(
+            self.skeleton, self.get_sep_set, self.ci_test, self.background_knowledge, improve_directions
+        )
 
     def get_sep_set(self, x: int, y: int) -> set[int]:
         """Return a set that separates two variables that are not neighbors, after ``run``.

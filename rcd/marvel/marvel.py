@@ -14,7 +14,6 @@ import pandas as pd
 
 from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.recursive_learner import RecursiveLearner
-from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
 
 
@@ -78,12 +77,7 @@ def learn_and_get_cpdag(
     """
 
     marvel = _Marvel(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
-    marvel.run()
-    improve_directions = marvel.prepared_ci_test.improve_directions if use_score else None
-    cpdag = orient_skeleton(
-        marvel.skeleton, marvel.get_sep_set, marvel.ci_test, marvel.background_knowledge, improve_directions
-    )
-    return name_nodes(cpdag, data)
+    return name_nodes(marvel.learn_cpdag(use_score), data)
 
 
 class _Marvel(RecursiveLearner):

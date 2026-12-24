@@ -54,7 +54,7 @@ def orient_skeleton(
         Conditional independence test, called as ``ci_test(x, y, cond_set)``. We only use it for variables that are not
         adjacent, and ``cond_set`` is empty or one of their common neighbors.
     background_knowledge : BackgroundKnowledge, optional
-        Knowledge about the variables in the skeleton.
+        Knowledge about the variables in the skeleton, which has to contain all required edges.
     improve_directions : Callable[[nx.DiGraph, Collection[tuple[int, int]]], nx.DiGraph], optional
         Function that reverses some edges of the graph that we found with the tests, before we turn it into a CPDAG. It
         is called with this graph and with the pairs ``(a, b)`` such that ``b`` cannot be a cause of ``a``.
@@ -94,7 +94,7 @@ def orient_skeleton(
 def dag_to_cpdag(dag: nx.DiGraph, background_knowledge: BackgroundKnowledge = NO_KNOWLEDGE) -> nx.DiGraph:
     """Return the CPDAG of a causal graph, for example to compare it with a learned one.
 
-    With background knowledge, this is the MPDAG.
+    With background knowledge, this is the MPDAG. The knowledge has to agree with ``dag``.
     """
 
     skeleton = nx.empty_graph(dag.nodes)

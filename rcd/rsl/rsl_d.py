@@ -12,7 +12,6 @@ import pandas as pd
 
 from rcd.background_knowledge import NO_KNOWLEDGE, BackgroundKnowledge
 from rcd.recursive_learner import RecursiveLearner
-from rcd.utilities.orientation import orient_skeleton
 from rcd.utilities.utils import CiTest, MarkovBoundaryFinder, name_nodes
 
 
@@ -78,12 +77,7 @@ def learn_and_get_cpdag(
     """
 
     rsl_d = _RSLDiamondFree(ci_test, data, find_markov_boundary_matrix_fun, background_knowledge)
-    rsl_d.run()
-    improve_directions = rsl_d.prepared_ci_test.improve_directions if use_score else None
-    cpdag = orient_skeleton(
-        rsl_d.skeleton, rsl_d.get_sep_set, rsl_d.ci_test, rsl_d.background_knowledge, improve_directions
-    )
-    return name_nodes(cpdag, data)
+    return name_nodes(rsl_d.learn_cpdag(use_score), data)
 
 
 class _RSLDiamondFree(RecursiveLearner):
