@@ -1,8 +1,8 @@
-# Recursive Causal Discovery (RCD)
+[![Recursive Causal Discovery](https://rcdpackage.com/assets/banner.svg)](https://rcdpackage.com/)
 
-RCD is a Python package that learns a causal graph from observational data: which variables are connected by an edge
-(the skeleton), and the directions of the edges as far as CI tests can determine them (the CPDAG, or the PAG if there
-are latent variables). It implements the algorithms of our paper
+Recursive Causal Discovery (RCD) is a Python package that learns a causal graph from observational data: which variables
+are connected by an edge (the skeleton), and the directions of the edges as far as CI tests can determine them (the
+CPDAG, or the PAG if there are latent variables). It implements the algorithms of our paper
 [*Recursive Causal Discovery*](https://www.jmlr.org/papers/v26/24-0384.html) (JMLR 2025).
 
 The algorithms find a variable that can be removed without changing the rest of the graph, learn its neighbors, remove

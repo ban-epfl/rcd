@@ -9,6 +9,7 @@ extra:
 theme:
   variant: classic
   custom_dir: overrides
+  favicon: assets/icon.svg
   font:
     text: Schibsted Grotesk
     code: JetBrains Mono
