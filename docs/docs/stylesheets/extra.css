@@ -195,7 +195,25 @@
 }
 
 .md-header .md-logo {
-  display: block;
+  align-items: center;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.md-header .md-logo .mark {
+  fill: var(--ink);
+  height: 1.2rem;
+  width: 1.2rem;
+}
+
+.mark path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3.4;
+}
+
+.mark .effect {
+  fill: var(--hot);
 }
 
 .wordmark {
@@ -285,7 +303,7 @@
 
   .md-tabs__list {
     justify-content: flex-start;
-    padding-left: 3.2rem;
+    padding-left: 4.9rem;
   }
 
   .md-tabs__item {
@@ -779,7 +797,7 @@
 
 .md-typeset .bars td {
   white-space: nowrap;
-  width: 62%;
+  width: 31%;
 }
 
 .md-typeset .bars code {
@@ -787,10 +805,6 @@
   color: inherit;
   font-size: inherit;
   padding: 0;
-}
-
-.bars abbr {
-  text-decoration: none;
 }
 
 .bars th span {
@@ -899,9 +913,10 @@ body:has([name="language"]:focus-visible) .switch {
 }
 
 @media screen and (max-width: 45em) {
-  /* The name of a library is above its bar */
+  /* The name of a library is above its two bars */
   .md-typeset table.bars tr {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     padding-bottom: 0.35rem;
   }
 
@@ -911,6 +926,7 @@ body:has([name="language"]:focus-visible) .switch {
   }
 
   .md-typeset .bars tr > :first-child {
+    grid-column: 1 / -1;
     width: auto;
   }
 }
@@ -984,5 +1000,11 @@ body:has([name="language"]:focus-visible) .switch {
     display: grid;
     gap: 1rem;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 22em) {
+  .md-typeset table.data {
+    font-size: 0.58rem;
   }
 }
