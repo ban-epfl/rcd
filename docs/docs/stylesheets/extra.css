@@ -779,7 +779,7 @@
 
 .md-typeset .bars td {
   white-space: nowrap;
-  width: 31%;
+  width: 62%;
 }
 
 .md-typeset .bars code {
@@ -899,10 +899,9 @@ body:has([name="language"]:focus-visible) .switch {
 }
 
 @media screen and (max-width: 45em) {
-  /* The name of a library is above its two bars */
+  /* The name of a library is above its bar */
   .md-typeset table.bars tr {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     padding-bottom: 0.35rem;
   }
 
@@ -912,7 +911,6 @@ body:has([name="language"]:focus-visible) .switch {
   }
 
   .md-typeset .bars tr > :first-child {
-    grid-column: 1 / -1;
     width: auto;
   }
 }
