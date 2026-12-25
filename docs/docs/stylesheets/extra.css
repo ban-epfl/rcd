@@ -46,6 +46,7 @@
   --link: #a8123a;
   --hot: #c2143f;
   --string: #0f6a4c;
+  --mark: #ffd9e1;
 }
 
 [data-md-color-scheme="slate"] {
@@ -57,6 +58,7 @@
   --link: #ff8fa6;
   --hot: #ff6f8d;
   --string: #7fd0ae;
+  --mark: #6b2336;
 }
 
 /* Text */
@@ -71,19 +73,38 @@
 .md-typeset h3 {
   color: var(--ink);
   font-weight: 700;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.015em;
   line-height: 1.15;
   text-wrap: balance;
 }
 
 .md-typeset h1 {
-  font-size: 1.8rem;
-  margin-bottom: 0.8rem;
+  font-size: 2.2rem;
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  margin-bottom: 1.1rem;
 }
 
 .md-typeset h2 {
-  font-size: 1.25rem;
-  margin: 2.3rem 0 0.6rem;
+  border-top: 2px solid var(--ink);
+  font-size: 1.2rem;
+  margin: 2.4rem 0 0.7rem;
+  padding-top: 0.7rem;
+}
+
+/* Code has a line at its left instead of a background */
+.md-typeset pre > code {
+  background: none;
+  border-left: 3px solid var(--ink);
+  border-radius: 0;
+  padding: 0.1rem 0 0.1rem 0.9rem;
+}
+
+.md-typeset mark {
+  background: var(--mark);
+  border-radius: 2px;
+  box-shadow: 0 0 0 0.12rem var(--mark);
+  color: inherit;
 }
 
 .md-typeset h3 {
@@ -167,10 +188,6 @@
 
 /* Header and navigation */
 
-.md-header {
-  border-bottom: 1px solid var(--line);
-}
-
 .md-header,
 .md-header[hidden],
 .md-header--shadow {
@@ -211,8 +228,23 @@
   box-shadow: 0 2px 0 var(--hot);
 }
 
-.md-search__form {
+.md-search__button,
+.md-search__button:is(:focus, :hover) {
   background: var(--tint);
+  color: var(--muted);
+}
+
+.md-search__button::before {
+  background: var(--ink);
+}
+
+.md-search__button::after {
+  background: none;
+}
+
+/* The place for a link to the repository, which is a tab here */
+.md-header__source {
+  display: none;
 }
 
 .md-nav__link--active,
@@ -365,18 +397,35 @@
   stroke-width: 1.2;
 }
 
-.figure .now rect {
-  fill: var(--hot);
-  stroke: var(--hot);
+.figure .marker {
+  stroke: var(--mark);
+  stroke-linecap: round;
+  stroke-width: 14;
 }
 
-.figure .now text {
-  fill: var(--page);
+.figure .left {
+  text-anchor: end;
 }
 
-.figure .edge.now {
+.figure .right {
+  text-anchor: start;
+}
+
+.figure line.weak {
+  stroke-dasharray: 3 4;
+}
+
+.figure :is(.value, .missing) {
+  fill: var(--ink);
+  opacity: 0.5;
+}
+
+.figure .missing {
+  fill: none;
+  opacity: 1;
   stroke: var(--hot);
-  stroke-width: 2.6;
+  stroke-dasharray: 4 3;
+  stroke-width: 2;
 }
 
 .figure .gone rect {
@@ -472,269 +521,306 @@
 
 /* Home page */
 
-.md-main__inner:has(.hero) {
+.md-main__inner:has(.home) {
   margin-top: 0;
-  max-width: none;
 }
 
-.md-content:has(.hero) .md-content__inner {
+.md-content:has(.home) .md-content__inner {
   margin: 0;
-  padding: 0;
+  padding: 0 0.8rem 2rem;
 }
 
-.md-content:has(.hero) .md-content__inner::before {
+.md-content:has(.home) .md-content__inner::before {
   display: none;
 }
 
-.md-typeset .wrap {
-  margin: 0 auto;
-  max-width: 59rem;
-  padding: 0 1.4rem;
+.md-typeset .home {
+  border-top: 2px solid var(--ink);
+  padding: 1rem 0 2.4rem;
 }
 
-.hero {
-  background: var(--tint);
-  padding: 2.6rem 0 1.5rem;
-}
-
-.hero .wrap {
-  display: grid;
-  gap: 1.1rem 2.8rem;
-  grid-template-columns: 1.25fr 1fr;
-}
-
-.md-typeset .hero h1 {
-  font-size: 2.5rem;
-  letter-spacing: -0.025em;
-  line-height: 1.05;
-  margin: 0;
-}
-
-.md-typeset .hero p {
-  margin: 0 0 0.7rem;
-}
-
-.md-typeset .lead {
-  font-size: 0.9rem;
-}
-
-.md-typeset :is(.lead, .links) a + a {
-  margin-left: 0.9rem;
-}
-
-.md-typeset .hero .pip {
-  background: var(--ink);
-  border-radius: 0.25rem;
-  color: var(--page);
-  display: inline-block;
-  font-size: 0.8rem;
-  padding: 0.45rem 0.8rem;
-}
-
-.md-typeset .hero ol.steps {
-  display: grid;
-  gap: 0.5rem 1rem;
-  grid-column: 1 / -1;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  list-style: none;
-  margin: 1.2rem 0 0;
+.md-typeset .home h2 {
+  border: 0;
+  font-size: 1.4rem;
+  margin: 0 0 1rem;
   padding: 0;
 }
 
-.md-typeset .hero ol.steps li {
-  margin: 0;
+.md-typeset .home h3 {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0 0 0.5rem;
 }
 
-.md-typeset .steps p {
-  font-size: 0.75rem;
-  line-height: 1.4;
-  margin: 0.5rem 0 0;
+.md-typeset .home h3 a {
+  color: inherit;
+  text-decoration-color: var(--line);
 }
 
-.md-typeset .steps b {
-  color: var(--hot);
+.md-typeset .home h3 a:hover {
+  text-decoration-color: currentcolor;
 }
 
-.md-typeset .hero :not(.lead) > p > code,
-.md-typeset .steps code {
+.md-typeset .home p code {
   background: none;
   padding: 0;
 }
 
-.md-typeset .how {
-  color: var(--muted);
-  font-size: 0.78rem;
-  grid-column: 1 / -1;
-  max-width: 44rem;
-}
-
-.md-typeset :is(.claim, .bars) {
-  padding-top: 2.6rem;
-}
-
-.md-typeset :is(.claim, .bars) .small {
-  margin: 0.9rem 0 0;
-  max-width: 44rem;
-}
-
-.md-typeset .claim {
+.md-typeset .home.first {
   align-items: center;
+  border: 0;
   display: grid;
-  gap: 0 2.8rem;
-  grid-template-columns: 1.45fr 1fr;
+  gap: 1.5rem 4rem;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  padding: 1.8rem 0 2.6rem;
 }
 
-.md-typeset .claim h2 {
+.md-typeset .home h1 {
   font-size: 3.1rem;
-  letter-spacing: -0.04em;
-  line-height: 1.02;
+  line-height: 1;
+  margin: 0 0 1rem;
+}
+
+.md-typeset .home :is(.lead, .small) {
   margin: 0;
 }
 
-.md-typeset .claim h2 b {
-  color: var(--hot);
+.md-typeset .home .lead {
+  font-size: 1rem;
 }
 
-.md-typeset .claim :is(dl, dd) {
+.md-typeset .home .code {
+  border-left: 3px solid var(--ink);
+  margin: 0.6rem 0 0.7rem;
+  padding: 0.1rem 0 0.1rem 0.9rem;
+}
+
+.md-typeset .home .code pre {
+  margin: 0 0 0.9rem;
+}
+
+.md-typeset .home .code .highlight:last-child pre {
   margin: 0;
 }
 
-.md-typeset .claim dl > div {
-  align-items: baseline;
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: 0.8rem;
-  grid-template-columns: 4.4rem 1fr;
-  line-height: 1.35;
-  padding: 0.5rem 0;
+.md-typeset .home .code pre > code {
+  border: 0;
+  padding: 0;
 }
 
-.md-typeset .claim dt {
-  font-size: 1.35rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.md-typeset .claim .small {
-  grid-column: 1 / -1;
-  margin-top: 1.4rem;
-}
-
-.md-typeset .bars h2 {
-  font-size: 1.7rem;
-  margin: 0 0 0.5rem;
-}
-
-.md-typeset .bars > div {
-  display: grid;
-  gap: 0.1rem 1rem;
-  grid-template-columns: 15rem minmax(0, 1fr) 2.6rem;
-  padding: 0.3rem 0;
-}
-
-.md-typeset .bars .head {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-.md-typeset .bars .head span:first-child {
-  grid-column: 2;
-}
-
-.md-typeset .bars span:nth-child(2):not(:last-child) {
-  align-items: center;
+.md-typeset .links {
   display: flex;
-  gap: 0.5rem;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.2rem;
 }
 
-.md-typeset .bars span:nth-child(3),
-.md-typeset .bars .head span:last-child {
+/* A table goes in, and a graph comes out */
+.learn {
+  display: grid;
+  justify-items: center;
+}
+
+.md-typeset table.data {
+  border: 0;
+  border-collapse: collapse;
+  font-family: var(--md-code-font-family);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  max-width: 28rem;
+  width: 100%;
+}
+
+.md-typeset .data :is(th, td) {
+  border: 0;
+  font-weight: 400;
+  padding: 0.16rem 0;
   text-align: right;
 }
 
-.md-typeset .bars i {
-  background: var(--muted);
-  border-radius: 0 4px 4px 0;
-  height: 1rem;
-  opacity: 0.55;
+.md-typeset .data thead th {
+  border-bottom: 2px solid var(--ink);
+  font-weight: 600;
+  padding-bottom: 0.3rem;
 }
 
-.md-typeset .bars .ours {
-  font-weight: 700;
+.md-typeset .data tbody tr:nth-last-child(2) {
+  opacity: 0.65;
 }
 
-.md-typeset .bars .ours i {
-  background: var(--hot);
+.md-typeset .data tbody tr:last-child {
+  opacity: 0.35;
+}
+
+.md-typeset .data tfoot td {
+  color: var(--muted);
+  font-family: var(--md-text-font-family);
+  font-variant-numeric: normal;
+  text-align: center;
+}
+
+.learn .figure {
+  max-width: 14.5rem;
+}
+
+.learn .arrow {
+  --ink: var(--hot);
+  margin: 0.2rem 0 0.4rem;
+  max-width: 6.6rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .learn .figure:last-child :is(.edge, .tip) {
+    animation: learned 0.6s 1s both;
+  }
+}
+
+@keyframes learned {
+  from {
+    opacity: 0;
+  }
+}
+
+.md-typeset :is(.three, .five) {
+  display: grid;
+  gap: 1.8rem 2.8rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.md-typeset :is(.three, .five) h2 {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.md-typeset .three code {
+  font-size: 0.7rem;
+}
+
+/* The graphs are in line, also if the code above one of them takes two lines */
+.three > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.three .figure {
+  margin-top: auto;
+  max-width: 14.5rem;
+  width: 100%;
+}
+
+.md-typeset .five {
+  gap: 1.6rem 2rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.md-typeset .five p {
+  margin: 0;
+}
+
+.md-typeset .five code {
+  font-size: 0.68rem;
+}
+
+.five .axis-label {
+  display: none;
+}
+
+.five .figure {
+  margin-bottom: -4%;
+}
+
+/* The copy button has no box, and shows when the code is touched or pointed at */
+.md-typeset .md-code__nav {
+  background: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.md-typeset :is(:hover, :focus-within) > .md-code__nav {
+  background: none;
   opacity: 1;
+}
+
+.md-typeset .md-code__button {
+  color: var(--muted);
+}
+
+.md-typeset .md-code__button:is(:hover, .focus-visible) {
+  color: var(--hot);
+}
+
+.md-typeset table.bars {
+  border: 0;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  width: 100%;
+}
+
+.md-typeset .bars :is(th, td) {
+  border: 0;
+  font-weight: 400;
+  padding: 0.24rem 0;
+  text-align: left;
+}
+
+.md-typeset .bars thead th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  padding-bottom: 0.7rem;
+  vertical-align: baseline;
+}
+
+.md-typeset .bars h2 {
+  margin: 0;
+}
+
+.md-typeset .bars tr > :first-child {
+  width: 38%;
+}
+
+.md-typeset .bars td {
+  white-space: nowrap;
+  width: 62%;
 }
 
 .md-typeset .bars code {
   background: none;
-  padding: 0;
-}
-
-.md-typeset .row {
-  display: grid;
-  gap: 0 2.2rem;
-  grid-template-columns: 13rem minmax(0, 1fr);
-  padding-top: 2.6rem;
-}
-
-.md-typeset .row:last-of-type {
-  padding-bottom: 3rem;
-}
-
-.md-typeset .row h2 {
-  margin: 0 0 0.6rem;
-}
-
-.md-typeset .row > div > :first-child:not(h2),
-.md-typeset .row > .figures {
-  margin-top: 0;
-}
-
-.md-typeset .row > div > .highlight:first-child pre,
-.md-typeset .row blockquote p:first-child {
-  margin-top: 0;
-}
-
-.md-typeset sub {
-  line-height: 0;
-}
-
-.md-typeset .row blockquote {
-  border: 0;
   color: inherit;
-  font-size: 1rem;
-  margin: 0;
+  font-size: inherit;
   padding: 0;
 }
 
-.md-typeset .kinds > div {
-  align-items: baseline;
-  border-bottom: 1px solid var(--line);
-  display: grid;
-  gap: 0.1rem 1rem;
-  grid-template-columns: minmax(0, 1fr) 11rem 4rem;
-  padding: 0.55rem 0;
+.bars abbr {
+  text-decoration: none;
 }
 
-.md-typeset .kinds > div:first-child {
-  padding-top: 0;
+.bars th span {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-left: 0.3rem;
 }
 
-.md-typeset .kinds b {
-  text-align: right;
+.bars i {
+  background: var(--muted);
+  border-radius: 0 4px 4px 0;
+  display: inline-block;
+  height: 0.85rem;
+  margin-right: 0.45rem;
+  opacity: 0.5;
+  vertical-align: -0.12rem;
+  width: calc((100% - 3.8rem) * var(--share));
 }
 
-.md-typeset .kinds :is(code, span) {
-  justify-self: start;
+.md-typeset .bars .ours :is(th, td) {
+  font-weight: 700;
 }
 
-.md-typeset .kinds p {
-  grid-column: 1 / -1;
-  margin: 0;
+.bars .ours i {
+  background: var(--hot);
+  opacity: 1;
+}
+
+.md-typeset .home.bench .small {
+  margin-top: 0.8rem;
 }
 
 /* The switch between Python and Julia. Without these rules, the page shows both. */
@@ -746,32 +832,26 @@
 }
 
 body:has(#python:checked) .jl,
-body:has(#julia:checked) .py {
+body:has(#julia:checked) :is(.py, .weak) {
   display: none;
 }
 
-.md-typeset .row > div > :is(.py, .jl) > :first-child,
-.md-typeset .row > div > :is(.py, .jl) > .highlight:first-child pre {
-  margin-top: 0;
-}
-
 .md-typeset .switch {
-  border: 1px solid var(--ink);
-  border-radius: 0.25rem;
-  display: inline-flex;
-  font-size: 0.8rem;
-  overflow: hidden;
+  display: flex;
+  gap: 1rem;
+  margin: 1.4rem 0 0.5rem;
 }
 
 .switch label {
+  border-bottom: 3px solid transparent;
   cursor: pointer;
-  padding: 0.3rem 0.9rem;
+  padding: 0.1rem 0;
 }
 
 body:has(#python:checked) label[for="python"],
 body:has(#julia:checked) label[for="julia"] {
-  background: var(--ink);
-  color: var(--page);
+  border-color: var(--hot);
+  font-weight: 600;
 }
 
 body:has([name="language"]:focus-visible) .switch {
@@ -781,75 +861,106 @@ body:has([name="language"]:focus-visible) .switch {
 
 /* Tablets and phones */
 
-@media screen and (max-width: 59.9375em) {
-  .hero .wrap,
-  .md-typeset .row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .md-typeset .hero h1 {
-    font-size: 2.1rem;
-  }
-
-  .md-typeset .hero ol.steps {
+@media screen and (max-width: 70em) {
+  .md-typeset .five {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .md-typeset .claim h2 {
-    font-size: 2.5rem;
+  .md-typeset .three code {
+    font-size: 0.58rem;
+  }
+}
+
+@media screen and (max-width: 59.9375em) {
+  .md-typeset :is(.home.first, .three) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The code is at the left of the graph */
+  .three > div {
+    display: grid;
+    gap: 0 2rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+  }
+
+  .three .figure {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+
+  .md-typeset .three code {
+    font-size: 0.7rem;
+  }
+
+  .md-typeset .five h3 {
+    font-size: 0.76rem;
+  }
+}
+
+@media screen and (max-width: 45em) {
+  /* The name of a library is above its bar */
+  .md-typeset table.bars tr {
+    display: grid;
+    padding-bottom: 0.35rem;
+  }
+
+  .md-typeset .bars :is(th, td) {
+    padding: 0;
+    width: auto;
+  }
+
+  .md-typeset .bars tr > :first-child {
+    width: auto;
   }
 }
 
 @media screen and (max-width: 37.5em) {
-  .md-typeset .wrap {
+  .md-content:has(.home) .md-content__inner {
     padding-left: 0.9rem;
     padding-right: 0.9rem;
   }
 
-  .hero {
-    padding-top: 1.6rem;
-  }
-
-  .md-typeset .hero h1 {
+  .md-typeset h1 {
     font-size: 1.75rem;
   }
 
-  .md-typeset .hero ol.steps,
+  .md-content__inner > .highlight {
+    margin: 1em 0;
+  }
+
+  .md-typeset .home h1 {
+    font-size: 2.3rem;
+  }
+
+  .md-typeset .home.first {
+    padding-top: 1rem;
+  }
+
+  .md-typeset .home .code pre {
+    font-size: 0.72rem;
+  }
+
+  .three > div {
+    display: flex;
+  }
+
+  .three .figure {
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .md-typeset .five {
+    gap: 1.6rem 1.2rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .md-typeset .five code {
+    font-size: 0.6rem;
+  }
+
   .md-typeset .four-panels {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .md-typeset .steps .last {
-    align-items: center;
-    display: grid;
-    gap: 1rem;
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .md-typeset .claim {
-    gap: 1.2rem;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .md-typeset .claim h2 {
-    font-size: 2.15rem;
-  }
-
-  .md-typeset .claim .small {
-    margin-top: 0;
-  }
-
-  .md-typeset .bars > div {
-    grid-template-columns: minmax(0, 1fr) 2.4rem;
-  }
-
-  .md-typeset .bars > div:not(.head) span:first-child {
-    grid-column: 1 / -1;
-  }
-
-  .md-typeset .bars .head span:first-child {
-    grid-column: 1;
   }
 
   .md-typeset .figures {
@@ -873,32 +984,5 @@ body:has([name="language"]:focus-visible) .switch {
     display: grid;
     gap: 1rem;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .md-typeset .kinds > div {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .md-typeset .kinds strong {
-    grid-column: 1 / -1;
-  }
-
-  /* One row of a table becomes a block */
-  .md-typeset .row table:not([class]) :is(tbody, tr, td) {
-    display: block;
-  }
-
-  .md-typeset .row table:not([class]) thead {
-    display: none;
-  }
-
-  .md-typeset .row table:not([class]) tr {
-    border-bottom: 1px solid var(--line);
-    padding: 0.5rem 0;
-  }
-
-  .md-typeset .row table:not([class]) td {
-    border: 0;
-    padding: 0;
   }
 }

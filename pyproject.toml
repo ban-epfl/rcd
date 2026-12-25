@@ -30,13 +30,12 @@ generate-setup-file = false
 # Only needed to work on the package: running the tests and examples, and building the docs.
 [tool.poetry.group.dev.dependencies]
 matplotlib = "^3.10"
-mkdocs = "^1.6"
-mkdocs-material = "^9.7"
-mkdocs-section-index = "^0.3.10"
+ghp-import = "^2.1"  # publishes the docs
 mkdocstrings = { extras = ["python"], version = "^1.0" }
 pytest = "^9.0"
 pytest-cov = "^7.0"
 ruff = ">=0.15"  # formats the function signatures in the docs
+zensical = "^0.1.8"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

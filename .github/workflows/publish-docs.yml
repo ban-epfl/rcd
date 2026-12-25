@@ -31,4 +31,9 @@ jobs:
           python-version: "3.14"
           cache: poetry
       - run: poetry install
-      - run: poetry run mkdocs gh-deploy --config-file docs/mkdocs.yml --force --remote-name docs
+      - run: poetry run zensical build --strict --config-file docs/mkdocs.yml
+      # A new name for a new stylesheet, so that browsers do not use the old one with the new pages
+      - run: |
+          version=$(sha256sum docs/site/stylesheets/extra.css | cut -c1-8)
+          find docs/site -name "*.html" -exec sed -i "s/stylesheets\/extra\.css\"/stylesheets\/extra.css?v=$version\"/" {} +
+      - run: poetry run ghp-import --no-jekyll --push --force --remote docs docs/site

@@ -2,10 +2,10 @@
 
 ## Large problems
 
+- **Time.** With 1,000 rows, linear relations and one core, `rsl_d` with `fisher_z` took 3 to 7 minutes for 50,000 variables.
 - **Cores.** RCD uses all cores. To use fewer, set the environment variable `OMP_NUM_THREADS`.
 - **Graphics card (GPU).** With at least two rows per variable, most of the time goes into the correlation matrix and its inverse. RCD
-  computes large ones on an NVIDIA GPU, if you have one and [PyTorch](https://pytorch.org) is installed. It uses double
-  precision, in which consumer GPUs are much slower than data center GPUs.
+  computes large ones on an NVIDIA GPU, if you have one and [PyTorch](https://pytorch.org) is installed.
 - **Memory.** The correlation matrix of 20,000 variables takes 3.2 GB. Besides the data, RCD needs about twice as much
   in total, and `rol_hc` four times as much. `additive_regression` needs much more: about 100 GB for 10,000 variables.
 - **Few rows.** RCD also works with fewer rows than variables. In our simulations that went well for graphs with few
@@ -13,8 +13,8 @@
 
 ## Test an algorithm on simulated data
 
-With simulated data, you know the true graph. This is how we did it in the paper. The F1 score combines the share of the
-true edges that were found (recall) with the share of the found edges that are true (precision):
+The F1 score combines the share of the true edges that were found (recall) with the share of the found edges that are true
+(precision):
 
 ```python
 from functools import partial
@@ -97,10 +97,6 @@ def my_ci_test(x, y, cond_set, data):
 find_markov_boundaries = partial(compute_mb, ci_test=my_ci_test)
 skeleton = rsl_d.learn_and_get_skeleton(my_ci_test, data, find_markov_boundaries)
 ```
-
-When a variable is removed, the Markov boundaries of the variables around it can change. RCD then searches for them
-again. For Gaussian data with fewer than two rows per variable, and for your own CI tests, it updates them with the CI
-test instead, as in the paper.
 
 In the paper, the Markov boundaries come from `compute_mb_gaussian`. To get that, pass this function as
 `find_markov_boundary_matrix_fun`. The default is usually more accurate, above all with few rows. The exception is a
