@@ -807,10 +807,6 @@
   padding: 0;
 }
 
-.bars abbr {
-  text-decoration: none;
-}
-
 .bars th span {
   color: var(--muted);
   font-size: 0.75rem;
