@@ -62,15 +62,18 @@ learn_cpdag(FisherZ(data))
 <table class="bars">
 <thead><tr><th><h2 id="compared-with-other-packages">Benchmark</h2></th><th>Correct edges (F1)</th><th>Time</th></tr></thead>
 <tbody>
-<tr class=ours><th scope="row"><a href="guide/graphs/#search-for-a-better-graph">rcd</a> <span>RSL-D, <code>search_orders</code></span></th><td><i style="--share: 0.992"></i>0.99</td><td><i style="--share: 0.180"></i>4 s</td></tr>
-<tr><th scope="row"><a href="https://arxiv.org/abs/2510.04970">FLOP</a> </th><td><i style="--share: 0.986"></i>0.99</td><td><i style="--share: 0.649"></i>14 s</td></tr>
-<tr><th scope="row"><a href="https://github.com/ANazaret/XGES">XGES</a> </th><td><i style="--share: 0.974"></i>0.97</td><td><i style="--share: 0.185"></i>4 s</td></tr>
-<tr><th scope="row"><a href="https://github.com/Abel-ai-lab/Andrey">Andrey</a> <span>XGES</span></th><td><i style="--share: 0.972"></i>0.97</td><td><i style="--share: 0.167"></i>4 s</td></tr>
-<tr><th scope="row"><a href="https://cran.r-project.org/package=pcalg">pcalg</a> <span>GES</span></th><td><i style="--share: 0.879"></i>0.88</td><td><i style="--share: 0.342"></i>8 s</td></tr>
-<tr><th scope="row"><a href="https://www.bnlearn.com">bnlearn</a> <span>tabu</span></th><td><i style="--share: 0.721"></i>0.72</td><td><i style="--share: 1.000"></i>22 s</td></tr>
+<tr class=ours><th scope="row"><a href="guide/graphs/#search-for-a-better-graph">rcd</a> <span>RSL-D, <code>search_orders</code></span></th><td><i style="--share: 0.992"></i>0.99</td><td><i style="--share: 0.010"></i>4 s</td></tr>
+<tr><th scope="row"><a href="https://arxiv.org/abs/2510.04970">FLOP</a> </th><td><i style="--share: 0.986"></i>0.99</td><td><i style="--share: 0.016"></i>14 s</td></tr>
+<tr><th scope="row"><a href="https://github.com/ANazaret/XGES">XGES</a> </th><td><i style="--share: 0.974"></i>0.97</td><td><i style="--share: 0.010"></i>4 s</td></tr>
+<tr><th scope="row"><a href="https://github.com/Abel-ai-lab/Andrey">Andrey</a> <span>XGES</span></th><td><i style="--share: 0.972"></i>0.97</td><td><i style="--share: 0.010"></i>4 s</td></tr>
+<tr><th scope="row"><a href="https://github.com/cmu-phil/tetrad">Tetrad</a> <span>BOSS</span></th><td><i style="--share: 0.893"></i>0.89</td><td><i style="--share: 0.020"></i>18 s</td></tr>
+<tr><th scope="row"><a href="https://cran.r-project.org/package=pcalg">pcalg</a> <span>GES</span></th><td><i style="--share: 0.879"></i>0.88</td><td><i style="--share: 0.010"></i>8 s</td></tr>
+<tr><th scope="row"><a href="https://www.bnlearn.com">bnlearn</a> <span>tabu</span></th><td><i style="--share: 0.721"></i>0.72</td><td><i style="--share: 0.025"></i>22 s</td></tr>
+<tr><th scope="row"><a href="https://github.com/py-why/causal-learn">causal-learn</a> <span>GRaSP</span></th><td><i style="--share: 0.705"></i>0.71</td><td><i style="--share: 0.445"></i>7 min</td></tr>
+<tr><th scope="row"><a href="https://pgmpy.org">pgmpy</a> <span>PC</span></th><td><i style="--share: 0.249"></i>0.25</td><td><i style="--share: 1.000"></i>&gt; 15 min</td></tr>
 </tbody>
 </table>
-<p class="small">100 simulated graphs with 300 variables, linear data, one CPU core. Mean F1 of the edges with their directions, and median time. Each library with its most accurate algorithm and setting. <span class="jl">Measured with the Python package.</span></p>
+<p class="small">100 simulated graphs with 300 variables, linear data, one CPU core. Mean F1 of the edges with their directions, and median time. Each library with its most accurate algorithm and setting. Graphs not finished in 15 minutes count as 0. <span class="jl">Measured with the Python package.</span></p>
 </section>
 
 <section class="home three">
