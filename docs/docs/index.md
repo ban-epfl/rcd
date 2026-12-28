@@ -74,6 +74,7 @@ learn_cpdag(FisherZ(data))
 </tbody>
 </table>
 <p class="small">100 simulated graphs with 300 variables, linear data, one CPU core. Mean F1 of the edges with their directions, and median time. Each library with its most accurate algorithm and setting. Graphs not finished in 15 minutes count as 0. <span class="jl">Measured with the Python package.</span></p>
+<p class="links"><a href="benchmarks/">See more benchmarks</a></p>
 </section>
 
 <section class="home three">

@@ -1,0 +1,69 @@
+{% extends "main.html" %}
+
+{% block styles %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ 'benchmarks/page.css' | url }}">
+{% endblock %}
+
+{% block container %}
+<div class="bench">
+  <h1 class="md-visually-hidden">Benchmarks</h1>
+  <div class="kinds"></div>
+  <div class="book">
+    <nav class="index" aria-label="Data sets"></nav>
+    <div class="side">
+      <div class="read" aria-live="polite">
+        <i class="spot"></i>
+        <label class="who choice"><span></span><select aria-label="Library"></select></label>
+        <button class="what under"></button>
+        <span class="num f1"></span>
+        <span class="num sec"></span>
+        <span class="where"></span>
+      </div>
+      <div class="chart"></div>
+      <div class="controls">
+        <span class="measure"></span>
+        <button class="how">How it was run</button>
+      </div>
+    </div>
+    <div class="sheets"></div>
+  </div>
+  <section class="genes-part">
+    <h2>Genes</h2>
+    <p class="facts">Edges confirmed by a knock-out</p>
+    <div class="genes"></div>
+    <p class="gene-key">
+      <span>strongest correlations</span>
+      <span class="by-chance">random pairs</span>
+      <span class="count">grey: number of edges</span>
+    </p>
+  </section>
+</div>
+
+<div class="veil"></div>
+<aside class="panel" role="dialog" aria-modal="true" aria-label="Details" tabindex="-1"></aside>
+<div class="tip"></div>
+
+<template id="how-it-was-run">
+  <h2>How it was run</h2>
+  <dl>
+    <dt>F1</dt>
+    <dd>2 × right edges / (learned edges + true edges). With direction, the direction has to be right, too, as far as data can tell it.</dd>
+    <dt>Runs</dt>
+    <dd>One to five samples per setting. One CPU core and at most 15 minutes, two hours for the genes, all on the same type of machine. A run that does not finish counts as F1 0 and 15 minutes. The graphs are from the first sample.</dd>
+    <dt>Time</dt>
+    <dd>Without the start of the program: about 2 s for rcd, 1 s for Andrey, 3 s for Tetrad, below 0.1 s for FLOP.</dd>
+    <dt>rcd</dt>
+    <dd>Numerical and random graphs: <code>rsl_d</code> with "auto" and <code>search_orders</code>. Categorical and mixed: <code>rsl_d</code> with "auto". Hidden causes: <code>l_marvel</code> with "auto". These defaults were chosen on other samples, partly of the same data sets.</dd>
+    <dt>Other libraries</dt>
+    <dd>The most accurate algorithm of each library with its best setting. Those that were far behind ran with one setting.</dd>
+    <dt>Versions</dt>
+    <dd class="versions"></dd>
+  </dl>
+</template>
+{% endblock %}
+
+{% block scripts %}
+  {{ super() }}
+  <script type="module" src="{{ 'benchmarks/page.js' | url }}"></script>
+{% endblock %}
