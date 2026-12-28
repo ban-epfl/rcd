@@ -32,8 +32,12 @@ jobs:
           cache: poetry
       - run: poetry install
       - run: poetry run zensical build --strict --config-file docs/mkdocs.yml
-      # A new name for a new stylesheet, so that browsers do not use the old one with the new pages
+      # A new name for new stylesheets and scripts, so that browsers do not use the old ones with the new pages
       - run: |
           version=$(sha256sum docs/site/stylesheets/extra.css | cut -c1-8)
           find docs/site -name "*.html" -exec sed -i "s/stylesheets\/extra\.css\"/stylesheets\/extra.css?v=$version\"/" {} +
+          cd docs/site/benchmarks
+          version=$(cat *.js *.css data/scores.json data/small/* data/graphs/*/* | sha256sum | cut -c1-8)
+          sed -i -E "s/(page\.(css|js))\"/\1?v=$version\"/" index.html
+          sed -i -E "s/(from \"\.\/[a-z]+\.js)\"/\1?v=$version\"/" *.js
       - run: poetry run ghp-import --no-jekyll --push --force --remote docs docs/site
